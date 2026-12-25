@@ -42,7 +42,7 @@ English version below.
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
 | | `piece.js` | 只播放一段：一句、波形上點的一段或剛聽到的聲音，到結尾停下，或按「重複」從頭再播。可在 Node 測試。 |
 | | `view_util.js` | 畫面共用小工具：依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
-| | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。來源規則可在 Node 測試。 |
+| | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。對方船某一刻的位置與船體距離只在這裡算，曲線與「AIS 目標」共用。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
 | | `measure.js` | 量距：地圖上兩點的距離與真方位；放大的雷達／ECDIS 畫面以一段已知距離定比例後量距。計算可在 Node 測試。 |
 | | `view_plot.js` | 速度、艏向與船體距離的時間曲線；下方接操船曲線，共用時間軸、游標與讀值。 |
@@ -155,7 +155,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
 | | `piece.js` | One piece played by itself: a line, a part picked above the waveforms or what was just heard. It stops at its end or, with "Repeat" on, begins again. Testable in Node. |
-| | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list and hull model. Both load in Node. |
+| | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. Both load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, propulsion order with engine and shaft speed, pitch, thrusters, rate of turn, depth, and the transcript on the same axis. Loads in Node. |

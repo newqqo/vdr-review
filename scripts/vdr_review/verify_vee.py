@@ -24,7 +24,7 @@ import sys
 import zipfile
 
 import vee_fixture as VX
-from verify_furuno import emit, finish_load, first_screens, radar_ready, seek, tab_count, wait_until
+from verify_furuno import emit, finish_load, first_screens, radar_ready, screens_shown, seek, tab_count, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control, tick_channels
 
 COMPARE_JS = """async ({plan}) => {
@@ -84,6 +84,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     context, page, evidence = open_page(browser, html, True)
     result = {"ok": False}
     try:
+        usual = page.viewport_size
+        page.set_viewport_size({"width": 1920, "height": 1080})  # a tall area at the start, for the first screens below
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
         # Two damaged sections: the damaged audio record and the screen record whose tag is cut off. That record and the
@@ -109,13 +111,11 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 20000)
-        # A radar and the ECDIS come before a second radar; a tall area has room for both.
-        order, usual = ["S1", "S3", "S2", "S4"], page.viewport_size
-        page.set_viewport_size({"width": 1920, "height": 1080})
-        result["first_screens"] = first_screens(page, order)
+        # A radar and the ECDIS come before a second radar; a tall area has room for both. A smaller window keeps them.
+        result["first_screens"] = first_screens(page, ["S1", "S3", "S2", "S4"])
         assert result["first_screens"][:1] == ["S1"] and "S3" in result["first_screens"], result["first_screens"]
         page.set_viewport_size(usual)
-        first_screens(page, order)
+        assert screens_shown(page)["members"] == result["first_screens"], screens_shown(page)
         assert page.locator("#radarTabs [data-k='0']").get_attribute("aria-pressed") == "true"
         page.locator("#radarTabs [data-k='all']").click()
         units = radar_ready(page, 4)

@@ -6,13 +6,13 @@ const VDRMapView = (() => {
 'use strict';
 /**
  * Builds the map and returns drawMap(t) and the language refresh.
- * @param {VDRViewContext & { ownM: string | null, own: number[][], ownAt: (ms: number) => any[] | null, ownMid: number[], MLAT: number,
+ * @param {VDRViewContext & { ownM: string | null, own: number[][], ownAt: (ms: number) => any[] | null, ownMid: number[],
  *   ownHdgAt: (sec: number) => number | null, ownMotion: (sec: number) => { sog: number | null, cog: number | null }, BASEMAPS: string[], rememberBasemap: (key: string) => void, chartName: (layer: any) => string, chartFrames: (layer: any) => boolean,
  *   osel: any, names: Record<string, string>, aisSources: any, stations: any, otherTrack: () => any, dims: (p: string) => any,
  *   samples: () => any[], hAt: (t: number) => any, chooseOther: (mmsi: string) => void }} deps
  */
 function create(deps) {
-  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownAt, ownMid, MLAT, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
+  const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownAt, ownMid, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
     BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
@@ -273,7 +273,7 @@ function create(deps) {
   }) : null;
   mapResize?.observe($('map'));
   window.addEventListener('pagehide', () => mapResize?.disconnect());
-  const hullLL = (lat, lon, hdg, st) => { const [y, x] = near(lat, lon), scale = DSP.lonScale(lat); return DSP.hullXY(0, 0, hdg, st).map(p => [y + p[1] / MLAT, x + p[0] / scale]); };
+  const hullLL = (lat, lon, hdg, st) => { const [y, x] = near(lat, lon), scale = DSP.lonScale(lat); return DSP.hullXY(0, 0, hdg, st).map(p => [y + p[1] / DSP.MLAT, x + p[0] / scale]); };
   const ownPoly = L.polygon([], { color: '#007c80', weight: 3, fillOpacity: 0.45 }).addTo(map);
   const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
   // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.

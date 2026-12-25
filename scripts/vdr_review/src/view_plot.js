@@ -220,8 +220,9 @@ function create(deps) {
     const [start, end] = [from, from + span].map(t => fmtDT(Math.round(timeAt(t) * 1000)).slice(0, 19)), title = VDRI18n.t('layout.navigation'), stamp = (/** @type {string} */ s) => s.replace(/[-:]/g, '').replace(' ', '-');
     const blob = await VDRRadarView.captioned(picture, w, head + h, [title + ' · ' + NAME,
       start + '–' + (end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')', VDRI18n.t('app.title') + ' v' + BUILD_INFO.version]);
-    $('valuesNote').textContent = blob ? '' : tr('values.failed', { message: 'PNG' });
-    if (blob) VDRViewUtil.download(NAME + '_' + title.replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.png', blob);
+    const file = NAME + '_' + title.replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + stamp(start) + '-' + stamp(end).slice(9) + '.png';
+    $('valuesNote').textContent = blob ? tr('radar.saved', { file }) : tr('values.failed', { message: 'PNG' });
+    if (blob) VDRViewUtil.download(file, blob);
   };
   /** The conning lanes of the window as drawn now (used by the values export). */
   const windowLanes = () => { readTrend(); return lanes; };

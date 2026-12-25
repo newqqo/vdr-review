@@ -176,7 +176,7 @@ def test_the_curves_are_saved_as_a_picture_as_they_are_on_the_page():
     assert r["twice"] and r["size"] == [1780, 848] and r["below"] == 170
     assert r["legend"] == ["plot.key.sog", "plot.key.hdg", "plot.key.note"] and r["ground"] == {"kind": "rect", "ink": "#fff", "r": [0, 0, 1780, 848]}
     assert r["words"] == ["Speed & heading · MADE UP", "1970-01-01 00:00:00–00:10:00 (UTC+8)", "app.title v1.2.3"]
-    assert r["saved"] == [["MADE UP_Speed_&_heading_19700101-000000-001000.png", "png"]] and r["note"] == ""
+    assert r["saved"] == [["MADE UP_Speed_&_heading_19700101-000000-001000.png", "png"]] and r["note"].startswith("radar.saved")
     # The page is as before: not painted again, and a click still goes to the moment under the pointer.
     assert r["painted"] == 2 and r["clicked"] == 300
 

@@ -47,7 +47,7 @@
     const v = row[key];
     if (key === 'tcpa' && v != null && v < 0) return 1e6 - v;
     // Without the hulls, the distance between the antennas is what is known.
-    if (key === 'hull') return v ?? row.range * V.MILE;
+    if (key === 'hull') return v ?? (row.range == null ? Infinity : row.range * V.MILE);
     return v == null || v === '' ? (typeof v === 'string' ? '\uffff' : Infinity) : v;
   }
   /** @param {any[]} rows @param {string} key @param {boolean} down */
@@ -76,19 +76,19 @@
   /** A busy port has hundreds of rows. Every second all are put in order but only those in sight are written; the rest follow this much later, or as soon as the table is scrolled. */
   const REST_MS = 5000;
   /** The columns now, and for the whole period. */
-  const COLUMNS = { now: ['name', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
-    period: ['name', 'mmsi', 'hull', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
+  const COLUMNS = { now: ['name', 'hull', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
+    period: ['name', 'hull', 'mmsi', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
   /**
-   * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open.
-   * @param {VDRViewContext & { ais: any, nav: any, ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
+   * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open, and to the moment where it stops.
+   * @param {VDRViewContext & { au: any, ais: any, nav: any, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
    */
   function create(deps) {
-    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, ais, nav, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
+    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, nav, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
     const { lastT, wholeSecond } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
     let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
-    const sort = { now: { key: 'range', down: false }, period: { key: 'hull', down: false } };
+    const sort = { now: { key: 'hull', down: false }, period: { key: 'hull', down: false } };
     // The whole period is worked out once, when it is first looked at.
     let passes = { key: '', tracks: /** @type {any} */ (null), rows: /** @type {any[]} */ ([]) };
     const lines = /** @type {Map<string, HTMLTableRowElement>} */ (new Map());
@@ -116,21 +116,32 @@
     let sound = /** @type {any[] | null} */ (null);
     /** The own positions without wrong ones: one of them would make a collision. */
     function ownSound() {
-      if (!sound) { const places = ownReports.map(r => [r.t, r.lat, r.lon]), kept = new Set(V.plausible(places)); sound = ownReports.filter((_, i) => kept.has(places[i])); }
+      if (!sound) { const kept = new Set(V.plausible(own)); sound = ownReports.filter((_, i) => kept.has(own[i])); }
       return sound;
+    }
+    const sizeOf = (/** @type {string} */ mmsi) => ais.statics[mmsi] ? V.hullSize(ais.statics[mmsi]) : null;
+    /** Metres between the hulls at a time, read between two whole seconds as the curves are. @param {number} ms @returns {(mmsi: string, track: any[][], row: any[]) => number | null} */
+    function hullsNow(ms) {
+      const mine = dims('o'), second = Math.floor(ms / 1000), part = ms / 1000 - second;
+      const sides = !mine ? [] : (part > 1e-5 ? [second, second + 1] : [second]).map(s => ({ at: s * 1000, place: V.placeAt(V.plausible(own), s * 1000), heading: ownHdgAt(s) }));
+      return (mmsi, track, row) => {
+        const size = sizeOf(mmsi), ways = V.ways(track), way = ways.length > 1 ? ways.find((/** @type {any[][]} */ w) => w.includes(row)) : ways[0];
+        const gaps = size && way ? sides.map(s => V.hullsAt(s.place, s.heading, mine, way, size, s.at)) : [];
+        return gaps.length && gaps.every(g => g != null) ? gaps[0] + part * (gaps[gaps.length - 1] - gaps[0]) : null;
+      };
     }
     /** @param {number} t @returns {any[]} */
     function rows(t) {
       const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= ownAge && !(point.lost <= ms) ? point : null;
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
-      const own = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), out = [];
+      const here = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), hull = here && hullsNow(ms), out = [];
       for (const mmsi of all) {
         const track = V.aisTrack(aisSources, mmsi, $('aisSource').value);
         // A wrong position would pass for a close approach.
         const at = track && V.targetAt(V.onWays(track), ms);
         if (!at) continue;
         const [, lat, lon, sog, cog] = at.row, more = ais.details?.[mmsi] || {}, type = shipType(more.type);
-        const place = own ? approach(own, ahead({ lat, lon, sog, cog }, at.age)) : { range: null, bearing: null, cpa: null, tcpa: null };
+        const place = here ? { hull: hull(mmsi, track, at.row), ...approach(here, ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, range: null, bearing: null, cpa: null, tcpa: null };
         out.push({ mmsi, name: names[mmsi] || '', sog, cog, ...place, type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '',
           destination: destinationAt(more.destinations, ms), imo: more.imo ? String(more.imo) : '', age: at.age / 1000, faded: at.faded });
       }
@@ -142,9 +153,8 @@
     function periodRows() {
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
-        const nearest = V.closest(ownSound().map(r => [r.t, r.lat, r.lon]), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
-        const sized = (/** @type {any} */ s) => s ? V.hullSize(s) : null;
-        passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
+        const nearest = V.closest(V.plausible(own), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
+        passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sizeOf(mmsi)); return pass ? [{ mmsi, ...pass }] : []; }) };
       }
       return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
@@ -225,7 +235,7 @@
       }
       if (panel.hidden || !panel.open) return;
       if (!built) build();
-      const about = [mode, osel.value, $('aisSource').value].join('|'), key = (mode === 'now' ? Math.floor(t) : [period(), tz()].join('|')) + '|' + about;
+      const about = [mode, osel.value, $('aisSource').value].join('|'), key = [mode === 'now' ? au.paused ? t : Math.floor(t) : tz(), period(), about].join('|');
       if (key !== last) { last = key; draw(t, mode === 'period' || about !== settled); settled = about; }
     }
     box.closest?.('.tool-scroll')?.addEventListener('scroll', () => { if (rest) draw(tNow()); }, { passive: true });
