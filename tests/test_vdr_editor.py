@@ -19,40 +19,6 @@ def run_node(code):
     return json.loads(result.stdout)
 
 
-def test_playing_one_line_stops_at_its_end_at_every_speed():
-    source = (Path(SRC) / "editor.js").read_text(encoding="utf-8")
-    snippet = source[source.index("const lastTime="):source.index("function freePlay()")]
-    snippet += source[source.index("let endTimer=0;"):source.index("for(const event of ['play','ratechange'])")]
-    result = run_node("""
-let now=0,timers=[],id=0;
-const setTimeout=(act,ms)=>{timers.push({id:++id,at:now+ms,act});return id},clearTimeout=k=>{timers=timers.filter(t=>t.id!==k)};
-let playUntil=null,boundedCueId=null,partFrom=0,early=false,repeat=false,replayed=false,lastPiece=null,base=0,since=0;
-const ctx={dur:60},cue={id:7,start:10,end:12},find=k=>k===7?cue:undefined;
-const nudgeTo=t=>{au.currentTime=t},freePlay=()=>{playUntil=null;boundedCueId=null;repeat=false};
-const au={playbackRate:1,paused:true,seeks:[],
- get currentTime(){return this.paused?base:base+(now-since)/1000*this.playbackRate},
- set currentTime(t){base=t;since=now;this.seeks.push(t)},
- pause(){base=this.currentTime;this.paused=true},play(){since=now;this.paused=false}};
-""" + snippet + """
-// The browser tells the position every 250 ms, never at the end itself.
-function run(ms){const until=now+ms;for(let tick=now+250;now<until;){
-  const next=timers.sort((a,b)=>a.at-b.at)[0],at=Math.min(next?next.at:Infinity,tick,until);now=at;
-  if(next&&next.at===at){timers.shift();next.act();}else if(at===tick){tick+=250;stopAtCueEnd();}}}
-function start(rate){au.playbackRate=rate;playUntil=cue.end;boundedCueId=7;au.currentTime=9.85;au.seeks=[];au.play();stopAtCueEnd();}
-const stops=[1,2,4,8].map(rate=>{start(rate);run(4000);return [au.paused,au.currentTime,playUntil,timers.length]});
-repeat=true;start(8);run(3000);const loops=au.seeks.length,playing=!au.paused;
-repeat=false;au.pause();
-// Paused and moved past the end: the limit is gone and playing goes on from there.
-au.playbackRate=1;playUntil=cue.end;boundedCueId=7;au.currentTime=20;stopAtCueEnd();au.play();run(1000);
-console.log(JSON.stringify({stops,loops,playing,after:[au.paused,au.currentTime,playUntil]}));
-""")
-    for paused, position, limit, timers in result["stops"]:
-        assert paused and limit is None and timers == 0 and abs(position - 12) < 0.02, result["stops"]
-    # 2.15 s of sound at 8 times is 0.27 s, so eleven rounds in three seconds.
-    assert result["playing"] and result["loops"] == 11
-    assert result["after"] == [False, 21, None]
-
-
 def test_file_session_reuses_handle_and_only_success_clears_dirty():
     result = run_node(f"""
 const E=require('{SRC}/editor.js');

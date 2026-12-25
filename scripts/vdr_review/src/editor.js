@@ -10,6 +10,8 @@ const errorText=error=>VDRI18n.errorText(error);
 const HEARD=typeof module!=='undefined'&&module.exports?require('./heard.js'):root.VDRHeard;
 /** @type {typeof import('./stretch.js')} */
 const STRETCH=typeof module!=='undefined'&&module.exports?require('./stretch.js'):root.VDRStretch;
+/** @type {typeof import('./piece.js')} */
+const PIECE=typeof module!=='undefined'&&module.exports?require('./piece.js'):root.VDRPiece;
 /** @type {typeof import('./typed.js')} */
 const TYPED=typeof module!=='undefined'&&module.exports?require('./typed.js'):root.VDRTyped;
 /** @type {typeof import('./waves.js')} */
@@ -343,12 +345,7 @@ function find(id){
  const arr=listed(),shown=renderedRows.get(id);
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
-// One piece of the sound is played by itself: a line of the transcript (its id is in boundedCueId), a part picked above
-// the waveforms (PART) or the sound just heard (JUST). At playUntil it stops or, with 「重複」 on, starts again from
-// partFrom; early: a step back made it begin there. replayed: it has been heard to its end once.
-const PART='part',JUST='just';
-let partFrom=0,early=false,repeat=false,replayed=false,lastPiece=null;
-let active=null,playUntil=null,boundedCueId=null,lastCur=null,composerSelected=false,playbackRowKey='';
+let active=null,lastCur=null,composerSelected=false,playbackRowKey='';
 const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null;
 const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
@@ -592,40 +589,18 @@ function updTool(){const c=find(active);placeTool();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
  $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;
  const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!lines[at+(b.dataset.a==='merge'?1:-1)];}
-function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);startPiece(c.id,Math.max(0,c.start-0.15),c.end);au.play()}
-function moveToCue(c){finishCompose();freePlay();au.currentTime=Math.max(0,c.start-0.15);}
-function playFromCue(c){finishCompose();select(c.id);freePlay();au.currentTime=Math.max(0,c.start-0.15);startPlaying();}
+function playCue(c){finishCompose();if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);au.play()}
+function moveToCue(c){finishCompose();piece.free();au.currentTime=PIECE.before(c);}
+function playFromCue(c){finishCompose();select(c.id);piece.free();au.currentTime=PIECE.before(c);startPlaying();}
 function startPlaying(){
  try{Promise.resolve(au.play()).catch(error=>flash(()=>ui('playback.error',{message:errorText(error)})));}catch(error){flash(()=>ui('playback.error',{message:errorText(error)}));}}
-const lastTime=()=>(ctx.dur||Infinity)-0.05;
-function startPiece(id,from,to){boundedCueId=id;partFrom=from;early=false;playUntil=Math.min(to,lastTime());replayed=false;au.currentTime=from;}
-const ownPiece=()=>typeof boundedCueId==='string';
-// A line begins at its own start, which may be corrected while it is heard.
-function pieceFrom(){
- if(ownPiece())return partFrom;
- const c=find(boundedCueId),start=c?Math.max(0,c.start-0.15):null;return start!=null&&early?Math.min(partFrom,start):start;
-}
-/** A line being repeated whose channel is not heard any more: the same time is repeated on the others. */
-function keepRepeating(){if(repeat&&!ownPiece()&&!find(boundedCueId))boundedCueId=PART;}
-function freePlay(){playUntil=null;boundedCueId=null;replayed=false;if(repeat){repeat=false;showRepeat();}}
-function showRepeat(){const b=$('edcRepeat');b.classList.toggle('on',repeat);b.setAttribute?.('aria-pressed',String(repeat));}
-/** The piece being repeated, once it has been heard: what is typed is about all of it. */
-const replay=()=>repeat&&replayed&&playUntil!=null?{from:pieceFrom()??partFrom,to:playUntil}:null;
+// One line, a part of the sound or what was just heard, played by itself and repeated (piece.js).
+const piece=PIECE.create({au,end:ctx.dur||Infinity,line:find,heard:justHeard,jump:nudgeTo,stepped,play:startPlaying,
+ changed:on=>{const b=$('edcRepeat');b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}});
 // What to hear again when no piece is being played: the line being typed or changed, or the sound just heard.
 function justHeard(){
  const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?times.endOf(composeEntry,c):c.end];
  const t=au.currentTime||0;return times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
-}
-function toggleRepeat(){
- const t=au.currentTime||0,l=lastPiece;
- // Switched off, listening goes on where it was going on before; a part or a line still ends at its end.
- if(repeat){repeat=false;if(au.paused||boundedCueId===JUST)freePlay();showRepeat();return;}
- if(playUntil==null){
-  if(l&&Math.abs(t-l.to)<0.6&&(typeof l.id==='string'||find(l.id))){boundedCueId=l.id;partFrom=l.from;early=l.early;playUntil=l.to;}
-  else{const [a,b]=justHeard();boundedCueId=JUST;partFrom=Math.max(0,a-0.3);playUntil=Math.min(b+0.3,lastTime());}
-  replayed=true;nudgeTo(pieceFrom());
- }
- repeat=true;showRepeat();if(au.paused)startPlaying();
 }
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
@@ -844,10 +819,10 @@ const EDITS={
   return {sort:true,show:c,say:()=>tr('waveSplitDone',{count,parts:sentences,warning:sentences!==count?tr('splitMismatch'):''})};
  },
  extract({c,arr,now}){
-  const box=textBox(c),piece=LINES.extract(c,box?[box.selectionStart,box.selectionEnd]:[0,0],now,arr.filter(o=>o!==c),ctx.dur||Infinity,nextId);
-  if(!piece)return refuse('extractSelect');
-  arr.push(piece);
-  return {sort:true,show:piece,say:()=>tr('extractDone')};
+  const box=textBox(c),own=LINES.extract(c,box?[box.selectionStart,box.selectionEnd]:[0,0],now,arr.filter(o=>o!==c),ctx.dur||Infinity,nextId);
+  if(!own)return refuse('extractSelect');
+  arr.push(own);
+  return {sort:true,show:own,say:()=>tr('extractDone')};
  },
  rep({c,arr,i,now}){const said=LINES.readback(c,now,ctx.dur||Infinity,nextId);arr.splice(i+1,0,said);return {sort:true,show:said,say:()=>tr('readbackAdded')};},
  dup({c,arr,i}){const other=LINES.overlap(c,nextId);arr.splice(i+1,0,other);return {show:other,type:true};},
@@ -916,7 +891,7 @@ function finishSteps(c){
 // ---- 略過靜音與逐段播放（stretch.js） ----
 // Its jumps leave the line being typed open, as the step buttons do.
 const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks:()=>heardOn().map(ch=>({env:ENV[ch]||[],known:KNOWN(ch)})),
- analyse:(a,b,signal)=>ctx.analyse?ctx.analyse(heardOn(),a,b,signal):Promise.resolve(),jump:t=>nudgeTo(t),busy:()=>playUntil!=null,
+ analyse:(a,b,signal)=>ctx.analyse?ctx.analyse(heardOn(),a,b,signal):Promise.resolve(),jump:t=>nudgeTo(t),busy:()=>piece.bounded,
  typing:()=>!!composeEntry,over:()=>flash(()=>tr('nothingMore')),changed:()=>renderComposer()});
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
@@ -926,7 +901,7 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
 let picked=null,held=false,readbackOf=null;
 const lineChannel=()=>times.goesTo();
 const times=TYPED.create({channels:heardOn,channel:()=>picked&&heardOn().includes(picked)?picked:sel.value,held:()=>held,lines:linesOn,nextId:()=>uid,sound:ch=>({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch)}),
- rate:ENVD.rate,end:ctx.dur||Infinity,now:()=>au.currentTime||0,playing:()=>!au.paused,replay,steps});
+ rate:ENVD.rate,end:ctx.dur||Infinity,now:()=>au.currentTime||0,playing:()=>!au.paused,replay:piece.replay,steps});
 function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.length>1,key=many?on.join('|')+'|'+ch+'|'+VDRI18n.getLocale():'';
  if((box.dataset.key||'')===key)return;
  box.dataset.key=key;box.hidden=!many;
@@ -971,7 +946,7 @@ function openLine(text,at,more=/** @type {any} */({})){
  const c=LINES.blank(uid++,{text,...more});
  composeEntry=times.open(c,at,!!more.repOf); // a readback was said with the line it repeats, or since
  rememberEdit(composeEntry.undo);stale(composeEntry.ch);active=c.id;composerSelected=true;
- if(!ownPiece()&&!repeat)playUntil=null; // a line being played goes on, one part of the sound still ends
+ piece.typing();
 }
 // Puts the line being typed on another channel heard now; with nothing typed yet, the next line.
 function lineTo(ch){
@@ -1023,7 +998,7 @@ for(const [id,run] of /** @type {[string,()=>void][]} */([['edcReadback',compose
 $('edcomposeCh').addEventListener('mousedown',e=>e.preventDefault());
 $('edcSpeaker').addEventListener('mousedown',e=>e.preventDefault());
 $('edcRepeat').addEventListener('mousedown',e=>e.preventDefault());
-$('edcRepeat').onclick=()=>{if(composeIME)return;toggleRepeat();if(!inText(document.activeElement))compose.focus({preventScroll:true});};
+$('edcRepeat').onclick=()=>{if(composeIME)return;piece.toggle();if(!inText(document.activeElement))compose.focus({preventScroll:true});};
 $('edcSpeaker').onclick=()=>{const c=composerTarget();if(c&&!composeIME)openRowMenu('spk',c,$('edcSpeaker'),true);};
 $('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch]');if(b){lineTo(b.dataset.ch);compose.focus({preventScroll:true});}});
 // What is heard is typed: playing puts the cursor in the typing box, unless a text field is in use.
@@ -1059,7 +1034,7 @@ nextReview.onclick=e=>{
  if(!first){const key=ordered.length?'reviewComplete':'reviewEmpty';flash(()=>tr(key));return;}
  const wrapped=!target;
  if(wrapped){target=first;index=1;}
- freePlay();cuePointer=null;au.pause();
+ piece.free();cuePointer=null;au.pause();
  const filter=$('edflt'),query=$('edq');
  const resetStatus=filter.value!=='all'&&filter.value!==HEARD.mark(target);
  const resetQuery=!matchesQuery(target,searchable(query.value.trim()));
@@ -1078,21 +1053,21 @@ const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES
  sound:{nearby,gaps:GAPS,known:KNOWN,pending:PENDING},time:{clock:fmtLT,date:fmtDate,offset:OFS},
  lines:{selected:()=>find(active),channel:chan,heard:(a,b)=>indexFor(listed()).between(a,b),on:(ch,a,b)=>indexFor(state[ch]||[]).between(a,b),open:HEARD.open,color},
  play:{
-  line(id){select(id,true);au.currentTime=Math.max(0,find(id).start-0.15);},
+  line(id){select(id,true);au.currentTime=PIECE.before(find(id));},
   // The player's channel and place follow the last request. The channel first, so that quick clicks cannot bring back an old time.
   hear(ch,time){
-   if(time!=null||!repeat)freePlay();
+   if(time!=null||!piece.repeating)piece.free();
    if(ch!==sel.value){sel.value=ch;sel.dispatchEvent(new Event('change'));}
    if(time!=null)au.currentTime=time;
   },
   // Only this part: it stops at the end, and another click plays it again.
   async part(from,to){
-   try{if(to>from)startPiece(PART,Math.max(0,from-0.5),to+0.3);else{freePlay();au.currentTime=Math.max(0,from-0.5);}
-    await au.play();stopAtCueEnd();}
+   try{if(to>from)piece.take(PIECE.PART,Math.max(0,from-0.5),to+0.3);else{piece.free();au.currentTime=Math.max(0,from-0.5);}
+    await au.play();piece.check();}
    catch(error){flash(()=>tr('activityPlayFailed',{message:errorText(error)}));}
   },
-  inPart:()=>boundedCueId===PART&&playUntil!=null||lastPiece?.id===PART&&Math.abs((au.currentTime||0)-lastPiece.to)<0.6,
-  bounded:()=>playUntil!=null,
+  inPart:piece.inPart,
+  bounded:()=>piece.bounded,
  },
  edge:{
   take:()=>snap(),
@@ -1120,26 +1095,16 @@ sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing()
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
- if(repeat)keepRepeating();else freePlay();render()});
+ if(piece.repeating)piece.relisted();else piece.free();render()});
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
 au.addEventListener('mixchange',()=>{
  const on=heardOn();if(!times.changed())return;
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
- times.hearing();keepRepeating();if(active!=null&&!find(active)){active=null;composerSelected=false;}
+ times.hearing();piece.relisted();if(active!=null&&!find(active)){active=null;composerSelected=false;}
  if(!on.includes(picked)){picked=null;held=false;}
  render();
 });
-// Playing one line stops at its end, or starts it again. The browser reports the position only about four times a
-// second, which is up to two seconds of sound at 8×, so the last stretch is timed.
-let endTimer=0;
-function stopAtCueEnd(){clearTimeout(endTimer);if(playUntil==null)return;
- const left=(playUntil-au.currentTime)/(au.playbackRate||1);
- if(left>0.005){if(left<0.5&&!au.paused)endTimer=setTimeout(stopAtCueEnd,left*1000);return;}
- const from=repeat?pieceFrom():null;
- // Going back is a step, which leaves the line being typed open.
- if(from!=null){if(!early)partFrom=from;if(!ownPiece())playUntil=Math.min(find(boundedCueId).end,lastTime());replayed=true;nudgeTo(from);return true;}
- au.pause();lastPiece={id:boundedCueId,from:partFrom,early,to:playUntil};freePlay();}
-for(const event of ['play','ratechange'])au.addEventListener(event,stopAtCueEnd);
+for(const event of ['play','ratechange'])au.addEventListener(event,piece.check);
 au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')times.reached(t||0);
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
@@ -1147,7 +1112,7 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
  if(nudgeAt!=null&&!au.paused&&Math.abs(t-nudgeAt)>1)nudgeAt=null;
  if(entry&&!au.paused)Promise.resolve().then(()=>{if(composeEntry===entry){entry.last=Math.max(entry.last,t);renderComposer();}});
  // The time moved by a jump, not by playing: seeking or seeked decides about the piece being played.
- if(e?.reason!=='jump'&&stopAtCueEnd())return;
+ if(e?.reason!=='jump'&&piece.check())return;
  const here=currentCues(t),id=here[0]?.id??null;if(id!==lastCur){lastCur=id;
   if(id&&!au.paused&&$('edfollow').checked&&!followPaused&&!editingLine()){const r=renderedRows.get(id)?.row;if(r)scrollCueRow(r,true,true)}}
  playbackRows(false,null,here);queueBackToPlay();
@@ -1157,11 +1122,11 @@ au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump
 // is the media element finishing a seek already reported, possibly after the
 // person has started typing, so it must not complete the new line.
 const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // the player's own, not a jump
-// A jump away ends the piece and its repeating; a step back before it makes the piece begin there.
-function leavePiece(e){const t=au.currentTime||0;if(ownSeek(e)||playUntil==null)return;
- const stepped=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;if(t>=playUntil||!stepped&&t<(pieceFrom()??0)-0.3)freePlay();else if(stepped&&t<(pieceFrom()??0)){partFrom=t;early=true;}}
-function finishComposeOnSeek(e){if(ownSeek(e))return;
- const t=au.currentTime||0,step=nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;
+/** Whether a step led to that time. */
+function stepped(t){return nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;}
+function jumped(e){if(ownSeek(e))return;
+ piece.moved();
+ const t=au.currentTime||0,step=stepped(t);
  if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
  times.went(t,step,composeEntry);}
 function nudgeTo(t){nudgeAt=t;au.currentTime=t;}
@@ -1172,8 +1137,8 @@ function composerTarget(){const c=composeCue();if(c)return c;
  const last=times.latest;return last&&heardOn().includes(last.ch)?find(last.id)||null:null;}
 // Played on after the end of the recording, a line being typed is heard again instead of being closed by a new start.
 au.again=()=>{const c=composeCue();return c?nudgeAt=Math.max(0,c.start-0.3):0;};
-au.addEventListener('seeking',e=>{leavePiece(e);finishComposeOnSeek(e);});
-au.addEventListener('seeked',e=>{leavePiece(e);finishComposeOnSeek(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
+au.addEventListener('seeking',jumped);
+au.addEventListener('seeked',e=>{jumped(e);playbackRows();if(!(e&&(e.reason==='buffer'||e.repeat)))followTo(au.currentTime||0);drawStrip();drawWave();renderComposer()});window.addEventListener('resize',()=>{drawStrip();drawWave();});
 document.addEventListener('keydown',e=>{
  cuePointer=null;
  if(e.isComposing||e.keyCode===229||composeIME||writingIME)return;
