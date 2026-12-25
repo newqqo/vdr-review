@@ -40,6 +40,7 @@ English version below.
 | | `heard.js` | 一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
 | | `typed.js` | 聽打的時間：記住每個聲道播過哪些、打了哪幾句，決定每句的起訖；倒回、換聲道、同時說話、改聲道與復原也在這裡。不碰畫面，可在 Node 測試。 |
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
+| | `piece.js` | 只播放一段：一句、波形上點的一段或剛聽到的聲音，到結尾停下，或按「重複」從頭再播。可在 Node 測試。 |
 | | `view_util.js` | 畫面共用小工具：依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
 | | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
@@ -153,6 +154,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `heard.js` | Which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
+| | `piece.js` | One piece played by itself: a line, a part picked above the waveforms or what was just heard. It stops at its end or, with "Repeat" on, begins again. Testable in Node. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (time lookup, paging, download); AIS source rules, target list and hull model. Both load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
