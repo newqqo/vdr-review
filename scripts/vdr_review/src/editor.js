@@ -270,7 +270,8 @@ function save({restoring=false}={}){if(applying)return;
  if(sounds!==lastSounds){lastSounds=sounds;cacheWritten=false;}
  // Blur, explicit save and export may follow the same timer. A failed write
  // remains eligible for retry even when the transcript has not changed.
- if(!cacheOff&&!cacheWritten)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+'",'+text.slice(1);
+ // With the lines go the case file they belong to, and whether it holds them as they are here.
+ if(!cacheOff&&!cacheWritten)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
   // The copy of the lines comes first when there is no room for both.
   try{localStorage.setItem(KEY,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(KEY,text);}cacheWritten=cacheOK=true;}catch(e){cacheOK=false;}
  // The input handler already updated the badge. Replacing innerHTML here
@@ -307,8 +308,10 @@ try{const cached=JSON.parse(copied||'null');
   unsure=!!opened&&!leftAs.length;
   state=alignValidated(d.state,shiftFrom(d.t0_utc,T0));spks=d.spks||spks;uid=d.uid;spkColor=d.spkColor||{};migrationInfo=d.migration||null;importHistory=d.import_history||[];
   const repaired=VDRProject.checkRepetitions(state,true);
-  if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});files.changed();
-  const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr('recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
+  if(d.extra)ctx.extra.set(d.extra,{tz_hours:d.tz_hours,t0_utc:d.t0_utc});
+  // Nothing was changed after the last save, or after the case file was opened: then there is nothing to save now either.
+  const same=!!opened&&cached.as_in_file===true&&!repaired;if(same)fileMessage=()=>tr('savedBefore');else files.changed();
+  const n=Object.values(state).reduce((a,v)=>a+v.length,0);resumed=()=>tr(same?'recoveredSaved':'recoveredCache',{count:n})+(repaired?tr('repairedReadbacks',{count:repaired}):'');}
 }catch(e){
  resumed=()=>tr('rejectedCache');
  try{const raw=localStorage.getItem(KEY);
