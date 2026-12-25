@@ -345,6 +345,8 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
     box.style.setProperty('--wave-h', h + 'px'); box.classList.toggle('tight', h < 34);
   }
   function draw() {
+    // Folded up there is nothing to see. The loudness of the page is still asked for: the strip and the typing times go by it.
+    if (panel.open === false) { ask(turn()); return; }
     fitHeight();
     const range = turn();
     for (const track of tracks) drawTrack(track, range);

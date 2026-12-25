@@ -106,8 +106,10 @@
     };
     // The playback position, on every row. Drawn by the style sheet from one value, so playing redraws nothing.
     let shown = '';
-    const mark = () => { const now = left(au.currentTime * 1000); if (now !== shown) { shown = now; $('coverage').style.setProperty('--at', now); } };
+    const panel = $('streamDetails');
+    const mark = () => { const now = left(au.currentTime * 1000); if (now !== shown && panel.open !== false) { shown = now; $('coverage').style.setProperty('--at', now); } };
     for (const event of ['timeupdate', 'seeking']) au.addEventListener(event, mark);
+    panel.addEventListener?.('toggle', mark);
     render(); mark();
     return { render };
   }

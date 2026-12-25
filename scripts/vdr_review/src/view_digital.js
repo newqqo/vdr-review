@@ -13,8 +13,9 @@ function create(deps) {
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // Changes in the window: all, those that count as events, and those listed now (the events, or every change of the chosen input).
   let windowRows = [], digitalRows = [], listed = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null, analogBody = null, analogLast = '';
+  const panel = $('digitalDetails');
   function digitalTick(t) {
-    if (!digitalNowBody) return;
+    if (!digitalNowBody || panel.open === false) return;   // opening the panel shows the current moment
     const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(listed, ms);
     const h = digitalNowBody(ms);
     if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; }
@@ -147,7 +148,8 @@ function create(deps) {
       const b = e.target.closest('[data-t]');
       if (b) seekReport(+b.dataset.t);
     };
-    $('digitalDetails').hidden = false;
+    panel.hidden = false;
+    panel.ontoggle = () => digitalTick(tNow());
   }
   return { tick: digitalTick,
     /** Changes in the review window that count as events. */
