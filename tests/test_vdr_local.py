@@ -175,7 +175,7 @@ run(async()=>{
     order = ["root", "d0", *(f"level{i}" for i in range(2, 13)), *(f"d{i}" for i in range(1, 9))]
     assert result["order"] == result["paths"] == order
     assert result["counts"] == list(range(1, len(order) + 1))
-    assert result["peak"] == 4
+    assert result["peak"] == 8
     assert result["error"] == "d1" and result["toError"] == order[:13]
     assert result["fileError"] == "d0-file" and result["opened"] == ["root", "d0"]
 
