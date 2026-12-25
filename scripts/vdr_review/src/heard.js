@@ -97,8 +97,10 @@ function phrases(env, known, rate, from, to, level = LEVEL, tones) {
 }
 /** What is left of the phrases outside the ranges. @param {Range[]} list @param {Range[] | number[][]} taken @returns {Range[]} */
 function without(list, taken) {
-  let left = list;
-  for (const [a, b] of taken) left = left.flatMap(([s, e]) => b <= s || a >= e ? [/** @type {Range} */ ([s, e])]
+  if (!taken.length) return list;
+  let left = list.map(([s, e]) => /** @type {Range} */ ([s, e]));
+  // Of thousands of lines nearly all lie elsewhere.
+  for (const [a, b] of taken) if (!left.every(([s, e]) => b <= s || a >= e)) left = left.flatMap(([s, e]) => b <= s || a >= e ? [/** @type {Range} */ ([s, e])]
     : /** @type {Range[]} */ ([[s, a], [b, e]]).filter(([x, y]) => y - x >= NOTICED));
   return left;
 }
