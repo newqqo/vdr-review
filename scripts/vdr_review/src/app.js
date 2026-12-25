@@ -274,7 +274,7 @@ $('clearCaches').onclick = async () => {
     }
   } catch { failed = true; }
   try { local = await VDRLocal.counts(); } catch { failed = true; }
-  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|_at|_same|:extra)$/.test(k)).length || keys.length : 0, folders = local.folders;
+  const count = keys.length ? keys.filter((k) => !/(_sugg|_refused|_left|_at|_same|:extra|:window)$/.test(k)).length || keys.length : 0, folders = local.folders;
   if (!keys.length && !local.folders && !local.indexes) { text('cachemsg', failed ? 'clearFailed' : 'clearAllNone'); return; }
   if (!confirm(tr('clearAllConfirm', { count, folders }))) return;
   if (activeEditor?.stopCache() === false) failed = true;

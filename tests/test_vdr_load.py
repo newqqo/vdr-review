@@ -307,6 +307,24 @@ def test_playing_begins_at_the_time_of_the_accident():
     assert r["corrected"][3:] == ["完成", 300, "08:06:00.0"] and r["stopped"][3:] == ["完成", 100, "08:02:40.0"]
 
 
+def test_a_folder_chosen_again_goes_on_like_the_day_before():
+    r = case("chosenAgain")
+    day = "2030-01-01 "
+    whole = [day + "08:00:00", day + "08:12:00"]
+    kept = ["9", "09:06", "2", day + "09:04:00", day + "09:08:00", "SYNTHETIC"]
+    # The fields after choosing and whether the note stands there, the message, the period in minutes and the place in the sound, the clock.
+    assert r["first"] == [["8", "", "30", *whole, "", False], "完成", [4, 8, 120], "09:06:00.0"]
+    # Chosen in the window or dropped: the same period in the same zone, and it goes on 50 s into it, where the last visit stopped.
+    assert r["again"] == r["dropped"] == [[*kept, True], "完成", [4, 8, 50], "09:04:50.0"]
+    # An accident time typed before the folder was chosen is not written over; it means another period, which begins at its time.
+    assert r["typed"] == [["9", "09:04", "2", day + "09:02:00", day + "09:06:00", "SYNTHETIC", True], "完成", [2, 6, 120], "09:04:00.0"]
+    # Another recording in the same folder: its own times in the zone of the computer, and no note.
+    assert r["replaced"][0] == ["8", "", "30", day + "09:30:00", day + "09:42:00", "", False] and r["replaced"][1] == "完成"
+    # A browser that remembers no folder keeps them with the lines, and clears them with these.
+    assert r["kept"] == [r["first"], r["again"]]
+    assert r["cleared"] == ["已清除 1 份案件暫存和 0 個記住的資料夾", 0] and r["anew"] == r["first"][0]
+
+
 def test_the_first_page_follows_the_order_of_the_work():
     html = (Path(__file__).parent.parent / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     page = html[html.index('<section id="loadpane"'):html.index("</section>")]
