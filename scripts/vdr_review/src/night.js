@@ -60,7 +60,8 @@
   /** @param {string} name of the property @param {string} colour @returns {Role} */
   function roleOf(name, colour) {
     if (/^(background|box-shadow|text-shadow)/.test(name)) return 'surface';
-    if (/^(border|outline|column-rule)/.test(name)) return 'line';
+    if (/^outline/.test(name)) return 'ink'; // the ring of the keyboard has to stand out like text
+    if (/^(border|column-rule)/.test(name)) return 'line';
     if (name === 'fill' || name === 'stroke') {
       const c = parse(colour), L = c ? lab(c.slice(0, 3))[0] : 0;
       return L > (name === 'fill' ? 0.6 : 0.75) ? (name === 'fill' ? 'surface' : 'line') : 'ink';

@@ -23,6 +23,8 @@ i{border-color:var(--c)}@media (width<9px){u{background:rgba(255,255,255,.5)}}`)
     return { white: same('#ffffff'), header: same('#132f43'), red: [hue('#c92a2a'), hue(NIGHT.tone('#c92a2a', 'ink'))], green: [hue('#22753a'), hue(NIGHT.tone('#22753a', 'ink'))],
       alpha: NIGHT.tone('#ffffff80', 'surface').slice(7), off: NIGHT.of('#fff', 'surface'), bad: ['#12345', 'red'].map(c => NIGHT.tone(c, 'ink')) };
   },
+  // The ring of the keyboard, on the header and in the menus in it, and how far it stands out there at night.
+  ring: () => [['#ffbc67', '#132f43'], ['#c87011', '#1a2228']].map(([ring, ground]) => { const kept = NIGHT.css(`a{outline-color:${ring}}`).match(HEX)[0]; return [kept, contrast(kept, ground) >= 3]; }),
   // Every rule that sets both a text colour and an area: how readable it is by day and at night.
   rules() {
     const values = css => { const root = Object.fromEntries([...css.matchAll(/(--[\w-]+):(#[0-9a-f]{3,8})/gi)].map(m => [m[1], m[2]]));

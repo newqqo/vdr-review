@@ -66,7 +66,7 @@
   <div id="dropHint" class="drophint" hidden data-i18n="ui.dropHint">放開以開啟</div>
   <details id="recentFolders" class="recent" hidden></details>
   <div id="keptLines" class="recent" hidden></div>
-  <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" hidden></div></div></div>
+  <div class="progress" id="dirprog" hidden><div id="dirbar"></div></div><div id="dirsum" class="sum" role="status" hidden></div></div></div>
  <div class="step"><div class="num">2</div><div><b data-i18n="ui.timeWindow">選擇時段</b>
   <div class="set"><label><span data-i18n="ui.date">日期</span> <input id="evtdate" type="date"></label><label><span data-i18n="ui.eventTimeOptional">事故時間（選填）</span> <input id="evt" size="8" placeholder="例：18:43" data-i18n-placeholder="ui.eventTimeExample"></label>
    <label><span data-i18n="ui.beforeAfter">前後各</span> <select id="span" disabled><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="60">60</option><option value="120">120</option></select> <span data-i18n="ui.minutes">分鐘</span></label>
@@ -77,14 +77,14 @@
    <label><span data-i18n="ui.caseName">案件名稱</span> <input id="cname" size="14" placeholder="預設為船名" data-i18n-placeholder="ui.vesselNameDefault"></label></div>
    </details></div></div>
  <div class="step"><div class="num">3</div><div>
-  <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note"></span><div class="progress"><div id="loadbar"></div></div></div></div>
+  <button id="loadbtn" class="go" disabled data-i18n="ui.load">開始載入</button> <button id="loadcancel" type="button" hidden data-i18n="ui.cancelLoad">取消載入</button> <span id="loadmsg" class="note" role="status"></span><div class="progress"><div id="loadbar"></div></div></div></div>
  <div class="step"><div></div><div><details id="extraData"><summary data-i18n="ui.extraData">加入其他資料（選用）</summary><div class="extra-data"><div><b data-i18n="ui.aisTracks">AIS 航跡</b><br>
   <button type="button" id="fcsvBtn" class="btn2" data-i18n="ui.chooseCSV">選擇 CSV／ZIP</button><input type="file" id="fcsv" accept=".csv,.zip" multiple hidden>
-  <div id="csvsum" class="sum" hidden></div></div>
+  <div id="csvsum" class="sum" role="status" hidden></div></div>
   <div class="chartpick"><b data-i18n="ui.chartLayers">海圖圖層</b><br>
   <button type="button" id="fchartBtn" class="btn2" data-i18n="ui.chooseCharts">選擇海圖 ZIP（SHP）</button><input type="file" id="fchart" accept=".zip" multiple hidden>
   <span class="note" data-i18n="ui.chartNote">例如航道、等深線、助導航設施、沉船的 SHP 版 ZIP。</span>
-  <div id="chartsum" class="sum" hidden></div></div></div></details>
+  <div id="chartsum" class="sum" role="status" hidden></div></div></div></details>
   <div class="set"><label><span data-i18n="ui.basemap">地圖底圖</span> <select id="basemap"><option value="blank" selected data-i18n="ui.basemapNone">不載入底圖（不連網）</option><option value="photo" data-i18n="ui.basemapPhoto">國土正射影像（只涵蓋臺灣）</option><option value="emap" data-i18n="ui.basemapEmap">國土電子地圖（只涵蓋臺灣）</option></select></label> <span id="basemapNote" class="note" data-i18n="ui.basemapNote" hidden>會連網下載圖磚。</span></div></div></div>
 </section>
 

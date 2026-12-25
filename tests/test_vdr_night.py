@@ -38,6 +38,11 @@ def test_hues_stay_and_colours_already_fit_for_the_dark_are_kept():
     assert r["alpha"] == "80" and r["off"] == "#fff" and r["bad"] == ["#12345", "red"]
 
 
+def test_the_ring_of_the_keyboard_stands_out_at_night():
+    # An outline is no thin line of the page: darkened like one it could not be told from the header.
+    assert case("ring") == [["#ffbc67", True], ["#c87011", True]]
+
+
 def test_the_page_keeps_every_rule_and_its_text_stays_readable():
     r = case("page")
     assert r["same"] and r["braces"][0] == r["braces"][1] and not r["odd"] and r["colours"]

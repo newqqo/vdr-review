@@ -588,6 +588,7 @@
       if (no) { html('loadmsg', () => errHTML(tr(no))); return null; }
       const incident = $('evt').value.trim() ? parseDT(eventDay() + ' ' + ReviewState.withColons($('evt').value)) : null;
       S.loading = true; P.picker = null;
+      $('loadmsg').setAttribute?.('aria-busy', 'true'); // the steps are not read out one by one, a reason to stop is
       $('loadbtn').disabled = true;
       P.locked = [...$('loadpane').querySelectorAll('input,select,button')].filter((n) => n.id !== 'loadcancel');
       for (const input of P.locked) input.disabled = true;
@@ -601,7 +602,7 @@
     }
     /** Loading stopped: the page is back, open for another try, with the reason. @param {any} err */
     function failed(err) {
-      S.loading = false; $('loadcancel').hidden = true;
+      S.loading = false; $('loadcancel').hidden = true; $('loadmsg').removeAttribute?.('aria-busy');
       $('mainpane').hidden = true; $('loadpane').hidden = false; document.body.classList.remove('reviewing'); // the reason stands on the start page
       // The tool's own reason stands beside it; what only the browser says is folded.
       html('loadmsg', () => VDRI18n.has(err?.i18nKey) ? errHTML(tr('loadFailedWith', { message: fileError(err.path, err) }))

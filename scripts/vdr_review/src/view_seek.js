@@ -107,7 +107,7 @@
         for (let x = -h; x < w; x += 5) { g.moveTo(x, h); g.lineTo(x + h, 0); }
         g.stroke(); g.restore();
       }
-      g.strokeStyle = '#b8c4c1'; g.fillStyle = '#6b7c78'; g.font = '10px ui-monospace,Consolas,monospace'; g.textBaseline = 'bottom';
+      g.strokeStyle = '#b8c4c1'; g.fillStyle = '#45565f'; g.font = '12px ui-monospace,Consolas,monospace'; g.textBaseline = 'alphabetic';
       const scale = ticks(DUR, w, timeAt(0) + tz()), at = incident == null ? -1 : placeOf(incident / 1000), line = at >= 0 && at <= DUR ? Math.round(X(at)) : null;
       times = [];
       for (const t of scale.times) {
@@ -119,7 +119,7 @@
           const left = line - GAP - wide, right = line + GAP;
           from = left >= 0 && (from + wide / 2 < line || right + wide > w) ? left : right;
         }
-        g.fillText(label, from, h); times.push({ from, to: from + wide, ms: Math.round(timeAt(t) * 1000) });
+        g.fillText(label, from, h - 2); times.push({ from, to: from + wide, ms: Math.round(timeAt(t) * 1000) });
       }
       for (const c of cues) {
         const mark = Heard.mark(c);
@@ -150,7 +150,7 @@
       if (line != null) {
         g.fillStyle = '#1864ab'; g.fillRect(line - 1, 0, 2, h);
         const wide = g.measureText(word).width, from = [line + GAP, line - GAP - wide].find(x => x >= 0 && x + wide <= w && times.every(l => x >= l.to + GAP || x + wide <= l.from - GAP));
-        if (from != null) { g.fillText(word, from, h); times.push({ from, to: from + wide, ms: incident, name: word }); }
+        if (from != null) { g.fillText(word, from, h - 2); times.push({ from, to: from + wide, ms: incident, name: word }); }
       }
       if (!g.isContextLost?.()) drawn = { w, h, dpr, word, zone: tz(), start: timeAt(0), values,
         gaps: gaps.length, cues: cues.length, digital: digital.length, events: events.length };
