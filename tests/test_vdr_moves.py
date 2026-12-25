@@ -32,6 +32,20 @@ def test_an_order_and_its_answer_are_one_place():
     assert r["step-4"] == [full] and not any(h["who"] for h in r["astern"])
 
 
+def test_every_order_has_its_own_answer():
+    r = case("pairs")   # [from, to, order, answer, not answered]
+    assert r["soon"] == [[100, 105, 100, 101, False], [108, 301, 108, 109, False]]
+    # Answered after five seconds each: nearer to the next order, which has an answer of its own.
+    assert r["late"] == [[100, 109, 100, 105, False], [108, 301, 108, 113, False]]
+    assert r["second"] == [[100, 104, 100, None, True], [108, 301, 108, 109, False]]
+    # The answer lever stood there already: nothing was left to answer.
+    assert r["stood"] == [[100, 301, 100, 103, False], [125, 300, 125, None, False]]
+    # An answer that may come after the period is not missing.
+    assert r["cut"] == [[[598.5, 600, 598.5, None, False]], [[598.5, 700, 598.5, 600.5, False]]]
+    assert r["passed"] == [[100, 402, 100, 102, False]]
+    assert r["apart"] == [[100, 150, 100, 102, False], [400, 600, None, 400, False]]
+
+
 def test_astern_in_steps_names_the_first_step_and_when_the_highest_came():
     r = case("steps")
     [hit] = r["astern"]
@@ -126,6 +140,10 @@ def test_busy_periods_do_not_overlap_and_sound_changes_their_rank():
     r = case("busy")
     first, second = [970, 1270, 0, 8], [2370, 2670, 3, 2]
     assert r == {"list": [first, second], "plain": [first, second], "heard": [second, first]}
+
+
+def test_a_busy_period_counts_all_its_moves():
+    assert case("whole") == [[[85, 385, 5]], [[200, 500, 6]]]
 
 
 def test_port_manoeuvres_do_not_push_out_a_later_event():

@@ -81,6 +81,24 @@ def test_a_row_with_a_pump_alarm_belongs_to_the_alerts_and_each_alarm_has_its_ow
     assert r["alarms"] == ["MADE UP LOW LEVEL Steering gear pump P | 1 | — | 07:01:40 | 0:03:20 | —", "MADE UP NO POWER Steering gear pump P | 1 | — | 07:01:40 | 0:08:20 | —"]
 
 
+def test_the_count_of_a_pump_alarm_lists_that_alarm_and_not_the_other_of_the_pump():
+    assert case("pumps")["counted"] == [["07:01:40", "07:02:30"], ["07:05:00", "07:05:50"]]
+
+
+def test_an_answer_says_how_long_it_stayed_where_that_step_was_not_ordered():
+    r = case("lengths")
+    # One order among many answers takes the length from the answer to it only.
+    assert r["one"] == [["00:01", "order", "9 min 59 s"], ["00:01", "answer", ""], ["01:40", "answer", "30 s"], ["02:10", "answer", "1 min 10 s"], ["03:20", "answer", "5 min 0 s"], ["08:20", "answer", "1 min 40 s"]]
+    assert r["passed"] == [["00:10", "order", "9 min 50 s"], ["00:11", "answer", "1 s"], ["00:12", "answer", "1 s"], ["00:13", "answer", ""]]
+    # The orders of one shaft say nothing for another that is heard on its own input.
+    assert r["shafts"] == [["00:10", "order", "2 min 20 s"], ["00:11", "answer", ""], ["00:12", "answer", "2 min 20 s"], ["02:30", "order", "7 min 30 s"], ["02:31", "answer", ""], ["02:32", "answer", "7 min 28 s"]]
+
+
+def test_the_time_of_a_line_never_empties_the_channel_menu():
+    # [channel chosen, changes told]: a line on a channel without sound in the period is gone to, on the channel heard now.
+    assert case("lineChannel") == [["V1", 1], ["M1", 0]]
+
+
 def test_a_notice_of_one_station_is_repeated_only_until_it_sends_another():
     assert [row.split(" | ")[3] for row in case("notices")] == ["MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:01)", "MMSI 992000002 MADE UP ONE 2 times (until 2031-04-06 07:00:45)",
                                                                "MMSI 992000001 MADE UP TWO", "MMSI 992000001 MADE UP ONE 2 times (until 2031-04-06 07:00:41)"]

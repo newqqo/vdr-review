@@ -25,7 +25,7 @@ const alf = (second, parts, sequence, state, instance = 1) => rec(second, `ZZALF
 const more = (second, sequence, text) => rec(second, `ZZALF,2,2,${sequence},,,,,,,,,,${text}`);
 const tr = (key, params) => I.t('appui.' + key, params), clock = (ms, digits) => new Date(ms).toISOString().slice(11, digits);
 /** The views on these sentences, for the period of `to` seconds from T0. */
-async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0 } = {}) {
+async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0, channels = {} } = {}) {
   const S = { conning: await V.conningSeries(records, null, null, layout), aisTexts: ais, fixChanges: [], inputs, extras, cls: { audio: {}, furuno: { digital_configs: [], analog_configs: [] } }, streams: { config: null }, screens: null };
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
   let offset = 0;
@@ -34,7 +34,7 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   const fmtDTAt = (ms, zone) => new Date(ms + zone * 1000).toISOString().slice(0, 19).replace('T', ' ');
   const page = { $: node, tr, esc: VDRReport.esc || (s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')), html: (id, draw) => { shown[id] = draw(); }, text: (id, key, params) => { shown[id] = tr(key, params); }, errorText: String,
     fmtDT: ms => fmtDTAt(ms, 0), fmtDTAt, fmtClock: seconds => clock(seconds * 1000, 21), sourceLabel: String, screenLabel: String, confText: c => c.name || '', chInputs: () => [], infoNote: () => '',
-    S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => offset, ofsBasis: () => '', reviewStart: () => W0 + offset * 1000, reviewEnd: () => W1 + offset * 1000, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
+    S, CHS: channels, W0, W1, NAME: 'case', tz: () => 0, ofs: () => offset, ofsBasis: () => '', reviewStart: () => W0 + offset * 1000, reviewEnd: () => W1 + offset * 1000, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
     editor: () => ({ state: () => cues }), au: { paused: true }, coded: (group, code) => code === '' || code == null ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code),
     pumpText: s => [s.run ? 'Running' : 'Stopped', ...s.alarms].join(' · '), timeLink: (ms, label) => label, clockMs: ms => clock(ms, 19), noteMarkers: () => [], shipAt: () => [] };
   const digital = DigitalView.create(page);
@@ -45,6 +45,12 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
   view.renderSeq();
   return { correct(seconds) { offset = seconds; view.refreshWindow(); view.renderSeq(); return rows('eventList'); }, list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
     pressCount(i) { node('alarmList').onclick({ target: { closest: s => s === '[data-find]' ? { closest: () => ({ dataset: { key: String(i) } }) } : null } }); return rows('eventList'); },
+    /** The time of the first row: what the channel menu then says, and how often it told of a change. */
+    pressTime() {
+      const channel = node('ch'); let told = 0; channel.value = 'M1'; channel.dispatchEvent = () => { told++; };
+      node('eventList').onclick({ target: { closest: s => s === '[data-t]' ? { dataset: { t: '0' }, closest: () => ({ dataset: { i: '0' } }) } : null } });
+      return [channel.value, told];
+    },
     /** The CSV button pressed while the list is drawn anew, and once more when the file cannot be saved. */
     async pressCsv() {
       const button = node('seqCsv'), press = async () => { const written = button.onclick(); view.renderSeq(); const during = button.disabled; await written; return [during, button.disabled, shown.playstatus || '']; };
@@ -132,7 +138,22 @@ const cases = {
   async pumps() {
     const layout = { order: null, pumps: [{ port: 'c1', id: 'P', run: 5, toPort: 6, toStbd: 7, alarms: [[8, 'MADE UP LOW LEVEL'], [9, 'MADE UP NO POWER']] }] }, pump = (second, run, low, power) => rec(second, `PRMS,01,02,P,${run},0,0,${low},${power}`);
     const view = await open(among(pump(0, 0, 0, 0), pump(10, 1, 0, 0), pump(100, 1, 1, 1), pump(200, 0, 1, 1), pump(300, 0, 0, 1)), { layout });
-    return { list: view.list().map(row => row.split(' | ').slice(0, 2)), alarms: view.alarms() };
+    // The count of each alarm of one pump that has first the one and later the other.
+    const later = await open(among(pump(0, 1, 0, 0), pump(100, 1, 1, 0), pump(150, 1, 0, 0), pump(300, 1, 0, 1), pump(350, 1, 0, 0)), { layout });
+    return { list: view.list().map(row => row.split(' | ').slice(0, 2)), alarms: view.alarms(), counted: later.alarms().map((_, i) => later.pressCount(i).map(row => row.slice(0, 8))) };
+  },
+  /** Which rows of a telegraph say how long: one order among many answers; the answer lever on its way; two shafts that both have no number, one of them without orders. */
+  async lengths() {
+    const bell = (second, order, lever, port = 'c1', engine = 1) => rec(second, `ZZETL,,${order},${lever},20,B,${engine}`, port);
+    const read = async (...records) => (await open(among(...records))).list().map(row => [row.slice(3, 8), /(order|answer), bridge/.exec(row)?.[1], (/ for (.*)/.exec(row) || [])[1] || '']);
+    const answers = [[1, '04'], [100, '00'], [130, '13'], [200, '00'], [500, '02']].map(([s, lever]) => bell(s, 'A', lever));
+    return { one: await read(bell(1, 'O', '04'), ...answers), passed: await read(bell(10, 'O', '13'), bell(11, 'A', '11'), bell(12, 'A', '12'), bell(13, 'A', '13')),
+      shafts: await read(bell(10, 'O', '03', 'c1', 0), bell(11, 'A', '03', 'c1', 0), bell(12, 'A', '03', 'c2', 0), bell(150, 'O', '00', 'c1', 0), bell(151, 'A', '00', 'c1', 0), bell(152, 'A', '00', 'c2', 0)) };
+  },
+  /** The time of a line pressed in the list: its channel is heard, but only one that is loaded can be chosen. */
+  async lineChannel() {
+    const line = channel => ({ [channel]: [{ id: 1, start: 5, end: 7, text: 'MADE UP', spk: '', st: 0 }] }), press = async channel => (await open(traffic(600), { cues: line(channel), channels: { M1: {}, V1: {} } })).pressTime();
+    return [await press('V1'), await press('V2')];
   },
   /** Two senders, each heard on two inputs. "One", "two" and "one" again are three messages. */
   async notices() {

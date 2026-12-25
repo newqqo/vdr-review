@@ -36,6 +36,19 @@ const cases = {
     return find([etl(10, 'O', '04'), etl(12, 'A', '04'), etl(100, 'O', '14'), etl(103, 'A', '14'), etl(160, 'O', '00'), etl(161, 'A', '00'),
       etl(300, 'O', '12'), etl(320, 'O', '00'), etl(500, 'A', '13'), etl(540, 'A', '00')]);
   },
+  /**
+   * The answer of each order: the same step ordered again soon, answered within 2 s, late, and only the second time; the answer lever that stands
+   * there already; an answer after the end of the period; the answer lever that passes the step and comes back, once in 3 s and once after 5 minutes.
+   */
+  pairs() {
+    const [stop, slow, dead, full] = ['00', '02', '11', '14'], pairs = (records, step, to = 600) => find(records.sort((a, b) => a.t - b.t), 0, to)[step].map(h => [h.t, h.to, h.order, h.answer, h.alone]);
+    const again = late => [etl(100, 'O', stop), etl(100 + late, 'A', stop), etl(104, 'O', slow), etl(104 + late, 'A', slow), etl(108, 'O', stop), etl(108 + late, 'A', stop), etl(300, 'O', slow), etl(301, 'A', slow)];
+    const passed = [etl(100, 'O', dead), etl(102, 'A', dead), etl(103, 'A', '12'), etl(105, 'A', dead), etl(400, 'O', stop), etl(402, 'A', stop)];
+    return { soon: pairs(again(1), 'step0'), late: pairs(again(5), 'step0'), second: pairs(again(1).filter(r => r.t !== 101000), 'step0'),
+      stood: pairs([etl(100, 'O', stop), etl(103, 'A', stop), etl(120, 'O', slow), etl(125, 'O', stop), etl(300, 'O', slow), etl(301, 'A', slow)], 'step0'),
+      cut: [600, 700].map(to => pairs([etl(1, 'O', slow), etl(2, 'A', slow), etl(598.5, 'O', full), etl(600.5, 'A', full)], 'astern', to)),
+      passed: pairs(passed, 'step-1'), apart: pairs([etl(100, 'O', full), etl(102, 'A', full), etl(150, 'A', stop), etl(400, 'A', full)], 'astern') };
+  },
   // Astern in steps: the first step is what was ordered at the start, the highest came later. The answer may be recorded first.
   steps() {
     const r = find([etl(99, 'A', '11'), etl(100, 'O', '11'), etl(102, 'O', '12'), etl(103, 'A', '12'), etl(240, 'O', '13'), etl(241, 'A', '13'), etl(400, 'O', '12'), etl(401, 'A', '12'), etl(500, 'O', '00')]);
@@ -122,6 +135,11 @@ const cases = {
     const plain = M.ranked(list).map(show);
     const heard = M.ranked(list.map((p, i) => ({ ...p, sound: i ? 300e3 : 0 }))).map(show);
     return { list: list.map(show), plain, heard };
+  },
+  // The moves in the half minute before the one a period begins with count too: the busiest five minutes would be missed.
+  whole() {
+    const bells = times => times.map((s, i) => etl(s, 'O', i % 2 ? '03' : '00')), of = times => M.busy(lanes([etl(1, 'O', '03'), ...bells(times)], 0, 3600), 0, 3600e3).map(p => [p.from / 1000, p.to / 1000, p.telegraph]);
+    return [of([100, 115, 130, 375, 380]), of([200, 210, 220, 230, 495, 500, 505])];
   },
   // The helm reported by two instruments, one of which stands still: the periods are those of the one that moves, whichever input comes first.
   still() {

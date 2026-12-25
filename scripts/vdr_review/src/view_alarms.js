@@ -10,7 +10,7 @@ const COLUMNS = ['name', 'count', 'acks', 'first', 'last', 'total', 'waited'];
 const lasting = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 /**
  * @param {VDRViewContext & { events: any[], eventCells: (e: any, zone?: number) => string[], timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
- *   matches: (text: string) => boolean, marked: (text: string) => string, showEvents: (words: string, key: string) => void }} deps
+ *   matches: (text: string) => boolean, marked: (text: string) => string, showEvents: (words: string, name: string) => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, html, fmtDTAt, S, NAME, tz, tNow, queryMs, reviewStart, reviewEnd, seekReport, events, eventCells, timeLink, clockMs, matches, marked, showEvents } = deps;
@@ -86,12 +86,12 @@ function create(deps) {
     const time = e.target.closest('[data-t]'), head = e.target.closest('th'), find = e.target.closest('[data-find]');
     if (time) seekReport(+time.dataset.t);
     else if (head) { sort = { key: head.dataset.k, down: head.dataset.k === sort.key ? !sort.down : head.dataset.k !== 'name' && head.dataset.k !== 'first' }; render(); }
-    else if (find) { const a = alarms[+find.closest('tr').dataset.key]; showEvents(wordsOf(a), a.key); }
+    else if (find) { const a = alarms[+find.closest('tr').dataset.key]; showEvents(wordsOf(a), a.name); }
   };
   $('alarmNow').onchange = () => { nowOnly = $('alarmNow').checked; render(); };
   return { refreshWindow, render, tick, csv, copy, name: () => NAME + tr('alarms.csvSuffix'), any: () => alarms.length > 0,
-    /** What was received of one alarm in the period. @param {string} key */
-    seen: (key) => new Set(alarms.find(a => a.key === key)?.seen),
+    /** What was received of one alarm in the period, by its name: the alarms of one pump share a key. @param {string} name */
+    seen: (name) => new Set(alarms.find(a => a.name === name)?.seen),
     /** List just the alarms that are active now, or all of them when none is. */
     showActive: () => { nowOnly = activeAt(queryMs(tNow())).length > 0; } };
 }

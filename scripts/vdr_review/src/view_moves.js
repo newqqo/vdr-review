@@ -60,13 +60,20 @@
   /** Orders with the answer that follows, then answers without an order. @param {Lane} lane @param {(v: number) => boolean} test @param {number} from @param {number} to @returns {Hit[]} */
   function telegraphHits(lane, test, from, to) {
     const read = (/** @type {boolean} */ order) => lane.series.filter(s => s.order === order).flatMap(s => runs(s, test, test, from, to));
-    const orders = read(true), answers = read(false), answered = lane.series.some(s => !s.order), out = /** @type {Hit[]} */ ([]);
+    const orders = read(true), answers = read(false), stood = [...answers], answered = lane.series.some(s => !s.order), out = /** @type {Hit[]} */ ([]);
     const base = { text: lane.text, who: [lane.title] };
     orders.forEach((o, i) => {
-      const until = Math.min(o.from + ANSWER, (orders[i + 1]?.from ?? Infinity) - EARLY);
-      const k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until), a = k < 0 ? null : answers.splice(k, 1)[0], most = a && Math.abs(a.peak) > Math.abs(o.peak) ? a : o, start = a && a.from < o.from ? a : o;
-      out.push({ ...base, t: start.from, old: start.old, to: a ? a.to : o.to, first: o.first, peak: most.peak, at: most.at,
-        already: o.already, order: o.from, answer: a && a.from, alone: !a && answered });
+      const next = orders[i + 1]?.from ?? Infinity, until = Math.min(o.from + ANSWER, next);
+      let k = answers.findIndex(a => a.from >= o.from - EARLY && a.from <= until);
+      // An answer just before the next order of this step belongs to that one if it is nearer to it and nothing else answers it.
+      if (k >= 0 && next - answers[k].from < Math.min(EARLY, answers[k].from - o.from) && !(answers[k + 1]?.from <= Math.min(next + ANSWER, orders[i + 2]?.from ?? Infinity))) k = -1;
+      const mine = k < 0 ? [] : answers.splice(k, 1), last = () => mine[mine.length - 1];
+      // The answer lever may pass the step and come back to it while the order stands: one place.
+      for (let j; mine.length && (j = answers.findIndex(x => x.from >= last().to && x.from < o.to && x.from - last().to <= TOGETHER)) >= 0;) mine.push(...answers.splice(j, 1));
+      const a = mine[0], most = mine.reduce((m, x) => Math.abs(x.peak) > Math.abs(m.peak) ? x : m, o), start = a && a.from < o.from ? a : o;
+      // Not answered: the answer lever did not stand there already, and the time for an answer lies in the period.
+      const alone = !a && answered && o.from + ANSWER <= to && !stood.some(x => x.from <= o.from && x.to > o.from);
+      out.push({ ...base, t: start.from, old: start.old, to: a ? last().to : o.to, first: o.first, peak: most.peak, at: most.at, already: o.already, order: o.from, answer: a ? a.from : null, alone });
     });
     for (const a of answers) out.push({ ...base, t: a.from, old: a.old, to: a.to, first: a.first, peak: a.peak, at: a.at, already: a.already, order: null, answer: a.from, alone: false });
     return out;
@@ -276,13 +283,13 @@
     for (const t of helm) if (t >= from) moves.push({ t, bell: 0 });
     moves.sort((a, b) => a.t - b.t);
     const all = /** @type {Period[]} */ ([]);
-    let end = 0, bell = 0;
-    moves.forEach((m, i) => {
+    let first = 0, end = 0, bell = 0;
+    for (const m of moves) {
       const start = Math.max(from, m.t - LEAD), until = Math.min(to, start + PERIOD);
       while (end < moves.length && moves[end].t <= until) bell += moves[end++].bell;
-      if (end - i >= LEAST) all.push({ from: start, to: until, telegraph: bell, rudder: end - i - bell, sound: null });
-      bell -= m.bell;
-    });
+      while (moves[first].t < start) bell -= moves[first++].bell;
+      if (end - first >= LEAST) all.push({ from: start, to: until, telegraph: bell, rudder: end - first - bell, sound: null });
+    }
     const picked = /** @type {Period[]} */ ([]);
     for (const p of all.sort((a, b) => count(b) - count(a) || a.from - b.from)) {
       if (picked.length === MOST) break;

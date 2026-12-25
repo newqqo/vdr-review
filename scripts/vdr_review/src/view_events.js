@@ -10,7 +10,7 @@ const VDREventsView = (() => {
  *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[], shipAt: (ms: number) => { label: string, value: string }[] }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
+  const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chInputs, S, CHS, W0, NAME, tz, ofs, ofsBasis,
     reviewStart, reviewEnd, tNow, queryMs, seekReport, editor, au, coded, pumpText, digital, timeLink, clockMs, noteMarkers, shipAt } = deps;
   const { PAGE_ROWS, pageStart, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, download, toClipboard } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
@@ -30,8 +30,18 @@ function create(deps) {
   // A telegraph that reports only when it is moved gives the time of the move itself.
   const bells = /** @type {Map<any, { held: number | null, between: boolean }>} */ (new Map());
   const telegraph = /** @type {any[]} */ (S.conning?.values?.telegraph || []), telegraphId = x => [x.port, x.talker, x.order, x.engine].join('|');
-  const reports = /** @type {Map<string, number[]>} */ (new Map()), ordered = new Set(telegraph.filter(x => x.order === 'O').map(x => x.engine));
-  for (const x of telegraph) { const id = telegraphId(x), times = reports.get(id); if (times) times.push(x.t); else reports.set(id, [x.t]); }
+  const reports = /** @type {Map<string, number[]>} */ (new Map()), ordered = /** @type {Map<string, { from: number, to: number, lever: string }[]>} */ (new Map()), engineOf = x => x.port + '|' + x.engine;
+  for (const x of telegraph) {
+    const id = telegraphId(x), times = reports.get(id);
+    if (times) times.push(x.t); else reports.set(id, [x.t]);
+    if (x.order !== 'O') continue;
+    // What was ordered on each telegraph, one step after the other.
+    const steps = ordered.get(engineOf(x)) || [], last = steps[steps.length - 1];
+    if (last?.lever === x.lever) continue;
+    if (last) last.to = x.t; else ordered.set(engineOf(x), steps);
+    steps.push({ from: x.t, to: Infinity, lever: x.lever });
+  }
+  const asOrdered = (e, until) => !!ordered.get(engineOf(e))?.some(o => o.lever === e.lever && o.from < until && o.to > e.t);
   const steady = new Set([...reports].filter(([, times]) => steadyGap(times)).map(([id]) => id));
   // ---- JRC 的 VDR 事件紀錄（event.evt）：代碼沒有公開，意義依同一份錄音比對推定（見 jrc.js jrcEventMeaning、jrcOldEventMeaning）。JCY-1900 對不上的只列代碼，JCY-1800／1850 對不上的不列。
   // 載入開始時仍在發生的列在開始時間；VDR 開機時會把沒接的輸入與畫面也記成中斷，所以只列設定中啟用的輸入、有錄到的畫面與麥克風。
@@ -133,13 +143,13 @@ function create(deps) {
     const start = reviewStart(), end = reviewEnd();
     eventRows = VDR.eventsInWindow(rawEvents, start, end);
     standing = VDR.standingAt(rawEvents, S.conning, start, end);
-    // A position stays until that lever is next moved, or to the end of the period. An answer says so only where its engine has no orders.
+    // A position stays until that lever is next moved, or to the end of the period. An answer says so where that step was not ordered: otherwise the order does.
     const moved = new Map();
     bells.clear();
     for (const e of [...eventRows].reverse()) {
       if (e.kind !== 'etl') continue;
-      const move = e.prev?.lever !== e.lever;
-      bells.set(e, { held: move && (e.order === 'O' || !ordered.has(e.engine)) ? (moved.get(e.key) ?? end) - e.t : null, between: e.t - e.old > ONE_REPORT && steady.has(telegraphId(e)) });
+      const move = e.prev?.lever !== e.lever, until = moved.get(e.key) ?? end;
+      bells.set(e, { held: move && (e.order === 'O' || !asOrdered(e, until)) ? until - e.t : null, between: e.t - e.old > ONE_REPORT && steady.has(telegraphId(e)) });
       if (move) moved.set(e.key, e.t);
     }
     S.eventMarks = eventRows.map(e => e.t);
@@ -459,7 +469,7 @@ function create(deps) {
     const b = e.target.closest('[data-t]'); if (!b) return;
     // A line of the transcript is gone to in order to hear it: on its own channel, unless that is already heard.
     const row = seqShown[+b.closest('tr')?.dataset.i], channel = $('ch');
-    if (row?.group === 'cue' && channel.value !== row.source && !au.mix?.extra?.includes(row.source)) { channel.value = row.source; channel.dispatchEvent(new Event('change')); }
+    if (row?.group === 'cue' && CHS[row.source] && channel.value !== row.source && !au.mix?.extra?.includes(row.source)) { channel.value = row.source; channel.dispatchEvent(new Event('change')); }
     seekReport(+b.dataset.t);
   };
   // One file at a time: a long list takes a while, and is drawn anew meanwhile.
@@ -514,7 +524,7 @@ function create(deps) {
   $('eventDetails').ontoggle = () => { seqCur = -2; eventTick(tNow()); };
   // ---- 依警報：每種警報一列（view_alarms.js）----
   const alarms = VDRAlarmsView.create({ ...deps, events: rawEvents, eventCells, matches, marked,
-    showEvents: (words, key) => { search.value = alarmWords = words; searchSeq(words, key); seqOff.delete('alert'); showBy(false); } });
+    showEvents: (words, name) => { search.value = alarmWords = words; searchSeq(words, name); seqOff.delete('alert'); showBy(false); } });
   // The words that a count in the table by alarm put into the search box: back at the table, all alarms are listed again.
   let byAlarm = false, alarmWords = '';
   $('eventDetails').hidden = false;
