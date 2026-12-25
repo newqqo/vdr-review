@@ -700,7 +700,9 @@ function layoutRuns(run, rate, member) {
 // ---- 逐檔的檢核與讀取：一次把該檔要用的都取完，回傳小資料，可以交給背景執行緒（integrity_worker.js） ----
 // 沒有背景執行緒時就在這裡做，結果與錯誤相同。seen 記住看過的數位與類比輸入設定，相同的不重複解析。
 const exactBuffer = bytes => bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer;
-async function fileBytes(file, path) { if (!file?.arrayBuffer) throw coreError('furuno.read', { path }); return new Uint8Array(await file.arrayBuffer()); }
+// A job is given the file, or its bytes where the page has read them.
+const bufferOf = file => file.byteLength === undefined ? file.arrayBuffer() : file;
+async function fileBytes(file, path) { if (!file?.arrayBuffer && file?.byteLength === undefined) throw coreError('furuno.read', { path }); return new Uint8Array(await bufferOf(file)); }
 function inputsSeen(text, seen) {
   // Copy the key out of the full XML string and keep only public channel
   // labels; the complete configuration contains unrelated vessel details.
@@ -742,15 +744,15 @@ async function indexSplitFile({ file, path, member, size, checked, md5: expected
 }
 // 載入一個區塊：雜湊不符就不解析，由呼叫端停止。
 async function readCheckedBlock({ file, path, blockId, start, sha256 }, digest) {
-  const buffer = await file.arrayBuffer(), hash = await digest(buffer);
+  const buffer = await bufferOf(file), hash = await digest(buffer);
   return { hash, bytes: buffer.byteLength, r: hash === sha256 ? await readBlockData(new Uint8Array(buffer), { path, blockId, start }) : null };
 }
 const JOBS = { indexBlock, indexSplitFile, readCheckedBlock };
 
-async function indexEntries(entries, onProgress, options = {}, orderedReads) {
+async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit, orderedReads }) {
   const split = entries.some(e => SPLIT_RE.test(nameOf(e.path)));
   if (split && entries.some(e => BLOCK_RE.test(nameOf(e.path)))) throw coreError('furuno.mixedLayout');
-  if (split) return indexSplit(entries, onProgress, options);
+  if (split) return indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit });
   const blocks = [], folders = new Set(), meta = {}, skipped = [];
   for (const e of entries) {
     const m = BLOCK_RE.exec(nameOf(e.path));
@@ -794,12 +796,7 @@ async function indexEntries(entries, onProgress, options = {}, orderedReads) {
     // The first block establishes the configuration used to validate every
     // retained index entry. Only subsequent reads can overlap. Each result is
     // small, so with workers a few finished ones may wait behind a slower one.
-    if (orderedReads && blocks.length) {
-      yield { item: blocks[0], result: await prepare(blocks[0]) };
-      yield* orderedReads(blocks.slice(1), prepare, b => b.e.size ?? b.e.file?.size, options.run ? 8 : 4);
-    } else {
-      for (const b of blocks) yield { item: b, result: await prepare(b) };
-    }
+    for (const some of [blocks.slice(0, 1), blocks.slice(1)]) yield* orderedReads(some, prepare, b => b.e.size ?? b.e.file?.size, options.run ? READ_CONCURRENCY : 4);
   }
   for await (const { item: b, result } of preparedBlocks()) {
     const row = rows.get(b.id), { sha256 } = result;
@@ -949,21 +946,6 @@ function parseSplitRadar(bytes, path, blockStart) {
   return { time: recv, recv, placeholder: false, noTime: true, active: '', source: '', location: '', width: size.width, height: size.height,
     start: 8, length: bytes.length - 8, mime: 'image/png' };
 }
-async function inParallel(items, limit, fn, onDone) {
-  const out = new Array(items.length);
-  let next = 0, done = 0, failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw error; }
-      if (failed) return;
-      onDone?.(++done, items.length);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
-  return out;
-}
-const SPLIT_CONCURRENCY = 8;
 function validSplitKnown(k, f, row, listHash) {
   const i = k && k.furuno;
   if (!i || i.split !== 1 || !/^[0-9a-f]{64}$/.test(k.sha256 || '') || i.member !== f.member || i.id !== f.id || i.track !== f.track
@@ -973,7 +955,7 @@ function validSplitKnown(k, f, row, listHash) {
   return /^[0-9a-f]{32}$/.test(i.audioMd5 || '') && (i.audio == null || (typeof i.audio === 'string' && md5(utf8(i.audio)) === i.audioMd5))
     && Array.isArray(i.digital) && i.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(i.analog);
 }
-async function indexSplit(entries, onProgress, options) {
+async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit }) {
   const files = [], folders = new Set(), meta = {}, skipped = [];
   for (const e of entries) {
     const m = SPLIT_RE.exec(nameOf(e.path));
@@ -1036,7 +1018,7 @@ async function indexSplit(entries, onProgress, options) {
   for (const f of files) if (!rows.has(f.id)) skipped.push(f.path);
   const audioText = new Map(), inputsBySection = new Map(), run = options.run || ((name, job) => JOBS[name](job, options.hash, inputsBySection));
   let reused = 0, verified = 0;
-  await inParallel(used, SPLIT_CONCURRENCY, async (f) => {
+  await mapLimit(used, READ_CONCURRENCY, async (f) => {
     const row = rows.get(f.id), known = options.known?.get?.(f.path);
     if ((!check.list || check.listHash) && validSplitKnown(known, f, row, check.listHash)) {
       f.sha256 = known.sha256; f.info = known.furuno; reused++;
@@ -1053,7 +1035,7 @@ async function indexSplit(entries, onProgress, options) {
       audioText.set(info.audioMd5, result.audio);
     }
     f.info = info;
-  }, (done, total) => onProgress?.(done, total));
+  }, onProgress);
   const byBlock = [...blocks.values()].filter(b => rows.has(b.id)).sort((a, b) => a.track - b.track || a.id - b.id);
   if (!byBlock.length) throw coreError('furuno.noBlocks');
   // 錄音設定：第一個有 configure 的區塊為準；之後任何區塊的 Audio 類別不同就停止。設定全文只留在第一個 configure 的索引裡。

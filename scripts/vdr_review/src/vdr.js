@@ -180,16 +180,21 @@
   // options.hash(buffer)：讀檔時順便算 SHA-256，之後算錄音識別碼不必再讀一次。
   // options.known：Map(path → 先前的記錄與 SHA-256)，命中的檔不再讀取；result.reused 為沿用的數量。
   // Reading files one by one waits on the browser for every file; a few reads at once are about three times
-  // faster on a VDR export. Results keep the input order. After the first error no further item starts.
+  // faster on a VDR export. Results keep the input order. After an error no further item starts, and the first item
+  // with an error is named, whichever failed first: those before it have all been started, and are awaited.
   const READ_CONCURRENCY = 8;
   async function mapLimit(items, limit, fn, onDone) {
     const out = new Array(items.length);
     const pause = root.VDRProject?.createYieldPoint?.();
+    const reads = [];
     let next = 0, done = 0, failed = false;
+    const read = async i => {
+      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; return { error: I18N.lostFile(error, items[i]?.e?.path ?? items[i]?.path) }; }
+    };
     const worker = async () => {
       while (!failed && next < items.length) {
         const i = next++;
-        try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i]?.e?.path ?? items[i]?.path); }
+        if (await (reads[i] = read(i))) for (const x of reads.slice(0, i + 1)) { const lost = await x; if (lost) throw lost.error; }
         if (failed) return; // a read still under way must not write its progress over the reason of the stop
         onDone?.(++done, items.length);
         const wait = pause?.(); if (wait) await wait;
@@ -228,6 +233,8 @@
       bytes = pending.length ? bytes - size : 0;
     }
   }
+  // The readers of the other recorders get these handed over, so that there is one way of reading several files at once.
+  const READS = { READ_CONCURRENCY, mapLimit, orderedReads };
   // The recording a recognized record file belongs to: its format, the folder holding the whole recording
   // (the same root each recorder's indexEntries uses; a .vee file is a recording by itself), whether it
   // is audio, and its time when the name gives one. Screens, settings and check files are not records:
@@ -333,29 +340,29 @@
     const vx = vee();
     if (vx && candidates.some(e => vx.isVeePath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return vx.indexEntries(entries, onProgress, options);
+      return vx.indexEntries(entries, onProgress, options, READS);
     }
     // 每分鐘一個資料夾、G.722.1 錄音（.itu）的匯出：和其他格式的錄音同時出現就停止。
     const ix = itu();
     if (ix && candidates.some(e => ix.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || furuno()?.isFurunoPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return ix.indexEntries(entries, onProgress, options);
+      return ix.indexEntries(entries, onProgress, options, READS);
     }
     const fur = furuno();
     if (fur && candidates.some(e => fur.isBlockPath(e.path))) {
       // 一次只讀一份錄音：FURUNO 區塊和 JRC、HLD-B 錄音／Log 同時出現就停止。
       if (entries.some(e => jrcPath(e.path) || hldb()?.isRecordPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return fur.indexEntries(entries, onProgress, options, orderedReads);
+      return fur.indexEntries(entries, onProgress, options, READS);
     }
     const hl = hldb();
     if (hl && candidates.some(e => hl.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path) || dm100()?.isRecordPath(e.path))) throw coreError('vdr.multipleRoots');
-      return checkUnread(await hl.indexEntries(entries, onProgress, options));
+      return checkUnread(await hl.indexEntries(entries, onProgress, options, READS));
     }
     const dm = dm100();
     if (dm && candidates.some(e => dm.isRecordPath(e.path))) {
       if (entries.some(e => jrcPath(e.path) || fur?.isFurunoPath(e.path))) throw coreError('vdr.multipleRoots');
-      return checkUnread(await dm.indexEntries(entries, onProgress, options));
+      return checkUnread(await dm.indexEntries(entries, onProgress, options, READS));
     }
     const legacy = [], modern = [], roots = new Set();
     let validFolder, lastPrefix;

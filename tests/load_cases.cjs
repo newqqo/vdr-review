@@ -873,7 +873,7 @@ cases.chartRecords = async () => {
   const p = open(), bytes = Buffer.from('MADE UP'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
   await p.pick(minutes(3, ms => [g726('A1', ms), g726log(ms)]));
   let live = 0, peak = 0;
-  p.S.cls.screenTexts = Array.from({ length: 30 }, (_, i) => ({ path: 'made up #' + i, start: T, sha256, file: { arrayBuffer: async () => { peak = Math.max(peak, ++live); await wait(1 + i * 7 % 4); live--; return Uint8Array.from(bytes).buffer; } } }));
+  p.S.cls.screenTexts = Array.from({ length: 30 }, (_, i) => ({ path: 'made up #' + i, start: T, sha256, file: { size: bytes.length, arrayBuffer: async () => { peak = Math.max(peak, ++live); await wait(1 + i * 7 % 4); live--; return Uint8Array.from(bytes).buffer; } } }));
   const message = await p.load();
   return { message, peak, limit: p.page.VDR.READ_CONCURRENCY, errors: p.S.screens.errors.map(e => +e.path.split('#')[1]), kinds: [...new Set(p.S.screens.errors.map(e => e.error.i18nKey))] };
 };

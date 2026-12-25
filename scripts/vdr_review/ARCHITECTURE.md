@@ -88,7 +88,7 @@ English version below.
 
 ## 資料流：資料夾 → 索引 → 解碼 → 畫面
 
-1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
+1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
 3. **載入**（`app.js` 第 4 段）：`start.begin()` 交出起訖、事故時間與案件名稱，選好的錄音（`cls`、`cover`、索引）在 `S`；接著讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
@@ -217,7 +217,7 @@ Views are created in the same order as before the split, so event listeners are 
 ## Data flow: folder → index → decoding → views
 
 1. **Folder** (`start.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
-   recognize the format, index audio, logs and screens, and hash every file. `local.js` returns the kept index for an
+   recognize the format, index audio, logs and screens, and hash every file. Several files are read at once in one way only: `mapLimit` (all results at the end) and `orderedReads` (one after another in order, at most 16 MiB), which `vdr.js` hands to each format; of files that cannot be read both name the first in the list. `local.js` returns the kept index for an
    unchanged folder. The recording identity is computed from the inventory and content hashes.
 2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
 3. **Load** (`app.js`, step 4): `start.begin()` hands over start, end, time of the accident and name of the case; the recording chosen

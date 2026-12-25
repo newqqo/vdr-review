@@ -447,15 +447,20 @@ function framesByMember(frames) {
 
 // FURUNO blocks are unpacked, checked and read by background workers, started with the
 // first job. A worker that cannot run leaves its job to this thread, with the same result.
+// The files are read here, eight at a time as in the other formats, and handed over: a worker would read one at a time, and
+// there are at most four. Files over 2 MiB stay with the workers, so that never more than 16 MiB are held here.
 function blockJobs() {
+  const HANDED_OVER = 2 * 1024 * 1024;
   let url, pool;
   return {
     async run(name, job) {
       url ||= URL.createObjectURL(new Blob([VDRWorkers.source(INTEGRITY_WORKER_SRC)], { type: 'text/javascript' }));
       pool ||= VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
-      if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job, locale: VDRI18n.getLocale() })).r; }
+      const file = job.file instanceof Blob && job.file.size <= HANDED_OVER ? await job.file.arrayBuffer() : null;
+      if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job: file ? { ...job, file } : job, locale: VDRI18n.getLocale() }, file?.byteLength ? [file] : [])).r; }
       catch (e) { if (!e.workerFailure) throw e; }
-      return VDRFuruno.JOBS[name](job, sha256);
+      // Without a worker it is done here, with what has been read, unless a worker took that along.
+      return VDRFuruno.JOBS[name](file && file.byteLength === job.file.size ? { ...job, file } : job, sha256);
     },
     close() { pool?.close(); if (url) URL.revokeObjectURL(url); }
   };
@@ -620,7 +625,7 @@ $('loadbtn').onclick = async () => {
     const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
       : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
     // Each pending log may also hold a parsed record list or a previous section.
-    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize, extras ? 8 : 4)) {
+    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize)) {
       if (!result) { extras.unverified++; continue; }
       if (extras) addFuruno(result.r, item);
       else for (const x of result.r) recs.push(x);
@@ -631,8 +636,8 @@ $('loadbtn').onclick = async () => {
     const unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()];
     S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
     S.veeDiagnostics = [];
-    for (const f of (S.cls.veeDiagnostics || []).filter(inScope)) {
-      const bytes = await VDRVee.verifiedBytes(f, sha256);
+    const verified = f => VDRVee.verifiedBytes(f, sha256), sectionSize = f => f.file?.size;
+    for await (const { item: f, result: bytes } of VDR.orderedReads((S.cls.veeDiagnostics || []).filter(inScope), verified, sectionSize)) {
       for (const row of VDRVee.parseDiagnostics(bytes, f.start, f.path)) S.veeDiagnostics.push(row);
     }
     // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
@@ -677,13 +682,12 @@ $('loadbtn').onclick = async () => {
       // VEE image sources, including radar, can send chart and display settings.
       // Include records preceding this window, never apply later settings to earlier images.
       if (S.cls.screenTexts?.length) {
-        const texts = await VDR.mapLimit(S.cls.screenTexts, VDR.READ_CONCURRENCY, async f => {
-          const bytes = await VDRVee.verifiedBytes(f, sha256);
-          try { return VDRVee.parseText(bytes, f.path, f.start); }
-          catch (e) { return { error: { kind: 'radar', error: e, path: f.path } }; }
-        });
-        for (const x of texts) if (x.error) screens.errors.push(x.error);
-        screens.veeText = texts.filter(x => x.charts);
+        const records = [];
+        for await (const { item: f, result: bytes } of VDR.orderedReads(S.cls.screenTexts, verified, sectionSize)) {
+          try { records.push(VDRVee.parseText(bytes, f.path, f.start)); }
+          catch (e) { screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
+        }
+        screens.veeText = records.filter(r => r.charts);
         const chartsAt = VDRVee.chartsAt(screens.veeText);
         for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = chartsAt(fr.source, fr.time);
       }

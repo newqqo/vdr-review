@@ -42,3 +42,44 @@ def test_the_count_can_end_the_walk():
 
 def test_an_error_or_a_stop_does_not_wait_for_a_list_that_never_comes():
     assert case("lateListing") == {"lost": "a.dat", "stopped": "another folder"}
+
+
+def test_minute_files_are_read_eight_at_a_time():
+    r = case("formats")
+    assert r["itu"] == r["aac"] == [20, 8, True]
+
+
+def test_of_two_files_that_cannot_be_read_the_first_in_the_list_is_named():
+    r = case("damagedFiles")
+    # The error, and how many files were asked for and how many counts came after it. Behind a read that never ends lies nothing that matters.
+    assert r["first"] == r["last"] == r["behind"] == ["file 5", 0, 0] and r["any"] == ["file 5,0,0"]
+
+
+def test_the_page_reads_furuno_files_for_its_workers_within_16_mb():
+    r = case("blockJobs")["runs"]
+    assert r["order"] and r["peak"] == 8 and r["most"] <= 16
+    assert r["others"] == [[True, 1], [True, 1]] and r["large"] == [False, 0]   # the bytes, moved and not copied; a large one as a file
+    assert r["asked"] == [1, 0]
+
+
+def test_a_worker_that_dies_with_the_bytes_of_a_file_does_not_lose_it():
+    r = case("blockJobs")["dies"]
+    assert r["order"] and r["asked"] == [2, 1]
+
+
+def test_a_large_furuno_file_that_is_gone_is_named_too():
+    assert case("largeFile") == ["core.fileLost", " serial.1.5001"]
+
+
+def test_loading_a_per_stream_export_asks_for_eight_files_at_once():
+    r = case("blockFiles")
+    assert r["peak"] == 8 and r["same"] and r["sources"] == ["serial", "alarmblock", "radar0", "radar1", "sporadic"]
+    assert r["lost"] == "core.furuno.read alarmblock.7" and r["changed"] == "core.stream.hashMismatch alarmblock.7"
+
+
+def test_sections_of_a_vee_file_are_read_together_and_kept_in_order():
+    r = case("sections")
+    assert r["own"][0].endswith("own") and r["before"][0] == "gone before" and r["own"][1] == r["before"][1] == 2
+    assert r["peak"] == 8 and r["same"] and r["errors"] == [["t3", "damaged"]]
+    assert r["diagnostics"] == [f"d{i}" for i in range(20) if i != 4] and r["records"] == [f"t{i}" for i in range(20) if i != 3]
+    assert r["lost"] == ["gone d7", "gone t6"]                # the first in their order, not the first to fail

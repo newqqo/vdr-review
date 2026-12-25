@@ -3,7 +3,8 @@
 // The jobs run in the worker code of the page (integrity_worker.js) and must give what the page's own thread gives.
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto'), { Worker: Thread } = require('node:worker_threads');
 const SRC = path.resolve(__dirname, '../scripts/vdr_review/src') + path.sep;
-const VDR = require(SRC + 'vdr.js'), VDRFuruno = require(SRC + 'furuno.js'), VDRWorkers = require(SRC + 'workers.js');
+const VDRI18n = require(SRC + 'i18n.js'), VDR = require(SRC + 'vdr.js'), VDRFuruno = require(SRC + 'furuno.js'), VDRWorkers = require(SRC + 'workers.js');
+VDRI18n.setLocale('en');
 const [, , name, folder] = process.argv, sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
 const modules = /INTEGRITY_WORKER_MODULES = \(([^)]+)\)/.exec(fs.readFileSync(SRC + '../build.py', 'utf8'))[1].match(/[\w.]+\.js/g);
 // The disk of a file of this kind was taken out: reading it fails as in a browser, on the page and in a worker.
@@ -26,11 +27,16 @@ globalThis.Worker = class {
 // The page's own function, with the names it finds there.
 const app = fs.readFileSync(SRC + 'app.js', 'utf8'), from = app.indexOf('function blockJobs()'), to = app.indexOf('async function readScreenFile(');
 const blockJobs = Function('INTEGRITY_WORKER_SRC', 'VDRWorkers', 'workerLimit', 'VDRI18n', 'VDRFuruno', 'sha256', app.slice(from, to) + ';return blockJobs;')(
-  source, VDRWorkers, 3, { getLocale: () => 'en' }, VDRFuruno, sha256);
+  source, VDRWorkers, 3, VDRI18n, VDRFuruno, sha256);
+// How often each file is read here is counted; one can be gone.
+class Counted extends Blob {
+  constructor(parts, gone) { super(parts, { type: gone ? 'lost' : '' }); this.gone = gone; this.reads = 0; }
+  async arrayBuffer() { this.reads++; if (this.gone) throw Object.assign(Error('The browser says so in English.'), { name: 'NotReadableError' }); return super.arrayBuffer(); }
+}
 const entries = (change = {}) => fs.readdirSync(folder).sort().map(n => {
   const data = fs.readFileSync(path.join(folder, n));
   if (n === change.name) data[data.length >> 1] ^= 1;
-  return { path: 'Case/' + path.basename(folder) + '/' + n, size: data.length, file: new Blob([data], { type: n === change.lost ? 'lost' : '' }) };
+  return { path: 'Case/' + path.basename(folder) + '/' + n, size: data.length, file: new Counted([data], n === change.lost) };
 });
 const plain = value => JSON.stringify(value, (k, v) => v instanceof Blob ? 'file of ' + v.size : v);
 const failure = work => work.then(() => null, e => ({ key: e.i18nKey, params: e.i18nParams, text: e.message }));
@@ -54,15 +60,24 @@ const CASES = {
   },
   async lost() {
     const file = fs.readdirSync(folder).sort().filter(n => /^(block|serial)\./.test(n))[1], list = entries({ lost: file }), jobs = blockJobs();
-    const result = { file, indexing: await failure(index(list, jobs.run)), loading: await failure(jobs.run('readCheckedBlock', list.find(e => e.path.endsWith('/' + file)))) };
+    const result = { file, indexing: await failure(index(list, jobs.run)), loading: await failure(jobs.run('readCheckedBlock', { path: 'Case/' + file, file: new Blob([new Uint8Array(3 << 20)], { type: 'lost' }) })) };   // a large one is read by the worker
     jobs.close();
     return result;
   },
   async without() {
     broken = true;
-    const list = entries(), jobs = blockJobs(), here = await index(list), there = await index(list, jobs.run);
+    const list = entries(), jobs = blockJobs(), here = await index(entries()), there = await index(list, jobs.run);
     jobs.close();
-    return { equal: plain(here) === plain(there), jobs: sent };
+    return { equal: plain(here) === plain(there), jobs: sent, twice: list.filter(e => e.file.reads > 1).length };
+  },
+  // The first file of the index, and one in the middle, that can no longer be read: asked for once, and named.
+  async gone() {
+    const files = fs.readdirSync(folder).sort().filter(n => /^(block|serial)\./.test(n)), out = [];
+    for (const lost of [files[0], files[3]]) {
+      const list = entries({ lost }), jobs = blockJobs(), e = await failure(index(list, jobs.run)); jobs.close();
+      out.push({ key: e.key, named: !!e.params?.path.includes(lost), reads: list.find(x => x.path.endsWith('/' + lost)).file.reads });
+    }
+    return out;
   }
 };
 CASES[name]().then(r => { console.log(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

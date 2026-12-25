@@ -23,7 +23,6 @@ const HLV_RE = new RegExp('^' + STAMP + '_([1-4])\\.hlv$', 'i');
 const INI_RE = new RegExp('^' + STAMP + '\\.ini$', 'i');
 const LINE_RE = /^(\d{2}):(\d{2}(?:\.\d{1,3})?);S(\d{1,3});(.*)$/;
 const MAX_FILE_S = 900;       // 實例每檔約 300 秒
-const READ_CONCURRENCY = 8;
 
 const partsOf = (path) => String(path).split(/[\\/]/);
 const u32le = (b, i) => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
@@ -232,25 +231,12 @@ function layoutChannel(files, rate) {
   const { runs, centre } = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
   return runs(files, rate, 'nameT', MAX_SPREAD_S).map(r => ({ first: r[0].name, files: r.length, ...centre(r, rate, 'nameT', rate / 2) }));
 }
-function mapLimit(items, limit, fn, onDone) {
-  const out = new Array(items.length);
-  let next = 0, done = 0, failed = false;
-  const worker = async () => {
-    while (!failed && next < items.length) {
-      const i = next++;
-      try { out[i] = await fn(items[i], i); } catch (error) { failed = true; throw I18N.lostFile(error, items[i].e?.path); }
-      if (failed) return;
-      onDone?.(++done, items.length);
-    }
-  };
-  return Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)).then(() => out);
-}
 function validKnown(v, kind) {
   const h = v?.hldb;
   return !!h && h.kind === kind && /^[0-9a-f]{64}$/.test(v.sha256 || '') && /^[0-9a-f]{32}$/.test(h.md5 || '')
     && (kind !== 'ogg' || h.empty === true || (Number.isInteger(h.rate) && h.rate >= 8000 && h.rate <= 48000 && Number.isSafeInteger(h.samples) && h.samples > 0 && h.samples <= MAX_FILE_S * h.rate));
 }
-async function indexEntries(entries, onProgress, options = {}) {
+async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit }) {
   const roots = new Set(), records = [], hlv = [], inis = [], digests = new Map(), skipped = [];
   for (const e of entries) {
     const s = stampOf(e.path);

@@ -55,4 +55,9 @@ def test_a_disk_taken_out_names_the_file_in_the_language_of_the_page(folders, la
 
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_a_browser_without_workers_does_the_same_itself(folders, layout):
-    assert case("without", folders[layout]) == {"equal": True, "jobs": 0}
+    assert case("without", folders[layout]) == {"equal": True, "jobs": 0, "twice": 0}   # and reads each file once
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_file_that_can_no_longer_be_read_is_asked_for_once_and_named(folders, layout):
+    assert case("gone", folders[layout]) == [{"key": "core.fileLost", "named": True, "reads": 1}] * 2
