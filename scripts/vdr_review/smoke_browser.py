@@ -909,9 +909,11 @@ def run(html: Path, executable: str, out: Path) -> dict:
         fallback = out / "synthetic-fallback.vdr.json"
         download.value.save_as(fallback)
         assert json.loads(fallback.read_text(encoding="utf-8"))["version"] == 4
-        assert "尚未標記已儲存" in page.locator("#edsave").inner_text()
+        # Nothing is left unsaved, and the line names the file to look for.
+        assert re.match(r"已下載案件主檔 \S.*\.json", page.locator("#edsave").inner_text()), page.locator("#edsave").inner_text()
+        assert not page.locator("#saveP.dirty").count()
         result["aac_browser_decode"] = True
-        result["honest_download_fallback"] = True
+        result["download_fallback_named"] = True
         page.screenshot(path=str(out / "03_aac.png"), full_page=True)
         result["network_requests"] = network
         result["browser_errors"] = errors

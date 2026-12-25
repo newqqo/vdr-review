@@ -539,20 +539,37 @@ def test_overlap_of_two_pieces_of_sound_marks_both_lines_and_leaves_their_times(
 """) == [[["Hard port", 9.9, 11.15, mark], ["Hard port, sir", 12.4, 14.15, mark]] for mark in (True, False)]
 
 
-def test_the_results_package_has_the_subtitles_of_every_channel_with_lines():
+def test_the_results_package_has_the_subtitles_and_the_sound_of_every_channel_with_lines():
     result = typing(r"""
- let made;const zip=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{made=e;return zip(e);};
- ctx.investigationEventsCsv=()=>'';ctx.bundleEntries=async(ch,deliver)=>deliver([{name:ch+'.wav',data:new Uint8Array([1])}],()=>{},{channel:ch,zero_filled_samples:0,output_wav_sha256:'c'.repeat(64)});
- const pack=async()=>{await $('exBundle').onclick();return [made.filter(e=>e.name.endsWith('.srt')).map(e=>[e.name.split('_')[1],e.data.replace('\uFEFF','').split('\n')[2]??'']),made.find(e=>e.name.endsWith('.wav')).name,$('edsave').textContent];};
- const none=await pack();
- hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();const other=await pack();
- await listen(12,14.5);onto('A1');say('Bridge aye');const both=await pack();
- console.log(JSON.stringify({none,other,both}));
+ let made,without='';const zip=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{made=e;return zip(e);};
+ ctx.investigationEventsCsv=()=>'';
+ ctx.bundleEntries=async(channels,deliver)=>{const there=channels.filter(ch=>ch!==without);
+  await deliver(there.map(ch=>({name:ch+'.wav',data:new Uint8Array([1])})),()=>{},there.map(channel=>({channel,zero_filled_samples:0,output_wav_sha256:'c'.repeat(64)})),
+   without?[{channel:without,error:Error('nothing recorded')}]:[]);};
+ const text=end=>made.find(e=>e.name.endsWith(end)).data.replace('\uFEFF',''),names=end=>made.filter(e=>e.name.endsWith(end)).map(e=>e.name);
+ const pack=async()=>{await $('exBundle').onclick();return {zip:downloads.at(-1),wav:names('.wav'),srt:names('.srt').map(name=>[name.split('_')[1],text(name).split('\n')[2]??'']),
+  says:$('edsave').textContent,notes:text('.txt').split('\r\n').filter(line=>line.includes('WAV：')),
+  sheet:[text('.html').match(/\w+(?= <span class="picked-tag">)/g),text('.html').match(/(?<=WAV　)\w+/g)]};};
+ const out={none:await pack()};
+ hear('C1');sound('C1',[10,11],[13,14]);await listen(9,11.5);type('Tug ready');onto('C1');key();out.other=await pack();
+ await listen(12,14.5);onto('A1');say('Bridge aye');out.both=await pack();
+ $('handoffDialog').showModal=()=>{};$('reviewHandoff').onclick();out.before=$('handoffPreview').innerHTML;
+ // The recording of one cannot be read; too much for one ZIP.
+ without='C1';out.missing=await pack();without='';ctx.bundleFits=channels=>channels.length<2;out.large=await pack();
+ console.log(JSON.stringify(out));
 """)
-    # Without any line there is an empty one, of the channel chosen, whose sound is in the package.
-    assert result["none"][:2] == [[["A1", ""]], "A1.wav"]
-    assert result["other"][:2] == [[["C1", "Tug ready"]], "A1.wav"] and "WAV：A1；字幕：C1" in result["other"][2]
-    assert [x[0] for x in result["both"][0]] == ["A1", "C1"] and "字幕：A1、C1" in result["both"][2]
+    # Without any line there is an empty file of subtitles, of the channel chosen, with its sound.
+    none, other, both, missing, large = (result[key] for key in ("none", "other", "both", "missing", "large"))
+    assert (none["srt"], none["wav"], none["zip"]) == ([["A1", ""]], ["A1.wav"], "SYNTHETIC_A1_核聽交接成果.zip")
+    assert (other["srt"], other["wav"], other["zip"]) == ([["C1", "Tug ready"]], ["C1.wav"], "SYNTHETIC_C1_核聽交接成果.zip")
+    assert [x[0] for x in both["srt"]] == ["A1", "C1"] and both["wav"] == ["A1.wav", "C1.wav"] and both["zip"] == "SYNTHETIC_A1-C1_核聽交接成果.zip"
+    assert "WAV：A1、C1；字幕：A1、C1" in both["says"] and both["notes"][0].startswith("WAV：聲道 A1、C1。") and both["sheet"] == [["A1", "C1"]] * 2
+    assert "成果包的 WAV：A1、C1；字幕：A1、C1。" in result["before"]
+    # What is not in it is said, here and in the notes.
+    assert missing["wav"] == ["A1.wav"] and missing["sheet"] == [["A1"]] * 2 and missing["zip"] == none["zip"]
+    assert "C1 沒有 WAV：nothing recorded" in missing["says"] and "WAV：A1；字幕：A1、C1" in missing["says"]
+    assert missing["notes"][0].startswith("WAV：聲道 A1。") and missing["notes"][1] == "C1 沒有 WAV：nothing recorded"
+    assert large["wav"] == ["A1.wav"] and [x[0] for x in large["srt"]] == ["A1", "C1"]
 
 
 def test_playing_puts_the_cursor_in_the_typing_box_but_not_out_of_a_field_in_use():
@@ -712,6 +729,20 @@ def test_the_channel_menu_and_a_channel_no_longer_heard_end_the_pick():
  console.log(JSON.stringify(out));
 """)
     assert result == ["C1", "C1", "A1", "A1", "A1"]
+
+
+def test_a_channel_button_is_for_the_next_line_and_after_it_a_line_goes_where_somebody_spoke():
+    result = typing(r"""
+ hear('C1');sound('A1',[30,32]);sound('C1',[10,12]);await listen(9,13);
+ const next=()=>$('edcomposeCh').innerHTML.match(/data-ch="(\w+)" aria-pressed="true"/)[1],seen=[next()];
+ onto('A1');seen.push(next());say('Note');seen.push(next());say('Harbor calling');
+ // Picked while it is typed: the same.
+ await listen(13,33);seen.push(next());type('Mid');onto('C1');type('Midships');seen.push(next());key();seen.push(next());
+ console.log(JSON.stringify({seen,here:{A1:lines().map(c=>c[0]),C1:lines('C1').map(c=>c.slice(0,3))}}));
+""")
+    assert result["seen"][:4] == ["C1", "A1", "C1", "A1"] and result["seen"][4] == "C1"
+    assert result["here"]["A1"] == ["Note"] and result["here"]["C1"][0] == ["Harbor calling", 9.9, 12.15]
+    assert [line[0] for line in result["here"]["C1"]] == ["Harbor calling", "Midships"]
 
 
 def test_a_short_reply_keeps_its_sound_when_the_subtitle_beside_it_runs_into_it():

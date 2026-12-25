@@ -46,6 +46,17 @@ def test_a_channel_without_recording_stops_the_export_and_is_named():
     assert case("silentAlone")["error"] == ["exportNoAudio", ""]
 
 
+def test_the_results_package_goes_without_a_channel_that_cannot_be_read_unless_none_is_left():
+    r = case("spared")
+    assert [name[:12] for name, _ in r["files"]] == ["SYNTHETIC_A2"] * 3 and r["history"] == ["before", "A2"]
+    assert r["given"] == [[["A2", 64]], [["A1", "exportReadError"], ["A3", "exportNoAudio"]]]
+    assert r["error"] is None and r["stores"] == {"made": 3, "closed": 3} and r["free"]
+    r = case("sparedAll")
+    assert r["error"] == ["exportReadError", "A1"] and r["times"] == 0 and r["history"] == ["before"] and r["stores"]["closed"] == 2
+    # Any other failure is one as before.
+    assert case("sparedFails")["error"] == ["synthetic disk failure", ""]
+
+
 def test_buttons_are_off_while_exporting_and_a_failure_is_no_success():
     r = case("failed")
     assert r["busy"] == [True] and r["free"]

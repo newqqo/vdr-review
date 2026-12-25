@@ -27,7 +27,7 @@ function screen(minute,second) {
 }
 
 // The app writes uncompressed, known-length ZIP entries. Check every
-// member's CRC, the checksum list and both references to the exported WAV.
+// member's CRC, the checksum list and both references to each exported WAV.
 function checkArchive(bytes,bundle,digest) {
   const entries=new Map();let p=0;
   while(bytes.readUInt32LE(p)===0x04034b50){
@@ -38,22 +38,26 @@ function checkArchive(bytes,bundle,digest) {
     assert.equal(require('node:zlib').crc32(data),crc);
     entries.set(name,data);
   }
-  // Lines on three channels: the subtitles of each.
-  assert.equal(entries.size,bundle?12:3);
-  const [name,wav]=[...entries].find(([k])=>k.endsWith('.wav'));
-  const base=name.slice(0,-4),hash=digest(wav);
-  const manifest=JSON.parse(entries.get(base+'_來源清單.json'));
-  const alignment=JSON.parse(entries.get(base+'_轉錄時間對照.json'));
-  assert.equal(manifest.output_wav_sha256,hash);
-  assert.equal(alignment.audio_sha256,hash);
-  assert.equal(alignment.time_correction.offset_s,1.5);
-  assert.equal(manifest.screen_selection.units[0].frame_count,16);
-  assert.equal(manifest.zero_filled_samples,60*14000);
-  assert.equal(wav.length,44+240*14000*2);
-  assert.equal(wav.subarray(44+60*14000*2,44+120*14000*2).some(Boolean),false);
+  // Lines on three channels: the subtitles and the sound of each.
+  assert.equal(entries.size,bundle?18:3);
+  const sounds=[...entries].filter(([k])=>k.endsWith('.wav'));
+  assert.equal(sounds.length,bundle?3:1);
+  for(const [name,wav] of sounds){
+    const base=name.slice(0,-4),hash=digest(wav);
+    const manifest=JSON.parse(entries.get(base+'_來源清單.json'));
+    const rate=manifest.sample_rate,lost=name.includes('_A2_')?60:0;   // A2 has no second minute
+    const alignment=JSON.parse(entries.get(base+'_轉錄時間對照.json'));
+    assert.equal(manifest.output_wav_sha256,hash);
+    assert.equal(alignment.audio_sha256,hash);
+    assert.equal(alignment.time_correction.offset_s,1.5);
+    assert.equal(manifest.screen_selection.units[0].frame_count,16);
+    assert.equal(manifest.zero_filled_samples,lost*rate);
+    assert.equal(wav.length,44+240*rate*2);
+    assert.equal(wav.subarray(44+60*rate*2,44+120*rate*2).some(Boolean),!lost);
+  }
   if(bundle){
     const sums=entries.get('SHA256SUMS.txt').toString().trim().split(/\r?\n/);
-    assert.equal(sums.length,11);
+    assert.equal(sums.length,17);
     for(const line of sums){
       const [hash,key]=line.split('  ');
       assert.equal(digest(entries.get(key)),hash);

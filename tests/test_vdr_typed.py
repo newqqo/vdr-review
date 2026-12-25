@@ -115,6 +115,21 @@ def test_a_channel_changed_to_starts_with_what_was_just_heard():
     assert r["back"] == {"A": [["one", 9.9, 12.15], ["two", 13.4, 14.65]]}
 
 
+def test_a_line_goes_where_somebody_spoke_when_nobody_did_on_the_channel_chosen():
+    r = case("whose")
+    assert r["shown"] == ["C", [14.4, 17.15]]
+    assert r["lines"] == {"C": [["Synthetic Alpha, harbour control", 9.9, 13.65], ["Harbour control, go ahead", 14.4, 17.15]]}
+    # Picked for this line, or with speech on it as well, the channel stays; and with none anywhere.
+    assert r["picked"] == ["A", None] and r["both"] == ["A", [9.9, 12.15]] and r["nobody"] == ["A", None]
+    # What was said after the last line comes first; a second line for the same speech stays beside it.
+    assert r["since"] == ["C", [13.9, 16.15]] and r["before"][0] == "A"
+    # One voice on two channels needs one line.
+    assert r["same"] == [["A", None], ["A", [39.9, 41.15]]]
+    assert r["bridge"] == {"A": [["Midships", 19.9, 22.15]], "C": [["Harbour control", 9.9, 12.15]]}
+    # Of several the one that spoke last; of those that sounded at once the first.
+    assert r["last"] == ["C", [13.9, 16.15]] and r["first"] == ["B", [13.9, 16.15]]
+
+
 def test_a_line_moved_to_another_channel_is_as_if_typed_there():
     r = case("moved")
     assert r["wrong"] == {"A": [["Port twenty", 9.9, 12.15], ["Good morning", 13.4, 14.65]]}

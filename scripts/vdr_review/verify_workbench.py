@@ -535,14 +535,10 @@ def run_cue_click(browser, html: Path, fixture: Path, out: Path) -> dict:
         page.locator("#edlist .er[data-id='3'] .eno").click()
         page.wait_for_function("__vdrReview.player.paused&&!__vdrReview.player.seeking&&Math.abs(__vdrReview.player.currentTime-12.85)<.05")
         assert page.locator("#edtool [data-a='del']").is_visible()
+        # "End = now" needs no advanced tools; typing the times does.
+        assert not page.locator("#te").is_visible() and not page.locator("#edtool [data-a='trim']").is_visible()
         seek(page, 14.5)
-        page.locator("#viewOptions > summary").click()
-        page.locator("#editmode").check()
-        page.keyboard.press("Escape")
         page.locator("#edtool [data-a='setE']").click()
-        page.locator("#viewOptions > summary").click()
-        page.locator("#editmode").uncheck()
-        page.keyboard.press("Escape")
         shortcut = current_project(page)
         adjusted = next(cue for cue in shortcut["state"]["A1"] if cue["id"] == 3)
         assert abs(adjusted["end"] - 14.5) < .1 and adjusted["st"] == 1, adjusted  # a draft that was changed is no longer a draft

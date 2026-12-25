@@ -442,6 +442,19 @@ const cases = {
     const p = open(), gaps = [0, 5, 6, 9, 10, 30, 32, 33, 34, 35, 36, 60];
     return p.pick(gaps.map(k => g726('A1', T + k * MIN)));
   },
+  // A line far from the playback position, whose sound nobody has read yet: "Trim silence" reads the minutes it is in, no more.
+  async unheard() {
+    const p = open(), { init } = p.page.Editor; let ctx, editor;
+    p.page.Editor = { ...p.page.Editor, init: given => { ctx = given; return editor = init(given); } };
+    await p.pick(minutes(8, ms => [g726('A1', ms)])); await p.load();
+    const minutesRead = () => { const known = ctx.envKnown('A1'), per = ctx.ENVR * 60; return Array.from({ length: 8 }, (_, k) => known.slice(k * per, (k + 1) * per).every(Boolean)); };
+    editor.state().A1.push({ id: 7, start: 295, end: 305, text: 'x', spk: '', st: 1, ovl: false }); editor.render();
+    const press = (id, target) => p.$(id).dispatchEvent({ type: 'click', target: { closest: target, classList: { contains: () => false } }, preventDefault() {} });
+    const row = Object.assign(p.$('row'), { dataset: { id: '7', ch: 'A1' } }), before = minutesRead();
+    press('edlist', q => q === '.er' ? row : null); press('edtool', () => ({ dataset: { a: 'trim' } }));
+    const says = [p.$('edsave').textContent]; while (p.$('edsave').textContent === says[0]) await wait(2);
+    return { before, after: minutesRead(), says: [...says, p.$('edsave').textContent] };
+  },
   // A file changed after it was opened: the reason stands beside the failure, not behind a fold.
   async changed() {
     const p = open(), files = minutes(2, ms => [g726('A1', ms), g726log(ms)]);

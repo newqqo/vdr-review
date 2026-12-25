@@ -10,11 +10,11 @@ function sound(length, ranges, low = false) {
   return env;
 }
 /** Somebody at the desk: listens, goes back, types. The first channel is heard and typed on until told otherwise. */
-function desk(channels, { end = 120, low = false, steps = { mode: 'all', at: () => null, before: () => null } } = {}) {
+function desk(channels, { end = 120, low = false, held = false, steps = { mode: 'all', at: () => null, before: () => null } } = {}) {
   const names = Object.keys(channels), env = Object.fromEntries(names.map(ch => [ch, sound(end, channels[ch], low)])), state = Object.fromEntries(names.map(ch => [ch, []]));
   let at = 0, playing = false, heard = [names[0]], chosen = names[0], uid = 1, loop = null, entry = null, open = null;
   const undone = [];
-  const times = T.create({ channels: () => heard, channel: () => chosen, lines: ch => state[ch], nextId: () => uid, sound: ch => ({ env: env[ch] }), rate: RATE, end,
+  const times = T.create({ channels: () => heard, channel: () => chosen, held: () => held, lines: ch => state[ch], nextId: () => uid, sound: ch => ({ env: env[ch] }), rate: RATE, end,
     now: () => at, playing: () => playing, replay: () => loop, steps });
   const find = text => names.flatMap(ch => state[ch].map(c => ({ ch, c }))).find(x => x.c.text === text);
   const me = {
@@ -139,6 +139,21 @@ const cases = {
     // Away and back with nothing played: as if never left.
     const back = desk({ A: [[10, 12], [13.5, 14.5]], B: [] }).play(15).say('one').hear('B').hear('A').say('two').lines();
     return { both, changed, nothing, typed, back };
+  },
+  whose() {
+    const two = (A, C, more) => desk({ A, C }, more).hear('A', 'C'), where = d => [d.times.goesTo(), d.next()];
+    // Nobody spoke on the channel chosen.
+    const other = two([], [[10, 13.5], [14.5, 17]]).play(18), shown = where(other), lines = other.say('Synthetic Alpha, harbour control').say('Harbour control, go ahead').lines();
+    const picked = where(two([], [[10, 12]], { held: true }).play(13));
+    const both = where(two([[10, 12]], [[13, 15]]).play(16)), nobody = where(two([], []).play(16));
+    // Listened on after a line, and somebody spoke on the other one; both heard before the line was typed.
+    const since = where(two([[10, 12]], [[14, 16]]).play(13).say('Hard to port').play(17)), before = where(two([[10, 12]], [[14, 16]]).play(17).say('Hard to port'));
+    // The bridge hears the radio too: what was typed there is typed.
+    const heard = two([[10, 12], [40, 41]], [[10, 12]]).play(13).say('Harbour control'), same = [where(heard.play(30)), where(heard.play(42))];
+    // The radio chosen, and somebody on the bridge.
+    const radio = two([[10, 12], [20, 22]], [[10, 12]]).on('C').play(13).say('Harbour control').play(23), bridge = radio.say('Midships').lines();
+    const three = (A, B, C) => where(desk({ A, B, C }).hear('A', 'B', 'C').play(18));
+    return { shown, lines, picked, both, nobody, since, before, same, bridge, last: three([], [[10, 12]], [[14, 16]]), first: three([], [[14, 16]], [[14.1, 16.2]]) };
   },
   moved() {
     const d = desk({ A: [[10, 12], [13.5, 14.5]], B: [[13, 15]] }).hear('A', 'B').play(16).say('Port twenty').say('Good morning'), wrong = d.lines();

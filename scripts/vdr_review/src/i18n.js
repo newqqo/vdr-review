@@ -24,7 +24,7 @@ const MESSAGES=Object.freeze({
   'workbench.showAdvanced':'顯示進階工具','workbench.filterAll':'全部',
   'workbench.searchPlaceholder':'搜尋內容／講者／原文',
   'wave.pending':'未分析','wave.ready':'波形已處理','wave.loading':'正在建立波形…','wave.missing':'缺段','wave.range':'範圍',
-  'srt.import':'匯入 SRT','srt.exportSegment':'音檔 WAV','srt.exportWhole':'整份錄音 WAV',
+  'srt.import':'匯入 SRT','srt.exportSegment':'音檔 WAV（ZIP）','srt.exportWhole':'整份錄音 WAV（ZIP）',
   'common.cancel':'取消'
  }),
  en:Object.freeze({
@@ -46,7 +46,7 @@ const MESSAGES=Object.freeze({
   'workbench.showAdvanced':'Show advanced tools','workbench.filterAll':'All',
   'workbench.searchPlaceholder':'Search transcript / speaker / original text',
   'wave.pending':'Not analyzed','wave.ready':'Waveforms processed','wave.loading':'Building waveforms…','wave.missing':'Missing segment','wave.range':'Range',
-  'srt.import':'Import SRT','srt.exportSegment':'Audio (WAV)','srt.exportWhole':'Whole recording (WAV)',
+  'srt.import':'Import SRT','srt.exportSegment':'Audio (WAV in a ZIP)','srt.exportWhole':'Whole recording (WAV in a ZIP)',
   'common.cancel':'Cancel'
  }),
  ja:Object.freeze({
@@ -68,7 +68,7 @@ const MESSAGES=Object.freeze({
   'workbench.showAdvanced':'詳細ツールを表示','workbench.filterAll':'すべて',
   'workbench.searchPlaceholder':'内容／話者／原文を検索',
   'wave.pending':'未解析','wave.ready':'波形解析済み','wave.loading':'波形を作成中…','wave.missing':'欠落区間','wave.range':'表示範囲',
-  'srt.import':'SRT を読み込む','srt.exportSegment':'音声 WAV','srt.exportWhole':'録音全体 WAV',
+  'srt.import':'SRT を読み込む','srt.exportSegment':'音声 WAV（ZIP）','srt.exportWhole':'録音全体 WAV（ZIP）',
   'common.cancel':'キャンセル'
  }),
  'zh-CN':Object.freeze({
@@ -90,7 +90,7 @@ const MESSAGES=Object.freeze({
   'workbench.showAdvanced':'显示高级工具','workbench.filterAll':'全部',
   'workbench.searchPlaceholder':'搜索内容／说话人／原文',
   'wave.pending':'未分析','wave.ready':'波形已处理','wave.loading':'正在生成波形…','wave.missing':'缺失段','wave.range':'范围',
-  'srt.import':'导入 SRT','srt.exportSegment':'音频 WAV','srt.exportWhole':'整份录音 WAV',
+  'srt.import':'导入 SRT','srt.exportSegment':'音频 WAV（ZIP）','srt.exportWhole':'整份录音 WAV（ZIP）',
   'common.cancel':'取消'
  })
 });

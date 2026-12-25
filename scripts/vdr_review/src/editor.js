@@ -43,7 +43,7 @@ function checkSuggestions(d){
  }
  return count;
 }
-// File writes are explicit. Browser recovery never counts as a saved case file.
+// File writes are explicit. Browser recovery never counts as a saved case file. A download does: the browser itself shows whether it arrived.
 function createFileSession(writer){
  let revision=0,savedRevision=0,handle=null,busy=false,generation=0,seen=new Set(),earlier=false,lost='';
  // seen: the contents of the case file that are on screen or were looked at. Anything else in it was saved there by somebody else.
@@ -67,7 +67,7 @@ function createFileSession(writer){
    if(!handle&&lost===name)name=name.replace(/(\.vdr)?\.json$|$/,'_2$&');
    try{const result=await writer({name,data,handle,seen,isCurrent:()=>started===generation,writing:mark=>{if(mark&&started===generation)seen.add(mark);}});
     if(started!==generation)return {...result,superseded:true};
-    if(result.saved){handle=result.handle;earlier=false;lost='';if(result.mark)seen.add(result.mark);if(revision===at)savedRevision=at;}
+    if(result.saved||result.downloaded){handle=result.handle||null;earlier=false;lost='';if(result.mark)seen.add(result.mark);if(revision===at)savedRevision=at;}
     return result;
    }finally{busy=false;}
   }
@@ -575,7 +575,7 @@ function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(comp
 function timingLabel(){const c=find(active);$('tlabel').textContent=c?(tr('timeRange',{start:fmtLT(c.start),end:fmtLT(c.end)})+' · '+tr('seconds',{seconds:(c.end-c.start).toFixed(1)})):'';}
 // The selected line's actions sit inside that line, so selecting never pushes the list down.
 // Without a shown selection the toolbar waits, hidden, in the panel header.
-const tool=$('edtool'),toolHome=$('edtoolHome');
+const tool=$('edtool'),toolHome=$('edtoolHome'),joins=[...tool.querySelectorAll?.('[data-a^=merge]')||[]];
 const toolFocus=()=>{const f=document.activeElement;return f&&f!==document.body&&tool.contains?.(f)?f:null;};
 function setRowHTML(r,html){const had=tool.parentNode===r,f=had&&toolFocus();r.innerHTML=html;if(had){r.appendChild(tool);f?.focus?.({preventScroll:true});}}
 function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.get(active)?.row:null,target=r&&r.parentNode===list?r:toolHome;
@@ -590,7 +590,8 @@ function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.ge
 function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
- $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;}
+ $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;
+ const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!lines[at+(b.dataset.a==='merge'?1:-1)];}
 function playCue(c){finishCompose();if(c.id===boundedCueId&&!au.paused&&playUntil!=null){au.pause();return}select(c.id);startPiece(c.id,Math.max(0,c.start-0.15),c.end);au.play()}
 function moveToCue(c){finishCompose();freePlay();au.currentTime=Math.max(0,c.start-0.15);}
 function playFromCue(c){finishCompose();select(c.id);freePlay();au.currentTime=Math.max(0,c.start-0.15);startPlaying();}
@@ -812,7 +813,6 @@ const EDITS={
  setS({c,now}){touched(c);c.start=now;if(c.end<c.start+0.1)c.end=c.start+1;return {sort:true};},
  setE({c,now}){touched(c);c.end=Math.max(now,c.start+0.1);return {};},
  trim({c,ch}){
-  if(!rangeKnown(ch,c.start,c.end))return refuse('trimPending');
   if(!LINES.trim(c,soundOf(ch)))return refuse('trimNoActivity');
   return {sort:true,show:c,still:true,say:()=>tr('trimDone')};
  },
@@ -860,6 +860,17 @@ const EDITS={
   return {sort:true,show:c,type:true};
  },
 };
+// What the two buttons that follow the sound look at. Sound that was not played yet is read first; then the button does its work,
+// unless the line was left or changed meanwhile.
+const SOUND_FOR={trim:c=>[c.start,c.end],wsplit:c=>[c.start-0.6,c.end+0.8]};
+let soundRead=null;
+async function readSound(a,c,ch,[from,to]){
+ const mine=soundRead={},shown=()=>[c.start,c.end,c.text].join(),before=shown();
+ flash(()=>tr('soundReading'));
+ try{await ctx.analyse?.([ch],from,to);}catch{/* said below */}
+ if(soundRead!==mine||find(active)!==c||composeEntry||writingIME||shown()!==before)return;
+ if(rangeKnown(ch,from,to))act(a);else flash(()=>tr('soundUnread'));
+}
 function act(a){
  finishCompose();flushTyping();
  const c=find(active);
@@ -868,7 +879,8 @@ function act(a){
  const ch=a==='add'?lineChannel():chan(),arr=linesOn(ch),i=arr.indexOf(c),beside=a==='merge'?arr[i+1]:a==='mergeP'?arr[i-1]:null;
  // The time of an imported line is settled first: what is made of it would take the wrong time along.
  if(!['setS','setE','del','add'].includes(a)&&(c.timing_review||beside?.timing_review)){flash(()=>tr('timingFirst'));return;}
- if(a==='wsplit'&&!rangeKnown(ch,c.start-0.6,c.end+0.8)){flash(()=>tr('waveSplitPending'));return;}
+ const heard=SOUND_FOR[a]?.(c);
+ if(heard&&!rangeKnown(ch,...heard)){readSound(a,c,ch,heard);return;}
  if((a==='merge'||a==='mergeP')&&!beside)return;
  if(a==='del'&&!confirm(ui('action.confirmDeleteCue')+'\n'+brief(c)))return;
  snap(ch);
@@ -909,11 +921,11 @@ const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
 // Several lines typed for the same stretch share it by the length of their text (typed.js, heard.js).
-// A new line goes to the channel chosen in the menu, or to another one heard, picked above the typing box: that holds until
-// another is picked or chosen.
-let picked=null,readbackOf=null;
-const lineChannel=()=>picked&&heardOn().includes(picked)?picked:sel.value;
-const times=TYPED.create({channels:heardOn,channel:lineChannel,lines:linesOn,nextId:()=>uid,sound:ch=>({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch)}),
+// A new line goes to the channel chosen in the menu, or to another one heard, picked above the typing box until another is
+// picked or chosen; where only a third one has speech for it, there (typed.js). The very next line goes where it was picked for.
+let picked=null,held=false,readbackOf=null;
+const lineChannel=()=>times.goesTo();
+const times=TYPED.create({channels:heardOn,channel:()=>picked&&heardOn().includes(picked)?picked:sel.value,held:()=>held,lines:linesOn,nextId:()=>uid,sound:ch=>({env:ENV[ch],known:KNOWN(ch),tones:ctx.tones?.(ch)}),
  rate:ENVD.rate,end:ctx.dur||Infinity,now:()=>au.currentTime||0,playing:()=>!au.paused,replay,steps});
 function renderChannels(ch){const box=$('edcomposeCh'),on=heardOn(),many=on.length>1,key=many?on.join('|')+'|'+ch+'|'+VDRI18n.getLocale():'';
  if((box.dataset.key||'')===key)return;
@@ -950,7 +962,7 @@ function finishCompose(refresh=true){const c=composeCue();if(!composeEntry)retur
  if(c){finishSteps(c);const placed=times.finish(composeEntry,c);stale(composeEntry.ch);
   if(!refresh)for(const {id,start} of placed){const row=renderedRows.get(id)?.row,b=row?.querySelector('.etime'),since=row?.querySelector('.elt');
    if(b)b.textContent='▶ '+fmtLT(start);if(since)since.textContent=fmtT(start);}}
- composeEntry=null;compose.value='';composeBlurred=false;
+ composeEntry=null;compose.value='';composeBlurred=held=false;
  save();if(refresh)render();else{
   const text=c&&list.querySelector('.er[data-id="'+c.id+'"] .tx');if(text&&text.value!==c.text){invalidateRow(c.id);text.value=c.text;autosize(text);}
   updProg();drawStrip();drawWave();renderComposer();}}
@@ -965,7 +977,7 @@ function openLine(text,at,more=/** @type {any} */({})){
 function lineTo(ch){
  const e=composeEntry,c=composeCue();
  if(composeIME||!heardOn().includes(ch))return;
- const there=ch===(c?e.ch:lineChannel());picked=ch;if(there)return;
+ const there=ch===(c?e.ch:lineChannel());picked=ch;held=true;if(there)return;
  if(!c){renderComposer();return;}
  const more={spk:c.spk,st:c.st,...(c.repOf?{repOf:c.repOf}:{})},text=c.text;
  dropDraft();openLine(text,e.at,more);Object.assign(composeEntry,{steps:e.steps,again:e.again});save();render();
@@ -1001,7 +1013,7 @@ $('edcomposeAdd').onclick=()=>{if(!composeIME)finishCompose();compose.focus();};
 // An order is often repeated before it is finished. The readback starts as a copy of the line being typed or just
 // noted, still open for changes; overlap then puts the two side by side.
 function composeReadback(){const c=composerTarget();if(composeIME||!(c?.text||'').trim())return;
- const ch=chOf(c.id),before=picked;finishCompose();picked=ch;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;picked=before;
+ const ch=chOf(c.id),before=picked;finishCompose();picked=ch;held=true;compose.value=c.text;readbackOf=c.id;inputCompose();readbackOf=null;picked=before;held=false;
  compose.focus({preventScroll:true});compose.setSelectionRange?.(compose.value.length,compose.value.length);}
 function toggleOverlap(c=composerTarget()){if(!c||composeIME)return;
  const were=new Set(listed().filter(x=>x.ovl).map(x=>x.id)),on=!c.ovl,ch=chOf(c.id);
@@ -1104,7 +1116,7 @@ for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
 $('playMode').onchange=e=>steps.set(e.target.value);
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;
+sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;held=false;
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
@@ -1114,7 +1126,7 @@ au.addEventListener('mixchange',()=>{
  const on=heardOn();if(!times.changed())return;
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
  times.hearing();keepRepeating();if(active!=null&&!find(active)){active=null;composerSelected=false;}
- if(!on.includes(picked))picked=null;
+ if(!on.includes(picked)){picked=null;held=false;}
  render();
 });
 // Playing one line stops at its end, or starts it again. The browser reports the position only about four times a
@@ -1184,12 +1196,18 @@ const texts=TEXTS.create({lines:()=>/** @type {any} */(state),channels:CH,name:(
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 /** @type {typeof import('./report.js')} */
 const report=typeof module!=='undefined'&&module.exports?require('./report.js'):root.VDRReport;
-const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,selected:sel.value,name:ctx.NAME,
+const reviewSheet=(data,channels=CH)=>report.summarize(data,{channels,name:ctx.NAME,
  duration:ctx.dur,unresolved:ctx.unresolvedNotes?.()||[]});
 const dialog=$('handoffDialog');
+// The package has the subtitles and the sound of every channel with lines, whichever one is chosen; without any line, of the chosen one.
+// More sound than a ZIP holds: of one channel.
+function packed(){
+ const said=CH.map(x=>[x,texts.srt(x)]).filter(([,text])=>text),all=said.length?said.map(([x])=>x):[sel.value];
+ return {said,sounds:ctx.bundleFits?.(all)===false?[all.includes(sel.value)?sel.value:all[0]]:all};
+}
 function previewHandoff(){
- const sheet=reviewSheet(projectPayload());
- $('handoffPreview').innerHTML=report.overview(sheet,true);
+ const {said,sounds}=packed();
+ $('handoffPreview').innerHTML=report.overview(reviewSheet(projectPayload()),sounds,said.map(([x])=>x));
 }
 $('reviewHandoff').onclick=()=>{
  if(composeIME||writingIME)return;
@@ -1200,8 +1218,8 @@ dialog.onkeydown=e=>{const command=(e.ctrlKey||e.metaKey)&&/^s$/i.test(e.key)||e
 dialog.onclose=()=>{$('handoffPreview').textContent='';};
 $('closeHandoff').onclick=()=>dialog.close();
 $('packNow').onclick=()=>{if(!$('exBundle').disabled){dialog.close();$('exBundle').click();}};
-$('exReport').onclick=()=>{
- const sheet=reviewSheet(projectPayload());
+$('exReport').onclick=$('exSheet').onclick=()=>{
+ finishCompose();flushTyping();const sheet=reviewSheet(projectPayload());
  dl(ctx.NAME+'_'+sheet.text('sheet'),report.printable(sheet),'text/html;charset=utf-8');
 };
 async function copyLines(sheet){
@@ -1235,7 +1253,7 @@ async function saveCase(){finishCompose();save();
   else if(result.refused)flash(()=>tr('fileRefused',{name:result.handle.name||projectName()}));
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name});flash(()=>files.dirty()?tr('savedEarlier'):tr('savedSameFile',{message:fileMessage()}));}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
-  else if(result.downloaded)flash(()=>tr('saveDownload'));
+  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
   if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){
@@ -1248,26 +1266,28 @@ async function saveCase(){finishCompose();save();
 // Moved away or deleted: the next save asks for a file.
 function lostFile(){const name=files.handle().name||projectName();files.drop(name);flash(()=>tr('fileLost',{name}));}
 $('exBundle').onclick=async()=>{finishCompose();save();const button=$('exBundle');button.disabled=true;flash(()=>tr('bundleBusy'));
- try{const d=VDRProject.serializeProject(handOver()),ch=sel.value,csv=texts.csv(true),said=CH.map(x=>[x,texts.srt(x)]).filter(([,text])=>text);
+ try{const d=VDRProject.serializeProject(handOver()),csv=texts.csv(true),{said,sounds}=packed();
   // Use the serialized project as a frozen snapshot. Later edits, locale
   // changes and clock corrections must not leak into a long-running export.
-  const sheet=reviewSheet(JSON.parse(d));
-  const readme=tr('bundleTitle')+'\r\n\r\n'+report.facts(sheet)+'\r\n'+tr('bundleNotes')+'\r\n'+sheet.text('handoff')+'\r\n';
-  const name=ctx.NAME+'_'+ch+tr('bundleSuffix'),table=/** @type {any} */({name:tr('bundleCsv')}),filesToSend=[
+  const sheet=reviewSheet(JSON.parse(d)),[title,notes,suffix]=['bundleTitle','bundleNotes','bundleSuffix'].map(key=>tr(key));
+  const table=/** @type {any} */({name:tr('bundleCsv')}),readme=/** @type {any} */({name:tr('bundleReadme')}),filesToSend=[
    {name:projectName(),data:d},
    table,
-   // The subtitles of every channel with lines, whichever one is chosen; without any line, the empty file of the chosen one.
-   ...(said.length?said:[[ch,'']]).map(([x,text])=>({name:texts.srtName(x),data:'\uFEFF'+text})),
-   {name:tr('bundleReadme'),data:'\uFEFF'+readme}];
+   ...(said.length?said:[[sel.value,'']]).map(([x,text])=>({name:texts.srtName(x),data:'\uFEFF'+text})),
+   readme];
   const events=ctx.investigationEventsCsv(true);
-  await ctx.bundleEntries(ch,async(entries,check,receipt)=>{
+  let wavs=/** @type {string[]} */([]),left=/** @type {{channel:string,error:any}[]} */([]);
+  await ctx.bundleEntries(sounds,async(entries,check,receipts,missing)=>{
+   wavs=receipts.map(r=>r.channel);left=missing;
    table.data=await csv(check);
-   filesToSend.push({name:sheet.text('sheet'),data:report.printable(sheet,receipt)},
+   readme.data='\uFEFF'+title+'\r\n\r\n'+report.facts(sheet,wavs,missing)+'\r\n'+notes+'\r\n'+sheet.text('handoff')+'\r\n';
+   filesToSend.push({name:sheet.text('sheet'),data:report.printable(sheet,receipts)},
     {name:sheet.text('events'),data:'\uFEFF'+(typeof events==='function'?await events(check):events)});
    const checked=await VDRProject.withChecksums([...filesToSend,...entries],check);
    const blob=await VDRProject.zipEntries(checked);
-   await check();(ctx.downloadArchive || dlBlob)(name,blob);
-  });flash(()=>tr('bundleDone',{wav:ch,srt:said.map(([x])=>x).join(tr('listSep'))||'—'}));
+   await check();(ctx.downloadArchive || dlBlob)(ctx.NAME+'_'+wavs.join('-')+suffix,blob);
+  });flash(()=>[...left.map(x=>ui('report.noWav',{ch:x.channel,reason:errorText(x.error)})),
+   tr('bundleDone',{wav:wavs.join(tr('listSep')),srt:said.map(([x])=>x).join(tr('listSep'))||'—'})].join(' '));
  }catch(e){flash(()=>e.uiKey==='exportCancelled'?errorText(e):tr('bundleFailed',{message:errorText(e)}));}finally{button.disabled=false;}};
 // Validate every field and the source binding before touching the current case.
 function prepareImport(d,allowLegacy=false){const valid=VDRProject.validateImport(d,ctx.recordingId,{allowLegacy,...SAME});
@@ -1286,7 +1306,7 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  }finally{applying=false;}
  if(keepPrevious){previousProject={...kept,project:before};recover.hidden=false;}
  for(const ch of CH)if(!state[ch])state[ch]=[];
- active=picked=null;UNDO.length=0;times.forget();
+ active=picked=null;held=false;UNDO.length=0;times.forget();
  if(!adding)setSuggestions({});
  const payload=projectPayload();
  if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}

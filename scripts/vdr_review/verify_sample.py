@@ -723,7 +723,7 @@ def check_find(page, t0: int) -> list:
     options = page.locator("#movePick option").all_text_contents()
     assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 15° 以上（1）" in options and "左舵 10° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
-    assert "指令，2 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
+    assert "指令，1.5 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
     # To the millisecond: typed as it stands, the time shows the same report as a click on it.
     assert re.fullmatch(r"16:00:45\.\d{3}", page.locator("#moveList .etime").inner_text())
     page.locator("#moveList .etime").click()
@@ -1028,6 +1028,9 @@ def check_closest(page, t0: int) -> dict:
         hull = None if cells[2] == "—" else float(cells[2])
         assert cells[0] == target[1] and least[0] - 0.02 < float(cells[3]) < least[1] + 0.05 and abs(miles(at) - float(cells[3])) < 0.02, (cells, least, at)
         assert hull is None or float(cells[3]) * 1852 - 500 < hull < float(cells[3]) * 1852, cells
+        # Still coming nearer when the period ends: said beside the time.
+        closing = miles(first + length - 60) - miles(first + length) > 0.5 / 60 and at > first + length - every - 2
+        assert ("仍在接近" in cells[4]) == closing, (cells, at, first + length)
         rows[mmsi] = cells[2:5]
     shown = [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
     assert shown == sorted(shown)

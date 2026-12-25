@@ -6,8 +6,8 @@ const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'),
 
 const BUTTONS = ['exportRange', 'exportWhole', 'exBundle', 'packNow', 'exportVideo'];
 
-/** Exports `seconds` of the channels; `silent` has no recording there, `fails` breaks the delivery, `offset` corrects the clock, `at` is where it begins (ms). */
-async function run(channels, { seconds = 3, silent = '', fails = false, offset = 0, at = 0, video = false } = {}) {
+/** Exports `seconds` of the channels; `silent` has no recording there, `damaged` a file that cannot be read, `spare` leaves such a channel out, `fails` breaks the delivery, `offset` corrects the clock, `at` is where it begins (ms). */
+async function run(channels, { seconds = 3, silent = '', damaged = '', spare = false, fails = false, offset = 0, at = 0, video = false } = {}) {
   const said = [], delivered = [], busy = [], stores = { made: 0, closed: 0 }, elements = {};
   let history = ['before'], error = null;
   // While a video is being made its button to cancel is there, with its own action.
@@ -21,20 +21,22 @@ async function run(channels, { seconds = 3, silent = '', fails = false, offset =
     exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
     VDRStream: { createStore: ({ audio }) => {
       const ch = Object.keys(audio)[0], rate = rates[ch]; stores.made++;
-      return { channels: { [ch]: { rate, sources: [], decoder: [], qa: { gaps: [], overlaps: [], bad: [], indexedOnly: false, pending_records: 0 } } },
+      return { channels: { [ch]: { rate, sources: [], decoder: [], qa: { gaps: [], overlaps: [], bad: ch === damaged ? [{ file: 'x.dat', reason: 'cut short' }] : [], indexedOnly: false, pending_records: 0 } } },
         readRange: async (_, a, b) => ({ pcm: new Int16Array(Math.round((b - a) * rate)).fill(+ch.slice(1)) }), stats: () => ({}), destroy: () => { stores.closed++; },
         exportCoverage: () => ({ gaps: [], overlaps: [], covered_samples: ch === silent ? 0 : seconds * rate, zero_filled_samples: 0, verified_blocks: [] }) };
     } },
   };
   const audioEntries = new Function(...Object.keys(env), body + '\nreturn audioEntries;')(...Object.values(env));
-  try { await audioEntries(channels, start + at, start + at + seconds * 1000, false, async (entries, check) => {
+  let given = null;
+  try { await audioEntries(channels, start + at, start + at + seconds * 1000, false, async (entries, check, receipts, missing) => {
+    given = [receipts.map(r => [r.channel, r.output_wav_sha256.length]), missing.map(m => [m.channel, m.error.uiKey])];
     busy.push(BUTTONS.every(id => elements[id].disabled)); await check();
     if (fails) throw new Error('synthetic disk failure');
-    delivered.push(entries); }); }
+    delivered.push(entries); }, spare); }
   catch (e) { error = [e.uiKey || e.message, e.exportChannel || '']; }
   const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : JSON.parse(e.data).channel]));
   const facts = (delivered[0] || []).filter(e => e.name.endsWith('fileAlignment')).map(e => JSON.parse(e.data)).map(a => [a.source_start_utc, a.source_end_utc, a.corrected_start_utc]);
-  return { files, facts, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
+  return { files, facts, given, times: delivered.length, busy, error, said, stores, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
 }
 const cases = {
   several: () => run(['A1', 'A2']),
@@ -44,6 +46,10 @@ const cases = {
   fraction: () => run(['A2'], { offset: 0.25, at: 0.6 }),
   /** One of the channels has no recording in the range. */
   silent: () => run(['A1', 'A3'], { silent: 'A3' }),
+  /** For the results package: the others go in without it, unless there is none. */
+  spared: () => run(['A1', 'A2', 'A3'], { silent: 'A3', damaged: 'A1', spare: true }),
+  sparedAll: () => run(['A1', 'A3'], { silent: 'A3', damaged: 'A1', spare: true }),
+  sparedFails: () => run(['A1', 'A2'], { spare: true, fails: true }),
   silentAlone: () => run(['A3'], { silent: 'A3' }),
   video: () => run(['A1'], { video: true }),
   failed: () => run(['A1'], { fails: true }),

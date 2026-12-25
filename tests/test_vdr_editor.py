@@ -61,7 +61,8 @@ const E=require('{SRC}/editor.js');
  let response={{saved:false,cancelled:true}},bad=false;
  const s=E.createFileSession(async o=>{{calls.push(o.handle);if(bad)throw Error('disk');return response;}});
  s.changed();const cancelled=await s.save('case',{{}}),afterCancel=s.dirty();
- response={{saved:false,downloaded:true}};await s.save('case',{{}});const afterDownload=s.dirty();
+ // The browser shows a download itself. The next one is a file of its own.
+ response={{saved:false,downloaded:true}};await s.save('case',{{}});const afterDownload=[s.dirty(),s.handle()];s.changed();afterDownload.push(s.dirty());
  response={{saved:true,handle}};await s.save('case',{{}});const afterSave=s.dirty();
  s.changed();await s.save('case',{{}});const reused=calls.at(-1)===handle;
  s.changed();bad=true;let error='';try{{await s.save('case',{{}})}}catch(e){{error=e.message;}}
@@ -71,7 +72,7 @@ const E=require('{SRC}/editor.js');
     assert result == {
         "cancelled": {"saved": False, "cancelled": True},
         "afterCancel": True,
-        "afterDownload": True,
+        "afterDownload": [False, None, True],
         "afterSave": False,
         "reused": True,
         "error": "disk",
@@ -215,7 +216,7 @@ let extra={events:'',other:'',fixed:false,time_offset_s:0,time_offset_basis:'',o
 const ctx={au,sel,T0:1767225600,LT:28800,ENV:{},ENVR:4,VHF:{},KEY:'bound-key',NAME:'SYNTHETIC',channels:['A1'],
  recordingId:'a'.repeat(64),dur:60,extra:{get:()=>extra,set:x=>{extra=x}},defaultExtra:extra,
  investigationEventsCsv:()=>'"Time","Event"\r\n"00:01","Synthetic entry"',
- bundleEntries:async(ch,deliver)=>deliver([{name:'A1_原音.wav',data:new Uint8Array([1,2])},{name:'A1_來源清單.json',data:'{}'}],()=>{}),
+ bundleEntries:async(channels,deliver)=>deliver([{name:'A1_原音.wav',data:new Uint8Array([1,2])},{name:'A1_來源清單.json',data:'{}'}],()=>{},channels.map(channel=>({channel})),[]),
  exportClip:async()=>{}};
 const editor=Editor.init(ctx);
 const cue={id:1,start:0,end:2,text:'existing',spk:'A',st:1,orig:'',origNo:null,ovl:false};
@@ -335,7 +336,7 @@ def test_large_transcript_csv_preserves_click_snapshot_while_yielding_and_packag
   bundled=Buffer.from(await new Blob([entries[1].data]).arrayBuffer());
   return zip(entries);
  };
- ctx.bundleEntries=async(ch,deliver)=>{change();await deliver([],async()=>{steps++})};
+ ctx.bundleEntries=async(channels,deliver)=>{change();await deliver([],async()=>{steps++},[],[])};
  await $('exBundle').onclick();
  console.log(JSON.stringify({waiting,steps,shifts,same,after,bundle:bundled?.equals(expected),
   locale:VDRI18n.getLocale(),alerts}));

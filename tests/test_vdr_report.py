@@ -56,11 +56,11 @@ const project = { t0_utc:'2026-10-23T18:14:59.750Z',tz_hours:5.75,
   coverage:{A1:{gaps_s:[[3.5,4]],pending_records:0,rejected_files:0},
             C1:{gaps_s:[],pending_records:3,rejected_files:1}}};
 const before = JSON.stringify(project);
-const s = R.summarize(project,{name:'</title><img src=x>',selected:'A1',duration:10,channels:['A1','C1'],unresolved:[7]});
-const preview = R.overview(s,true);
+const s = R.summarize(project,{name:'</title><img src=x>',duration:10,channels:['A1','C1'],unresolved:[7]});
+const preview = R.overview(s,['A1'],['A1','C1']);
 const words = ['gap','outside','offset','repetition','timing','overlap'].map(k=>s.text(k));
 I.setLocale(I.getLocale()==='en'?'zh-TW':'en');
-const html=R.printable(s,{channel:'A1',zero_filled_samples:350,output_wav_sha256:'b'.repeat(64)});
+const html=R.printable(s,[{channel:'A1',zero_filled_samples:350,output_wav_sha256:'b'.repeat(64)}]);
 console.log(JSON.stringify({html,preview,words,pending:s.pending,unclear:s.unclear,timing:s.timing,total:s.rows.length,
  excluded:s.excluded,unchanged:before===JSON.stringify(project)}));
 """)
@@ -95,7 +95,7 @@ def test_lines_imported_without_a_number_are_counted_as_not_confirmed():
 
 def test_slivers_at_the_ends_of_the_recording_are_not_counted_as_gaps():
     result = run_js(r"""
-const count=gaps=>R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[]},coverage:{A1:gaps===null?{}:{gaps_s:gaps}}},{selected:'A1',duration:100,channels:['A1']}).counts[0].gaps;
+const count=gaps=>R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[]},coverage:{A1:gaps===null?{}:{gaps_s:gaps}}},{duration:100,channels:['A1']}).counts[0].gaps;
 console.log(JSON.stringify([count([[0,0.04],[99.95,100]]),count([[0,0.04],[50,50.05],[99,100]]),count([]),count(null)??null]));
 """)
     # A short hole in the middle counts, as does a second at the end; without the check there is no number.
@@ -105,7 +105,7 @@ console.log(JSON.stringify([count([[0,0.04],[99.95,100]]),count([[0,0.04],[50,50
 def test_a_sliver_at_the_end_of_the_recording_marks_no_line():
     result = run_js(r"""
 const line=(id,start,end)=>({id,start,end,text:'MADE UP '+id,spk:'',st:1});
-const s=R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[line(1,0,3),line(2,10,12),line(3,98,100)]},coverage:{A1:{gaps_s:[[0,0.05],[11,11.05],[99.95,100]]}}},{selected:'A1',duration:100,channels:['A1'],unresolved:[]});
+const s=R.summarize({t0_utc:new Date(0).toISOString(),state:{A1:[line(1,0,3),line(2,10,12),line(3,98,100)]},coverage:{A1:{gaps_s:[[0,0.05],[11,11.05],[99.95,100]]}}},{duration:100,channels:['A1'],unresolved:[]});
 console.log(JSON.stringify([R.table(s).text.split('\r\n').slice(1,4).map(row=>row.split('\t')[2]),R.printable(s).split('MADE UP ').slice(1).map(x=>/缺段|gap/i.test(x.split('</tr>')[0]))]));
 """)
     # The same rule as the number of gaps: a hole within the recording counts however short, one of 0.05 s at its ends does not.
@@ -135,7 +135,7 @@ for(const gaps of lists){
 }
 const d={state:{A1:[{id:1,start:0,end:1,text:'&"<>\\\'&amp;',spk:'A & B',st:0}]},
   t0_utc:new Date(0).toISOString(),coverage:{A1:{gaps_s:sorted}}};
-const sheet=R.summarize(d,{channels:['A1'],duration:10,selected:'A1',name:'TEST'});
+const sheet=R.summarize(d,{channels:['A1'],duration:10,name:'TEST'});
 const html=R.printable(sheet);
 console.log(JSON.stringify([html.includes('&amp;&quot;&lt;&gt;\\&#39;&amp;amp;'),html.includes(sheet.text('gap'))]));
 """)
@@ -146,10 +146,12 @@ def test_empty_review_is_not_reported_as_completed_and_missing_counters_stay_unk
     result = run_js(r"""
 I.setLocale('en');
 const s=R.summarize({state:{},extra:{},tz_hours:-3.5,t0_utc:'2026-01-01T00:00:00Z'},
-                    {duration:1,channels:['M1'],selected:'M1',name:'EMPTY'});
-console.log(JSON.stringify([R.overview(s,true),R.printable(s)]));
+                    {duration:1,channels:['M1'],name:'EMPTY'});
+console.log(JSON.stringify([R.overview(s,['M1'],[]),R.printable(s)]));
 """)
-    assert "<td>—</td>" in result[0] and "The WAV is of M1 only" in result[0]
+    assert "<td>—</td>" in result[0] and "In the package: WAV M1; subtitles —." in result[0]
+    # Printed by itself no sound goes with it.
+    assert "(with WAV)" in result[0] and "WAV" not in result[1]
     assert "No cues in this window." in result[1] and "UTC−03:30" in result[1]
     assert "No correction applied" in result[1] and 'class="cues"' not in result[1]
 
@@ -161,10 +163,10 @@ def test_bundle_snapshots_report_time_language_and_events_before_audio_decoding(
   editor.state().A1.push({...cue,text:'before-packing'});editor.changed();
   let resume,entries;
   ctx.investigationEventsCsv=()=>editor.state().A1[0].text;
-  ctx.bundleEntries=async(ch,deliver)=>{
+  ctx.bundleEntries=async([channel],deliver)=>{
    await new Promise(r=>resume=r);
    await deliver([{name:'audio.wav',data:new Uint8Array([7,8])}],()=>{},
-      {channel:ch,zero_filled_samples:1,output_wav_sha256:'c'.repeat(64)});
+      [{channel,zero_filled_samples:1,output_wav_sha256:'c'.repeat(64)}],[]);
   };
   VDRProject.zipEntries=async e=>{entries=e;return new Blob(['done'])};
   const result=$('exBundle').onclick();
@@ -232,9 +234,9 @@ def test_deferred_event_table_uses_the_handoff_cancel_check_and_allows_retry():
       checks++;await test();return saved;
     };
   };
-  ctx.bundleEntries=async (ch,deliver)=>{
+  ctx.bundleEntries=async ([channel],deliver)=>{
     await Promise.resolve();
-    await deliver([{name:'audio.wav',data:new Uint8Array([1,2])}],check,{channel:ch});
+    await deliver([{name:'audio.wav',data:new Uint8Array([1,2])}],check,[{channel}],[]);
   };
   VDRProject.zipEntries=async entries=>{packed++;events=entries[5].data;return new Blob(['ok'])};
   const button=$('exBundle');
@@ -257,8 +259,8 @@ def test_the_sheet_numbers_lines_within_their_channel_as_the_screen_does():
 const cue=(id,start,text,more)=>({id,start,end:start+1,st:0,text,...more});
 const project={t0_utc:'2026-03-01T00:00:00.000Z',recording_id:'a'.repeat(64),saved_at:'2026-03-01T01:00:00.000Z',
  state:{A1:[cue(1,1,'one'),cue(4,3,'two'),cue(9,5,'three',{repOf:4})],C1:[cue(3,2,'tug'),cue(7,6,'tug again',{repOf:9})],D1:[]}};
-const html=R.printable(R.summarize(project,{name:'x',selected:'A1',duration:4.5+3,channels:['A1','C1'],unresolved:[]}));
-const only=R.printable(R.summarize({...project,state:{...project.state}},{name:'x',selected:'C1',duration:60,channels:['C1'],unresolved:[]}));
+const html=R.printable(R.summarize(project,{name:'x',duration:4.5+3,channels:['A1','C1'],unresolved:[]}));
+const only=R.printable(R.summarize({...project,state:{...project.state}},{name:'x',duration:60,channels:['C1'],unresolved:[]}));
 const rows=h=>[...h.matchAll(/<b>(\w+)<\/b> · (#\d+)<br>.*?class="speech">(.*?)<\/td><td[^>]*>(.*?)<\/td>/g)].map(m=>[m[1]+' '+m[2],m[3],m[4].split('<br>').filter(x=>x.includes('#')).join()]);
 console.log(JSON.stringify([rows(html),rows(only)]));
 """)

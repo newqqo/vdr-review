@@ -51,6 +51,18 @@ def test_the_closest_moment_of_a_whole_period():
     assert (r["line"]["range"], r["line"]["bearing"]) == (1.2, 90)
 
 
+def test_the_closest_moment_says_when_the_ships_were_still_closing_or_already_moving_apart():
+    r = case("edge")
+    assert r["passed"] == [0, 400] and r["early"] == [1, 240] and r["late"] == [-1, 480]
+    # What ends or begins may be the reports of the other vessel or the own position, not only the period.
+    assert r["lost"] == [1, 303] and r["found"] == [-1, 503] and r["ownLost"] == [1, 300]
+    assert r["slow"] == [[0, 1200], [1, 1200]], "less than half a knot is no closing"
+    # Known for six seconds only; between reports two minutes apart, whose distance in time is told; one report.
+    assert [r[k][0] for k in ("short", "seldom", "alone")] == [0, 0, 0]
+    assert r["berth"] == [0, 300]
+    assert r["ways"] == [0, 303] and r["one"] == [1, 303]
+
+
 def test_the_hulls_decide_where_sizes_are_known():
     r = case("hulls")
     # Antennas 185.2 m apart abeam at 5:00; the other bow reaches 100 m, the own side 15 m. The own bow is there before the antenna.
@@ -146,11 +158,13 @@ def test_two_ships_with_one_number_are_measured_apart():
 def test_the_closest_row_says_what_its_distance_rests_on():
     r = case("table")
     assert r["1"][0] == "ONE · notContinuous" and r["1"][2] == ["targets.tracks 2"]
-    assert r["2"][0] == "TWO · notContinuous" and r["2"][2][0] == "targets.tracks 1" and r["2"][2][1].startswith("targets.leftOut 0.11/301")
+    # The second is still coming nearer when the period ends.
+    assert r["2"][0] == "TWO · notContinuous" and r["2"][1] == "600 · targets.closing" and r["2"][2][:2] == ["targets.closingHint", "targets.tracks 1"]
+    assert r["2"][2][2].startswith("targets.leftOut 0.11/301")
     assert r["3"][0] == "THREE" and r["3"][1].endswith("targets.apart 180")
     # Nothing is added where the positions are continuous. The name says it to those who cannot see the row's tooltip.
     assert r["4"][0] == "FOUR" and "·" not in r["4"][1] and r["4"][2] == []
-    assert [r[k][3] for k in "1234"] == [2, 3, 1, 1]
+    assert [r[k][3] for k in "1234"] == [2, 4, 1, 1]
 
 
 def test_every_report_of_a_file_from_ashore_counts_and_a_wrong_position_makes_no_close_pass():

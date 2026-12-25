@@ -56,7 +56,7 @@ def test_stretches_of_sound_become_lines_and_take_the_sentences_in_turn():
     r = case("sound")
     assert r["three"] == [3, 3, [[10.1, 11.65, "左舵。"], [11.9, 13.15, "右舵。"], [13.9, 15.55, "把定。"]]]
     assert r["kept"] == [[False, "船長", 1, False], [True, "", 0, False], [True, "", 0, False]]
-    assert r["left"] == [2, 3, [[10.1, 11.65, "左舵。"], [11.9, 15.15, "右舵。 把定。"]]]
+    assert r["left"] == [2, 3, [[10.1, 11.65, "左舵。"], [11.9, 15.15, "右舵。把定。"]]]
     assert r["few"] == [3, 1, [[10.1, 11.65, "左舵"], [11.9, 13.15, ""], [13.9, 15.55, ""]]]
     assert r["around"][:2] == [2, 3] and [x[:2] for x in r["around"][2]] == [[9.4, 10.65], [16.1, 16.85]]
     assert r["beside"] == [1, 3, None]
