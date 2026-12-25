@@ -40,7 +40,7 @@ def test_astern_in_steps_names_the_first_step_and_when_the_highest_came():
     assert (late["t"], late["already"], late["first"], late["peak"], late["at"]) == (100, True, -1, -3, 150)
     # An answer recorded before its order is not called simultaneous.
     assert [key for key, _ in r["replied"]] == ["moves.answered", "moves.early", "moves.both", "moves.both", "moves.answered"]
-    assert [values["seconds"] for _, values in r["replied"]][:2] == [1, 1] and r["replied"][4][1]["seconds"] == 3
+    assert [values["seconds"] for _, values in r["replied"]][:2] == [1, 1] and r["replied"][4][1]["seconds"] == 2.6
 
 
 def test_a_lever_moved_before_the_window_still_applies_at_its_start():

@@ -146,16 +146,16 @@
         const sized = (/** @type {any} */ s) => s ? V.hullSize(s) : null;
         passes = { key, tracks: S.csv?.tracks, rows: all.flatMap(mmsi => { const track = V.aisTrack(aisSources, mmsi, source), pass = track && V.nearestPass(nearest, track, sized(ais.statics[mmsi])); return pass ? [{ mmsi, ...pass }] : []; }) };
       }
-      return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, broken }) => {
+      return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
-        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, broken, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
+        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, edge, broken, bearing, sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
-    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : ''),
+    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : r.edge ? ' · ' + tr(r.edge > 0 ? 'targets.closing' : 'targets.opening') : ''),
       name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
-    /** Why the positions of a vessel are not continuous: her tracks, and the report left out that would have been nearer. @param {any} r */
-    const reason = r => !r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(wholeSecond(r.broken.left.t / 1000)).slice(0, 8) }) : '');
+    /** What the closest moment of a vessel rests on: positions that end or begin there, tracks that are not continuous, and the report left out that would have been nearer. @param {any} r */
+    const reason = r => (r.edge ? '\n' + tr(r.edge > 0 ? 'targets.closingHint' : 'targets.openingHint') : '') + (!r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(wholeSecond(r.broken.left.t / 1000)).slice(0, 8) }) : ''));
     function build() {
       built = true; lines.clear(); last = ''; settled = ''; shownWidths = ''; textWidths.clear();
       if (pen) pen.font = '700 13px ' + getComputedStyle(box).fontFamily;

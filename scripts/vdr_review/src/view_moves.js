@@ -75,7 +75,8 @@
   /** How an order and its answer were recorded, as a text and its values. Some equipment sends the two in turns, so either may come first. @param {number} order @param {number} answer @returns {[string, { seconds: number }]} */
   function replied(order, answer) {
     const late = answer - order;
-    return [Math.abs(late) < 1000 ? 'moves.both' : late > 0 ? 'moves.answered' : 'moves.early', { seconds: Math.round(Math.abs(late) / 1000) }];
+    const ms = Math.abs(late), part = ms < 10000 ? 10 : 1;   // under ten seconds with a tenth, as the list of events shows them
+    return [ms < 1000 ? 'moves.both' : late > 0 ? 'moves.answered' : 'moves.early', { seconds: Math.round(ms / 1000 * part) / part }];
   }
 
   /** Two engines were ordered the same, and both orders were answered or neither; moved before the window, nothing is said about the answer. @param {Hit} a @param {Hit} b */
@@ -446,7 +447,7 @@
     limit.oninput = side.onchange = changed;
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
-    list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]'); if (b) seekReport(+b.dataset.t); };
+    list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]') || e.target.closest('li')?.querySelector('[data-t]'); if (b) seekReport(+b.dataset.t); };
     const opened = panel.ontoggle;
     panel.ontoggle = (/** @type {any} */ e) => { opened?.call(panel, e); tick(tNow()); };
     return { tick };

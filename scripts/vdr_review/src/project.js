@@ -1073,8 +1073,7 @@ async function saveProject(options) {
   const a = root.document.createElement('a'), url = root.URL.createObjectURL(blob);
   a.href = url; a.download = name;
   try { a.click(); } finally { root.setTimeout(() => root.URL.revokeObjectURL(url), 10000); }
-  return { saved: false, downloaded: true, mode: 'download', handle: null, mark: await fileMark(text),
-    message: ui('project.downloadSent') };
+  return { saved: false, downloaded: true, mode: 'download', handle: null, name, mark: await fileMark(text) };
 }
 async function bytesOf(data) {
   if (typeof data === 'string') return new TextEncoder().encode(data);

@@ -234,3 +234,11 @@ def test_a_folder_that_cannot_be_opened_leaves_nothing_ready_to_load():
 
 def test_the_file_of_the_sentences_found_follows_the_box():
     assert case("rawFile") == [6, 3, 9]
+
+
+def test_a_button_that_follows_the_sound_reads_what_was_not_played_yet():
+    r = case("unheard")
+    # From 4:55 to 5:05: the fifth and the sixth minute, and only the first was read for the start of playback.
+    assert r["before"] == [True] + [False] * 7
+    assert r["after"] == [k in (0, 4, 5) for k in range(8)]
+    assert r["says"][0] == "讀取這句的聲音…" and "未修剪" in r["says"][1]  # the invented noise is too low to be speech

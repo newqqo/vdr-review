@@ -80,7 +80,6 @@ const rows=[
  ['project.fileType','VDR 案件主檔','VDR case project','VDR 案件プロジェクト','VDR 案件主文件'],
  ['project.notWritable','此檔案無法寫入，請另存主檔','This file is not writable; save the project as a new file','このファイルには書き込めません。別のファイルとして保存してください','此文件无法写入，请另存主文件'],
  ['project.saveUnavailable','瀏覽器不支援存檔；請使用 Edge 或 Chrome','This browser cannot save files; use Edge or Chrome','このブラウザーはファイル保存に対応していません。Edge または Chrome を使用してください','浏览器不支持保存文件；请使用 Edge 或 Chrome'],
- ['project.downloadSent','已送出下載；瀏覽器不支援原檔更新，請自行確認下載完成並取代舊主檔','Download started. This browser cannot update the original file; confirm the download and replace the old project yourself','ダウンロードを開始しました。このブラウザーでは元のファイルを更新できません。完了を確認し、旧ファイルを置き換えてください','已发起下载；浏览器不支持原文件更新，请自行确认下载完成并替换旧主文件'],
  ['project.fileData','檔案內容必須是文字或二進位資料','File contents must be text or binary data','ファイルの内容には文字列またはバイナリデータが必要です','文件内容必须是文字或二进制数据'],
  ['project.archivePath','成果包檔案路徑不安全','Unsafe archive file path','成果物 ZIP のファイルパスが安全ではありません','成果包文件路径不安全'],
  ['project.archiveName','成果包檔名過長','Archive filename is too long','成果物 ZIP のファイル名が長すぎます','成果包文件名过长'],

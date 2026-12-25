@@ -172,19 +172,20 @@ When an urgent order is read back before it is finished: type the order, press "
 ### Several channels heard together
 
 - The lines of all these channels are listed together in time order. The small label at the start of a line (for example M1 or V1) is its channel. Lines keep the number they have in their own channel, as in the exports.
-- Channel buttons appear above the typing box. A new line goes to the channel chosen in the channel list. To put it on another one, press that channel's button. The lines after it go there too, until you press another button or choose another channel in the list.
-- When you change the channel, the line takes its start and end from what you have just heard on that channel. The tool does not guess which channel is speaking: the same words are often recorded by the bridge microphones and on VHF at once.
+- Channel buttons appear above the typing box; the lit one is where the next line goes. That is normally the channel chosen in the channel list. When that one has no speech left to type and another one has, it is the channel where somebody spoke. To change it, press a channel button. That channel then comes first, until you press another button or choose another channel in the list.
+- The same words are often recorded by the bridge microphones and on VHF at once; they go to the channel chosen in the channel list. When you listen to both together, choose VHF there: what is said on the radio goes to VHF, and the rest to the bridge.
+- When you change the channel, the line takes its start and end from what you have just heard on that channel.
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "+ V1: 8" appears beside the title "Transcript". Press it to hear that channel and list its lines as well.
-- "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" and the WAV in the results package are of the channel in the channel list; the package has the subtitles of each channel with lines, and the review sheet has every channel.
+- "Choose the times and channels" in "Export" starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the review sheet has every channel.
 
 ### Selecting and editing
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence.
 - After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
-- When a line is selected, buttons such as pause/resume, clip, unclear and delete appear below it. A clip has 0.5 seconds more before and after the line.
-- The buttons to split, to merge and to change the start and end appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Start = now" and "End = now", which set the times to the playback position; "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract sentence", which moves the selected words to a line of their own at the playback position.
+- When a line is selected, buttons such as pause/resume, "Start = now", "End = now", clip, unclear and delete appear below it. "Start = now" and "End = now" set its times to the playback position. A clip has 0.5 seconds more before and after the line.
+- The buttons to split and to merge appear after you tick "Show advanced tools" under "Filter & view". The choice is remembered. Ticked, it also shows "Trim silence", which takes off the ends without sound; "Split by waveform" and "Split by punctuation", which make several lines at once; and "Extract sentence", which moves the selected words to a line of their own at the playback position.
 - To split a line, put the text cursor where the text is to be cut and press "Split" (a punctuation mark right after it stays with the first part); listen, or click on the waveform where the second person begins, and press "Split" again. When the playback position is already inside the line, it is split there at once.
 - Click the speaker on a line to change it. While the menu is open, press 1–9 to pick one. Click "Unclear" or "Overlap" on a line to remove the mark.
 - "Filter & view" has search, the filter by mark, Compact and Follow playback. When a filter is active, a dot appears beside it, and "Showing 1 of 18" and "Clear filter" appear above the list. The search ignores upper and lower case and the width of the characters.
@@ -202,7 +203,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export", choose the range, tick the channels, and press "Audio (WAV)", or "Whole recording (WAV)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
+1. Press "Export", choose the range, tick the channels, and press "Audio (WAV in a ZIP)", or "Whole recording (WAV in a ZIP)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
 2. Transcribe that WAV with any tool that supports SRT, and keep the name of the WAV for the subtitle file.
 3. Press "Import SRT" in "Import and clear", choose the SRT file, check the channel, "Transcribed audio" and the time, and press "Import into M1" (M1 stands for the channel chosen). When the name of the subtitle file contains the name of the exported WAV, the channel and the audio are already chosen; "Transcribed audio" lists all WAV files exported in this case. If yours is missing, choose "Other audio" and enter the date and time at which the audio starts (second 0 of the SRT, not its first line), or choose the time-alignment JSON of that channel. Lines already on the channel are kept; if new ones overlap them in time, you are asked first. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
 
@@ -210,7 +211,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Saving the case
 
-- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. If the browser can only download a copy, the screen says the case is not saved yet; replace the existing case file with the download.
+- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished.
 - The browser's own copy is for recovery after a crash. It is not a saved case. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.
 - A case file belongs to the contents of the recording: it still opens after the recording's folder was renamed, copied elsewhere or opened one level higher. A case saved by 1.55.0 or earlier has to be opened once with the folder name it was saved with, and saved again.
@@ -314,6 +315,7 @@ Sound activity on each channel. Click a channel to switch to it; click the wavef
 - The range is between the two AIS antennas, not between the hulls; for the hull distance see "[Speed & heading](#speed--heading)". The values are calculated by this tool and may differ from the CPA the ship's radar or ECDIS showed at the time.
 - In "Closest in the period", the distance between the hulls is estimated from the antenna position, length, beam and heading of both ships as sent over AIS, for vessels whose antenna came within 1 nautical mile. "—" means that a size is missing, or that the hulls could have been closer while the heading of either ship was missing; the antenna distance is then used for sorting. Positions and sizes have errors: 0 does not prove contact. The size of own ship can be corrected under "Vessel sizes and other vessel".
 - "Closest in the period" moves both vessels to the same moment before measuring. Between two positions more than 1 minute apart nothing is assumed (except for a vessel that hardly moved and reported less than 0.5 knots); only the moment a position arrived counts, for the own ship too. Where the closest moment lies beside such a time, its length stands after the time, for example "reports 180 s apart": the ships may have been closer in it. Between two reports the other vessel's heading turns the shorter way; where they are more than 90° apart, that of the nearer report is used.
+- "still closing" after the time: positions of both ships are known only until then, they were still coming nearer, and they may have been closer later. "already opening": positions of both ships are known only from then on, they were already moving apart, and they may have been closer before. Neither is written when they closed or opened at less than 0.5 knots.
 - "Closest in the period" leaves out the time when both vessels are stopped (both under 0.5 knots) and positions of either ship that suddenly jump (so do the distance between ships and the list of other vessels; the targets on the map are drawn as received). Tugs and pilot boats that come alongside are near the top; the ship type tells them apart.
 - The positions of one MMSI are first sorted into tracks that one ship can have made: at no more than 60 knots, or the higher speed it reports itself. Three or more positions that fit together are a track; one or two that fit neither the position before nor the one after, while those two fit each other, are left out. Of several tracks the closest one counts; for the own ship, only the one with the most positions. Positions that are wrong for more than a minute on end may not be told apart and still count.
 - "Positions not continuous" after a name means that the closest distance can be read in two ways: it is not on the track with the most positions, or a position that was left out was closer. Two ships may be using one MMSI, or positions may be wrong; check the raw sentences at that moment. Hover over the row for the number of tracks, and for the distance and time of the position left out.
@@ -391,7 +393,7 @@ The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to o
 
 ### Handover check
 
-"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps (less than 0.1 seconds at either end of the recording is not counted), files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape.
+"Handover check" lists, for each channel, the lines to confirm and the unclear lines, gaps (less than 0.1 seconds at either end of the recording is not counted), files not yet read and checked, and read errors, and the line numbers of notes that cannot be placed in time. For a paper copy, press "Download printable transcript", open the HTML offline, press Ctrl+P and choose A4 landscape; "Printable transcript" in "Export" is the same file.
 
 ### What each export covers
 
@@ -399,15 +401,15 @@ The VDR clock may be wrong. Press "Clock not corrected" in the playback bar to o
 
 | Output | What it covers |
 | --- | --- |
-| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV of the selected channel, the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV and the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
 | "Copy transcript" under "The whole period" | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
 | Table (CSV) | The review table of all channels; see [Review CSV](#review-csv) |
 | SRT of this channel | The lines in the loaded range on the channel in the channel list |
-| Audio (WAV) | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
+| Audio (WAV in a ZIP) | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
 | "Copy transcript" under "Choose the times and channels" | The lines in the chosen range on the channels ticked, with the same columns as under "The whole period" |
 | Video (MP4) | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
-| Whole recording (WAV) | The channels ticked from the start of the recording to its end, whatever the range |
-| Printable transcript in "Handover check" | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times |
+| Whole recording (WAV in a ZIP) | The channels ticked from the start of the recording to its end, whatever the range |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
 | Event CSV from the screen | All events that match the current type filter and search, including those on other pages; under "By alarm", the alarm table as listed |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
@@ -424,13 +426,13 @@ For example ten minutes of two microphones and one VHF:
 
 1. Press "Export" and fill in the times under "Choose the times and channels": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
-3. Press what you need: "Audio (WAV)", "Copy transcript" or "Video (MP4)".
+3. Press what you need: "Audio (WAV in a ZIP)", "Copy transcript" or "Video (MP4)".
 
 ![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
 
 - The audio is one ZIP; each channel has its own WAV, time alignment and source manifest. If one of the channels has no recording in the range, the export stops and names it.
 - The transcript has the lines that overlap the range; no line is cut, while the audio and the video keep to the range. To compare them word by word, start before the first line and end after the last one.
-- "Whole recording (WAV)" ignores the range and exports the channels ticked from beginning to end.
+- "Whole recording (WAV in a ZIP)" ignores the range and exports the channels ticked from beginning to end.
 
 ### Making a video
 
@@ -469,7 +471,7 @@ For anyone who processes the exports with a program or an AI agent. The tool has
 
 ### The files of the results package
 
-The ZIP is called `<case>_<channel>_review_handover.zip`, after the channel of the WAV in it.
+The ZIP is called `<case>_<channel>_review_handover.zip`, after the channels of the WAV files in it, for example `A1-C1`.
 
 | File | Contents |
 | --- | --- |
@@ -479,10 +481,12 @@ The ZIP is called `<case>_<channel>_review_handover.zip`, after the channel of t
 | `all_events.csv` | Events of every type, without the screen filter; event notes dated outside the loaded period are left out |
 | `review_sheet.html` | The printable transcript |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
-| `<case>_<channel>_<start>-<end>.wav` | Audio of the selected channel; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
-| `…_time_alignment.json` | How the WAV relates to UTC (time alignment) |
-| `…_source_manifest.json` | Source files, decoding, gaps and hashes (source manifest) |
+| `<case>_<channel>_<start>-<end>.wav` | Audio, one file for each channel with lines, or of the selected channel when there are none; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |
+| `…_time_alignment.json` | One for each WAV: how it relates to UTC (time alignment) |
+| `…_source_manifest.json` | One for each WAV: source files, decoding, gaps and hashes (source manifest) |
 | `SHA256SUMS.txt` | SHA-256 of all other files |
+
+When a channel with lines has no recording in the period or cannot be read, the package is made without its WAV; the handover notes and the screen name the channel. The export stops only when no channel can be read. If all WAV files together are larger than 4 GB, only one is included: that of the channel in the channel list or, when it has no lines, of the first channel with lines.
 
 File names, CSV headers and types follow the interface language; the names above are the English ones. The keys in every JSON file are fixed. CSV files are UTF-8 with a BOM and CRLF line ends, and every cell is quoted, except numbers and the UTC column in the values CSV and the raw sentences CSV. Text that begins with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet does not run it as a formula. In the transcript CSV the same goes for a speaker, text or original subtitle of digits only, such as `005`, `1-2` or `10:30`, which a spreadsheet would turn into 5, a date or a time. Except in the values CSV, every date and time ends with its zone, for example `UTC+8`: a spreadsheet then keeps it as text instead of showing only minutes and seconds.
 

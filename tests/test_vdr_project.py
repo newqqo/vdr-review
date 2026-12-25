@@ -220,7 +220,7 @@ console.log(JSON.stringify({clicked,saved}));})().catch(e=>{console.error(e);pro
 """)
     assert result["clicked"] == 1
     assert result["saved"]["saved"] is False and result["saved"]["downloaded"] is True
-    assert result["saved"]["mode"] == "download" and result["saved"]["message"]
+    assert result["saved"]["mode"] == "download" and result["saved"]["name"] == "test.json"
 
 
 def test_zip_unicode_crc_determinism_and_binary_readback():

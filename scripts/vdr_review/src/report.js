@@ -33,8 +33,8 @@ const messages = {
   rejected: ['讀取失敗','Read errors','読込失敗','读取失败'],
   pending: ['未解碼檔','Not decoded','未復号','未解码文件'],
   auditNote: ['表中為核聽時的讀取狀態。未解碼的區間仍待確認，補零無法證明現場靜音。','Playback status at review time. Undecoded intervals remain uncertain. Zero fill cannot establish silence.','確認時点の読込状況です。未復号区間は未確認です。ゼロ補完は無音の証明になりません。','表中是核听时的读取状态。未解码的区间仍待确认，补零无法证明现场静音。'],
-  pickedTag: ['（WAV 的聲道）','(channel of the WAV)','（WAV のチャンネル）','（WAV 的声道）'],
-  pack: ['成果包的 WAV 只有 {ch}，字幕是有句子的聲道各一檔。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','The WAV is of {ch} only; each channel with entries has its subtitles. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','WAV は {ch} のみ、字幕は記入のあるチャンネルごとに 1 ファイルです。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包的 WAV 只有 {ch}，字幕是有句子的声道各一个文件。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
+  withWav: ['（附 WAV）','(with WAV)','（WAV 付き）','（附 WAV）'],
+  pack: ['成果包的 WAV：{wav}；字幕：{srt}。案件主檔、全部聲道核聽表及完整事件序列可能含敏感資料，交付前請核對範圍。','In the package: WAV {wav}; subtitles {srt}. Check the case file, all-channel transcript and unfiltered events for sensitive content before sharing.','成果物の WAV：{wav}、字幕：{srt}。案件ファイル、全チャンネルの確認表と全イベントには機微情報が含まれ得ます。共有範囲をご確認ください。','成果包的 WAV：{wav}；字幕：{srt}。案件主档、全部声道核听表及完整事件序列可能含敏感数据，交付前请核对范围。'],
   reviewNote: ['本表供核聽與校稿，時間及講者仍需對照原始紀錄。','Working transcript. Check times and speakers against the originals.','確認作業用です。時刻と話者は原記録と照合してください。','本表供核听与校稿，时间及说话人仍需对照原始记录。'],
   id: ['錄音識別碼','Recording ID','録音識別子','录音识别码'],
   speaker: ['聲道／講者','Channel / speaker','チャンネル・話者','声道／说话人'],
@@ -54,6 +54,7 @@ const messages = {
   said: ['{speaker}：{text}','{speaker}: {text}','{speaker}：{text}','{speaker}：{text}'],
   mark: ['〔{mark}〕',' [{mark}]','〔{mark}〕','〔{mark}〕'],
   audio: ['WAV：聲道 {ch}。WAV 與字幕的 0 秒＝顯示時間 {time}','WAV: channel {ch}. WAV and subtitles: 0 s = display time {time}','WAV：チャンネル {ch}。WAV と字幕の 0 秒＝表示時刻 {time}','WAV：声道 {ch}。WAV 与字幕的 0 秒＝显示时间 {time}'],
+  noWav: ['{ch} 沒有 WAV：{reason}','No WAV for {ch}: {reason}','{ch} の WAV なし：{reason}','{ch} 没有 WAV：{reason}'],
   clocks: ['顯示時間已加校正量。核聽表 CSV 的「檔名推定日期時間」未加，「校正後日期時間」已加。','Display time includes the offset. In the transcript CSV, "Date/time inferred from filename" does not include it and "Corrected date/time" does.','表示時刻は補正量を含みます。聴取表 CSV の「ファイル名から推定した日時」は含まず、「補正後の日時」は含みます。','显示时间已加校正量。核听表 CSV 的「文件名推定日期时间」未加，「校正后日期时间」已加。'],
   zero: ['補零樣本數','Zero-filled samples','ゼロ補完サンプル数','补零样本数']
 };
@@ -140,17 +141,21 @@ function summarize(project, options) {
   return { project, options, locale, text, start, duration, correction, zone, shift, counts, rows, excluded, pending, timing, unclear };
 }
 /** What the reader of the package needs first, as text: the window in both clocks, the correction, and where the sound begins. */
-function facts(s) {
-  const { text: t, project, start, duration, shift, correction, zone, options } = s, zoned = zoneName(zone);
+const list = (/** @type {string[]} */ names, /** @type {string} */ locale) => names.join(locale === 'en' ? ', ' : '、');
+/** The first lines of the notes in the package. sounds: the channels whose WAV is beside them; missing: those left out, with the error. */
+function facts(s, /** @type {string[]} */ sounds, /** @type {{ channel: string, error: any }[]} */ missing = []) {
+  const { text: t, locale, project, start, duration, shift, correction, zone } = s, zoned = zoneName(zone);
   const span = delta => instant(start + delta) + ' – ' + instant(start + duration * 1000 + delta);
   const line = (key, value) => t('said', { speaker: t(key), text: value });
   return [line('id', project.recording_id), line('raw', span(0)), line('local', span(shift) + ' ' + zoned),
     line('offset', (correction > 0 ? '+' : '') + correction + ' s'),
     ...correction ? [line('basis', project.extra.time_offset_basis || t('checkClock')), t('clocks')] : [t('noClock')],
-    t('audio', { ch: options.selected, time: instant(start + shift) + ' ' + zoned })].join('\r\n') + '\r\n';
+    t('audio', { ch: list(sounds, locale), time: instant(start + shift) + ' ' + zoned }),
+    ...missing.map(({ channel, error }) => t('noWav', { ch: channel, reason: I.errorText(error) }))].join('\r\n') + '\r\n';
 }
-function overview(s, interactive = false) {
-  const { text: t, project, rows, counts, shift, correction, start, duration, zone, options } = s;
+/** sounds: the channels whose WAV goes with it; subtitles: those with subtitles in the package, given where it is shown before exporting. */
+function overview(s, /** @type {string[]} */ sounds = [], /** @type {string[] | null} */ subtitles = null) {
+  const interactive = !!subtitles, { text: t, locale, project, rows, counts, shift, correction, start, duration, zone, options } = s;
   const label = key => esc(t(key)), line = (key, value) => '<div><b>' + label(key) + '</b>　' + esc(value) + '</div>';
   const metric = (key, n) => '<div' + (key === 'open' && n ? ' class="pending"' : '') + '>' + label(key) + '<strong>' + n + '</strong></div>';
   const warn = msg => '<p class="audit-warn">' + esc(msg) + '</p>';
@@ -160,7 +165,7 @@ function overview(s, interactive = false) {
   const notes = (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
     + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '')
     + (options.unresolved?.length ? warn(t('unresolved', { lines: options.unresolved.slice(0, 24).join(', ') + (options.unresolved.length > 24 ? ' …' : '') })) : '')
-    + (interactive ? warn(t('pack', { ch: options.selected })) : '');
+    + (subtitles ? warn(t('pack', { wav: list(sounds, locale), srt: list(subtitles, locale) || '—' })) : '');
   return '<div class="audit-metrics">' + metric('total', rows.length) + metric('open', s.pending) + metric('unclear', s.unclear) + metric('timing', s.timing) + '</div>'
     + '<div class="audit-info">' + interval('raw', 0) + interval('local', shift, ' ' + zoneName(zone))
     + line('offset', (correction > 0 ? '+' : '') + correction + ' s')
@@ -168,9 +173,9 @@ function overview(s, interactive = false) {
     + (interactive ? notes : '') // in the dialog before the channels: ten of them fill the screen
     + '<div class="audit-scroll"><table class="audit-table"><thead><tr>' + ['source','total','open','unclear','gaps','pending','rejected']
       .map(k => '<th scope="col">' + label(k) + '</th>').join('') + '</tr></thead><tbody>'
-    // The bold row says in words why it is bold: on paper there is nothing else to explain it.
-    + counts.map(r => '<tr' + (r.ch === options.selected ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch)
-      + (r.ch === options.selected ? ' <span class="picked-tag">' + esc(t('pickedTag')) + '</span>' : '') + '</th>'
+    // A bold row says in words why it is bold: on paper there is nothing else to explain it.
+    + counts.map(r => '<tr' + (sounds.includes(r.ch) ? ' class="picked"' : '') + '><th scope="row">' + esc(r.ch)
+      + (sounds.includes(r.ch) ? ' <span class="picked-tag">' + esc(t('withWav')) + '</span>' : '') + '</th>'
       + [r.total,r.pending,r.unclear,r.gaps,r.decode,r.errors].map(n => '<td>' + esc(n ?? '—') + '</td>').join('') + '</tr>').join('')
     + '</tbody></table></div><p class="audit-info">' + label('auditNote') + '</p>' + (interactive ? '' : notes);
 }
@@ -228,7 +233,8 @@ function table(s) {
   });
   return grid([times.head, t('words'), t('remarks')], rows);
 }
-function printable(s, audio) {
+/** receipts: of the WAV files in the same package. */
+function printable(s, /** @type {any[]} */ receipts = []) {
   const { project, text: t, locale, rows, start, shift, duration, options } = s;
   const build = project.tool_build || {}, label = key => esc(t(key));
   const range = (c, delta) => instant(start + c.start * 1000 + delta) + '<br>' + instant(start + c.end * 1000 + delta);
@@ -238,8 +244,8 @@ function printable(s, audio) {
     + '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title><style>' + styles + '</style></head><body>'
     + '<header><small>VDR　' + esc(build.version) + '　' + esc(build.commit) + '　·　' + label('generated') + ' ' + esc(project.saved_at) + '</small>'
     + '<h1>' + title + '</h1><div class="id">' + label('id') + '　' + esc(project.recording_id) + '</div></header>'
-    + overview(s)
-    + (audio ? '<div class="id">WAV　' + esc(audio.channel) + '　' + label('zero') + '　' + esc(audio.zero_filled_samples) + '　SHA-256　' + esc(audio.output_wav_sha256) + '</div>' : '')
+    + overview(s, receipts.map(r => r.channel))
+    + receipts.map(r => '<div class="id">WAV　' + esc(r.channel) + '　' + label('zero') + '　' + esc(r.zero_filled_samples) + '　SHA-256　' + esc(r.output_wav_sha256) + '</div>').join('')
     + '<p>' + label('reviewNote') + '</p><h2>' + label('scope') + ' · ' + zoneName(s.zone) + '</h2>';
   if (!rows.length) return header + '<p>' + label('empty') + '</p></body></html>';
   const columns = ['raw','local','speaker','cue','status'].map(k => '<th scope="col">' + label(k) + '</th>').join('');

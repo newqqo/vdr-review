@@ -158,7 +158,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert all("viewOptions" in markup.nodes[identity]["details"] for identity in ["edq", "edcompact", "editmode", "edadd"])
     assert "speakerOptions" in markup.nodes["spkbar"]["details"]
     # Every export in one panel; what is read in or cleared in the other.
-    assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exCopy", "exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole"])
+    assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exSheet", "exCopy", "exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole"])
     assert all(markup.nodes[identity]["details"] == ["importOptions"] for identity in ["imSrtBtn", "imSugBtn", "edreset", "edclearcache"])
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
     assert "body:not(.auxiliary)" not in source
@@ -1564,6 +1564,31 @@ def test_trimming_and_splitting_by_the_waveform_work_beside_a_gap():
     assert result[0] == [[10.85, 17.05, "第一句。第二句。"]]
     assert result[1] == [[10.9, 12.15, "第一句。"], [15.9, 17.15, "第二句。"]]
     assert result[2] == [[10, 20, "第一句。第二句。"]]      # some of its sound is still to be read
+
+
+def test_trimming_and_splitting_read_the_sound_that_was_not_played_yet():
+    result = in_row_workbench(r"""
+(async()=>{
+ const asked=[],out={},press=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}});
+ let blind=false;ctx.analyse=async(channels,from,to)=>{asked.push([channels.join(),+from.toFixed(1),+to.toFixed(1)]);await null;if(blind)throw Error('no such file');known.A1.fill(1);};
+ const data=doc();data.state.A1=[{...cue,start:10,end:20,text:'第一句。第二句。',orig:''},{...cue,id:2,start:30,end:33,text:'Other',orig:''}];data.uid=3;await load(data);
+ const lines=()=>editor.state().A1.filter(c=>c.id!==2).map(c=>[+c.start.toFixed(2),+c.end.toFixed(2),c.text]),before=JSON.stringify(lines());
+ // What became of the line, what was said, and that one step takes it back.
+ const run=async(name,a,meanwhile=()=>{})=>{known.A1.fill(0);selectCue(1);press(a);const says=[$('edsave').textContent];meanwhile();for(let i=0;i<50;i++)await null;says.push($('edsave').textContent);
+  const got=lines();if(JSON.stringify(got)!==before)$('edundo').onclick();out[name]=[got,JSON.stringify(lines())===before,says];};
+ await run('trim','trim');await run('split','wsplit');
+ // Left for another line, or changed by hand, while the sound was read; pressed twice; a sound that cannot be read.
+ await run('left','trim',()=>selectCue(2));await run('changed','trim',()=>{au.currentTime=18;press('setE');});await run('twice','trim',()=>press('trim'));
+ blind=true;await run('unread','wsplit');
+ console.log(JSON.stringify({...out,asked}));
+})();
+""", "ctx.gaps=()=>[];ctx.pending=()=>1;ctx.ENV.A1.fill(180,44,48);ctx.ENV.A1.fill(180,64,68);")
+    whole, trimmed, reading = [[10, 20, "第一句。第二句。"]], [[10.85, 17.05, "第一句。第二句。"]], "讀取這句的聲音…"
+    assert result["trim"] == result["twice"] == [trimmed, True, [reading, "已修剪頭尾靜音，可復原"]]
+    assert result["split"][:2] == [[[10.9, 12.15, "第一句。"], [15.9, 17.15, "第二句。"]], True] and "依波形拆成 2 句" in result["split"][2][1]
+    assert result["left"][0] == whole and result["changed"][:2] == [[[10, 18, "第一句。第二句。"]], True]
+    assert result["unread"] == [whole, True, [reading, "這句的聲音有一段讀不出來，沒有修改"]]
+    assert result["asked"][:2] == [["A1", 10, 20], ["A1", 9.4, 20.8]]
 
 
 def test_a_line_added_or_taken_out_at_the_end_stays_inside_the_recording():

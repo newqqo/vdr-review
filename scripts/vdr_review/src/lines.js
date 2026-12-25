@@ -36,9 +36,12 @@ const partOf = (c, k, nextId, { start, end, text, ovl }) => ({ id: k ? nextId() 
 // ---- 文字 ----
 // A full stop ends a sentence as well where a space and a letter follow a word: not in 10.5, No. 1 or Capt. Lee.
 const STOP = /(\p{L}{2,}[\p{L}\d]*|\d)\.(?=\s+\p{L})/gu, SHORT = /^(?:no|nos|mr|mrs|ms|dr|capt|st|approx|vs|etc|dept|ref)$/i;
+const WIDE = /[\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/;   // full-width punctuation
 /** The sentences of a text, each with the marks after it; marks before the first word belong to it, so nothing is lost. @param {string} text */
 const sentences = text => text.replace(STOP, (all, word) => SHORT.test(word) ? all : word + '.\0').split('\0')
   .flatMap(part => part.match(/^[。．？?！!]*[^。．？?！!]*[。．？?！!]*|[^。．？?！!]+[。．？?！!]*/g) || []).map(x => x.trim()).filter(Boolean);
+/** Two texts as one, without a space beside a full-width comma or full stop: a sentence split there and put together again is as it was. @param {string} a @param {string} b */
+const asOne = (a, b) => (a + (WIDE.test(a.slice(-1)) || WIDE.test(b.slice(0, 1)) ? '' : ' ') + b).trim();
 /** The nearest place, up to eight characters away, after a space or a mark. @param {string} text @param {number} at */
 function nearBreak(text, at) {
   const BREAK = /[\s。．.，,、？?！!；;：:]/;
@@ -108,7 +111,7 @@ function bySound(c, others, { env, rate }, nextId) {
   const said = sentences(c.text || '');
   if (found.length < 2) return { count: found.length, sentences: said.length, lines: null };
   const lines = found.map(([a, b], k) => partOf(c, k, nextId, { start: Math.max(0, a / rate - 0.1), end: (b + 1) / rate + 0.15, text: '', ovl: false }));
-  said.forEach((x, k) => { const line = lines[Math.min(k, lines.length - 1)]; line.text = (line.text ? line.text + ' ' : '') + x; });
+  said.forEach((x, k) => { const line = lines[Math.min(k, lines.length - 1)]; line.text = asOne(line.text, x); });
   return { count: found.length, sentences: said.length, lines };
 }
 /**
@@ -169,14 +172,11 @@ function sourceParts(c, utc) {
  * @param {Line} keep @param {Line} gone @param {Record<string, Line[]>} state @param {(seconds: number) => string} utc
  */
 function join(keep, gone, state, utc) {
-  const WIDE = /[\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]/;   // full-width punctuation
   const st = Math.max(keep.st, gone.st) >= 2 ? 2 : HEARD.draft(keep) || HEARD.draft(gone) ? 0 : 1;
   const parts = sourceParts(keep, utc).concat(sourceParts(gone, utc));
   if (parts.length) keep.srt_parts = parts;
   if (!keep.srt_source && gone.srt_source) keep.srt_source = gone.srt_source;
-  // No space beside a full-width comma or full stop: a sentence split there and put together again is as it was.
-  const [a, b] = [keep, gone].map(c => (c.text || '').trim());
-  keep.text = (a + (WIDE.test(a.slice(-1)) || WIDE.test(b.slice(0, 1)) ? '' : ' ') + b).trim();
+  keep.text = asOne((keep.text || '').trim(), (gone.text || '').trim());
   keep.end = Math.max(keep.end, gone.end);
   keep.st = st;
   keep.spk ||= gone.spk;

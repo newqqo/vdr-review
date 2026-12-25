@@ -3,7 +3,7 @@
 const SRC = require('path').join(__dirname, '..', 'scripts', 'vdr_review', 'src');
 const I = require(SRC + '/i18n_ui.js'), R = require(SRC + '/report.js');
 const summary = (state, more = {}) => R.summarize({ t0_utc: '2026-03-01T04:00:00.600Z', tz_hours: 8, recording_id: 'x', saved_at: '', extra: { time_offset_s: 1 }, coverage: {}, state, ...more },
-  { name: 'x', selected: 'A', duration: 60, channels: Object.keys(state), unresolved: [] });
+  { name: 'x', duration: 60, channels: Object.keys(state), unresolved: [] });
 const cases = {
   // A case file names the subtitle of a line by a number, from 0: the sheet in the package marks the same lines as the page.
   imported: () => [{ srt_source_ref: 0 }, { srt_source: {} }, { origNo: 1 }, {}, { srt_source_ref: 0, st: 1 }].map(more => summary({ A: [{ id: 1, start: 1, end: 2, text: 'x', st: 0, ...more }] }).pending),

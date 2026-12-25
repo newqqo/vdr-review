@@ -195,6 +195,23 @@ const cases = {
       line: run([[0, 0, -179.99, 5, 0], [30000, 0, -179.99, 5, 0]], { mine: [[0, 0, 179.99], [30000, 0, 179.99]] }),
     };
   },
+  /** Whether the closest moment is one at which the ships were still closing, or already moving apart. */
+  edge() {
+    const min = 60000, own = each(1, 1200, s => spot(s, s * 6, 0)), meet = (step, first = 3, last = 1200) => each(step, last, s => spot(s, 4000 - s * 4, 700, 8, 180), first);
+    const run = (track, { from = 0, to = 20 * min, mine = own, near = false } = {}) => { const find = W.closest(mine, () => 12, from, to), r = near ? W.nearestPass(find, track) : find(track); return r && [r.edge, Math.round(r.t / 1000)]; };
+    return {
+      // Abeam after 400 s.
+      passed: run(meet(10)), early: run(meet(10), { to: 4 * min }), late: run(meet(10), { from: 8 * min }),
+      // Heard until 300 s only; from 500 s only; the own position until 300 s.
+      lost: run(meet(10, 3, 303)), found: run(meet(10, 503)), ownLost: run(meet(10), { mine: own.slice(0, 301) }),
+      // Hardly closing: 0.4 and 0.6 knots. Too short to say; a report every two minutes says how long nothing is known.
+      slow: [0.2, 0.31].map(v => run(each(10, 1200, s => spot(s, s * 6, 3000 - s * v, 12, 0)))), short: run(meet(1, 3, 9)), seldom: run(meet(120, 3, 363)), alone: run([spot(200, 3200, 700, 8, 180)]),
+      // Berthed beside a ship that leaves: nothing counts while both lie still, but both were known.
+      berth: run(each(10, 600, s => spot(s, 0, 100, 0, null), 0), { mine: each(1, 600, s => spot(s, Math.max(0, s - 300) * 3, 0)) }),
+      // Known on two ways: the end of one is not the end of her.
+      ways: run([...meet(10, 3, 303), ...each(10, 700, s => spot(s, 60000, 700, 8, 180), 313)], { near: true }), one: run(meet(10, 3, 303), { near: true }),
+    };
+  },
   hulls() {
     // The own ship, 200 m by 30 m with the antenna 20 m from the stern, makes 12 kn north past a ship at a berth, bow towards it, 0.1 NM to the east.
     const lat = 24, east = nm => nm / 60 / Math.cos(lat * Math.PI / 180), north = nm => nm / 60, own = [], mine = { A: 180, B: 20, C: 15, D: 15 }, size = { A: 100, B: 50, C: 10, D: 10 };
