@@ -200,7 +200,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   let nextId = base.uid, existingCount = 0, marked = 0, updated = 0, removed = 0, ahead = false, relinked = false;
   for (const [ch, cues] of Object.entries(base.state)) for (const cue of cues) {
     existingCount++;
-    here.set(cue.id, { ch, cue, key: lineKey(ch, cue, t0), taken: false, gone: false, there: null });
+    here.set(cue.id, { ch, cue, key: lineKey(ch, cue, t0), taken: false, gone: false, there: null, next: null });
   }
   for (const [ch, cues] of Object.entries(other.state)) for (const cue of cues) {
     const start = cue.start + timeShiftSeconds, end = cue.end + timeShiftSeconds;
@@ -244,7 +244,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
         if (next.cue.repOf) links.push([mine.cue, next.cue.repOf, repOf]);
         settle(next, mine); changed(mine, text, apartFromMarks(mine.key) === apartFromMarks(next.key));
       } else {
-        mine.gone = true; removed++;
+        mine.gone = true; mine.next = next; removed++;
         changes.push({ channel: mine.ch, start: mine.cue.start, current: mine.cue.text, incoming: null });
       }
     }
@@ -394,7 +394,8 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   if (removed) for (const { cue, gone, there } of here.values()) {
     const order = here.get(cue.repOf);
     if (gone || !order?.gone) continue;
-    const target = there?.repOf && place(there.repOf) || joined(order);
+    // What it read back may have gone to another channel there.
+    const target = there?.repOf && place(there.repOf) || order.next && place(order.next.cue.id) || joined(order);
     if (target && target !== cue.id) cue.repOf = target;
   }
   if (links.length || relinked || removed) checkRepetitions(project.state, true);

@@ -352,6 +352,18 @@ console.log(JSON.stringify({changed:texts(changed),gone:texts(gone),file:texts(f
     assert result["gone"] == ["ten to port", "noise"] and result["file"] == ["ten to port", "ten to port<1", "noise", "reply<3"]
 
 
+def test_a_readback_follows_the_line_that_was_moved_to_another_channel_in_the_other_file():
+    result = run_js(REPLACED + """
+const linked=work(start(),(d,l)=>{l[1].repOf=1;}),moved=work(start(),(d,l)=>{d.state.A2=[l.shift()];});
+const show=r=>{const all=Object.entries(r.project.state).flatMap(([ch,l])=>l.map(c=>({ch,c})));
+ return all.map(({ch,c})=>[ch,c.text,all.find(x=>x.c.id===c.repOf)?.c.text??null,!!c.repetition_review]);};
+console.log(JSON.stringify([show(P.mergeProjects(linked,moved)),show(P.mergeProjects(moved,linked))]));
+""")
+    # Whichever takes in the other: still linked, and nothing to look at again.
+    lines = [["A1", "steady", "ten to port", False], ["A1", "noise", None, False], ["A2", "ten to port", None, False]]
+    assert result == [lines, lines]
+
+
 def test_a_readback_of_a_line_changed_here_is_not_doubled():
     result = run_js("""
 const lines=[cue(1,0,2,'ten to port'),cue(2,3,5,'ten to port, sir',{repOf:1}),cue(3,6,8,'steady',{repOf:2})];
