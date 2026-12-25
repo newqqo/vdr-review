@@ -922,6 +922,17 @@ def check_sound(page, t0: int) -> dict:
     return {"state": text, "levels": [round(v, 3) for v in heard["levels"]]}
 
 
+# The parts of the horizon from the bow round to starboard, as the table names them.
+SIDES = ("船艏方向", "右舷前方", "右舷正橫", "右舷後方", "船艉方向", "左舷後方", "左舷正橫", "左舷前方")
+
+
+def on_side(text: str, bearing: float, heading: float) -> bool:
+    """Whether the side of the ship and the angle from her bow fit, to a degree."""
+    name, angle = text.rstrip("°").split(" ")
+    round_from_bow = [(bearing - heading + d) % 360 for d in (-1, 0, 1)]
+    return any(SIDES[round(r / 45) % 8] == name and abs(min(r, 360 - r) - int(angle)) <= 1 for r in round_from_bow)
+
+
 def check_targets(page, t0: int) -> dict:
     """The AIS target table: range against the generator's own geometry, sorting, the CPA limits and choosing a vessel (#150). None is within a mile, so there is no distance between hulls."""
     seek(page, t0 + 30_000)
@@ -929,16 +940,18 @@ def check_targets(page, t0: int) -> dict:
     lines = page.locator("table.targets tbody tr")
     page.wait_for_function("document.querySelectorAll('table.targets tbody tr').length === 3")
     page.wait_for_timeout(200)  # opened before: the rows of that moment stay until the panel's toggle event
-    table = lambda: {row[2]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
-    shown, own = table(), SAMPLE._own_position(30)
+    table = lambda: lines.evaluate_all("""rows => { const keys = [...document.querySelectorAll('table.targets thead th')].map(h => h.dataset.k);
+      return rows.map(r => Object.fromEntries([...r.cells].map((c, i) => [keys[i], c.textContent]))); }""")
+    shown, own, heading = {row["mmsi"]: row for row in table()}, SAMPLE._own_position(30), SAMPLE.own_state(30)["heading"]
     for target in SAMPLE.TARGETS:
         row, there = shown[str(target[0])], SAMPLE.target_state(target, 30)
         y = (there[0] - own[0]) * 60
         x = (there[1] - own[1]) * 60 * math.cos(math.radians(own[0]))
-        assert row[0] == target[1] and row[1] == "—" and abs(float(row[3]) - math.hypot(x, y)) < 0.02, (row, math.hypot(x, y))
-        assert abs(float(row[4].rstrip("°")) - math.degrees(math.atan2(x, y)) % 360) < 1, row
-        assert float(row[7]) == target[6] and row[9] == "貨船" and row[11] == "SYNTHETIC PORT", row
-    ranges = lambda: [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
+        bearing = math.degrees(math.atan2(x, y)) % 360
+        assert row["name"] == target[1] and row["hull"] == "—" and abs(float(row["range"]) - math.hypot(x, y)) < 0.02, (row, math.hypot(x, y))
+        assert abs(float(row["bearing"].rstrip("°")) - bearing) < 1 and on_side(row["side"], bearing, heading), (row, bearing, heading)
+        assert float(row["sog"]) == target[6] and row["type"] == "貨船" and row["destination"] == "SYNTHETIC PORT", row
+    ranges = lambda: [float(row["range"]) for row in table()]
     assert ranges() == sorted(ranges()) and page.locator("table.targets th[data-k=hull]").get_attribute("aria-sort") == "ascending", ranges()
     page.locator("table.targets th[data-k=range] button").click()
     assert ranges() == sorted(ranges()) and page.locator("table.targets th[data-k=range]").get_attribute("aria-sort") == "ascending", ranges()
@@ -958,7 +971,7 @@ def check_targets(page, t0: int) -> dict:
     page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
     closest = check_closest(page, t0)
     page.locator("#toolDock [data-tab=event]").click()
-    return {**{mmsi: row[3:7] for mmsi, row in shown.items()}, "closest": closest}
+    return {**{mmsi: [row[k] for k in ("side", "range", "bearing", "cpa", "tcpa")] for mmsi, row in shown.items()}, "closest": closest}
 
 
 # 400 invented vessels in a table of their own: only the rows in sight are written every second (#231). Those within a mile have the distance between the hulls.
@@ -1023,6 +1036,7 @@ def check_closest(page, t0: int) -> dict:
     page.locator("#targetList [data-mode=period]").click()
     lines = page.locator("table.targets tbody tr")
     assert lines.count() == 3 and page.locator("#limit_cpa").count() == 0
+    keys = page.locator("table.targets thead th").evaluate_all("heads => heads.map(h => h.dataset.k)")
     first, length = page.evaluate("t0 => [(__vdrReview.W0 - t0) / 1000, __vdrReview.player.duration]", t0)
     rows, before = {}, page.locator("#other").input_value()
     for target in SAMPLE.TARGETS:
@@ -1031,19 +1045,20 @@ def check_closest(page, t0: int) -> dict:
             return math.hypot((there[0] - own[0]) * 60, (there[1] - own[1]) * 60 * math.cos(math.radians(own[0])))
         mmsi = str(target[0])
         line = page.locator(f"table.targets tr[data-mmsi='{mmsi}']")
-        cells, at = line.locator("td").all_text_contents(), (float(line.get_attribute("data-at")) - t0) / 1000
+        cells, at = dict(zip(keys, line.locator("td").all_text_contents())), (float(line.get_attribute("data-at")) - t0) / 1000
         # A vessel is heard from every 6 or 30 s, so there may be no position in the last seconds of the period.
         every = 30 if target[7] == 1 else 6
         least = [min(miles(first + s / 2) for s in range(2 * int(length - cut))) for cut in (0, every + 2)]
         # The hulls are nearer than the antennas by at most both lengths; only within a mile of the antenna are they laid out.
-        hull = None if cells[1] == "—" else float(cells[1])
-        assert cells[0] == target[1] and least[0] - 0.02 < float(cells[3]) < least[1] + 0.05 and abs(miles(at) - float(cells[3])) < 0.02, (cells, least, at)
-        assert hull is None or float(cells[3]) * 1852 - 500 < hull < float(cells[3]) * 1852, cells
+        hull, away = None if cells["hull"] == "—" else float(cells["hull"]), float(cells["range"])
+        assert cells["name"] == target[1] and least[0] - 0.02 < away < least[1] + 0.05 and abs(miles(at) - away) < 0.02, (cells, least, at)
+        assert hull is None or away * 1852 - 500 < hull < away * 1852, cells
+        assert cells["side"].split(" ")[0] in SIDES, cells
         # Still coming nearer when the period ends: said beside the time.
         closing = miles(first + length - 60) - miles(first + length) > 0.5 / 60 and at > first + length - every - 2
-        assert ("仍在接近" in cells[4]) == closing, (cells, at, first + length)
-        rows[mmsi] = [cells[1], *cells[3:5]]
-    shown = [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
+        assert ("仍在接近" in cells["at"]) == closing, (cells, at, first + length)
+        rows[mmsi] = [cells[k] for k in ("hull", "range", "at")]
+    shown = [float(v) for v in lines.locator(f"td:nth-child({keys.index('range') + 1})").all_text_contents()]
     assert shown == sorted(shown)
     pick = next(m for m in rows if m != before)
     line = page.locator(f"table.targets tr[data-mmsi='{pick}']")
