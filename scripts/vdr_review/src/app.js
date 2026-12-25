@@ -326,7 +326,7 @@ showCompact();
 
 // ---------- 3. AIS CSV ----------
 // AIS source rules (AIS_MODES, aisTrack, windowTrack, closest) are in view_vessels.js.
-// Times without a zone use the zone field, so keep the text and parse it again when the zone changes.
+// Times without a zone use the zone field, so until the recording is open the text is kept and parsed again when the zone changes.
 function parseAis(zone, parsed) {
   if (!S.csvTexts || (S.csv && S.csvZone === zone)) return;
   S.csv = AISCSV.merge(parsed || S.csvTexts.map(c => AISCSV.parseCsvText(c.text, zone))); S.csvZone = zone;
@@ -385,7 +385,7 @@ $('fcsv').onchange = async (e) => {
     } else aisReport();
   } finally { if (selection === S.csvSelection) start.hold(false); }
   // Chosen from the map of a loaded recording: put the new tracks on it.
-  if ($('loadpane').hidden) S.addAis?.();
+  if ($('loadpane').hidden) { S.addAis?.(); S.csvTexts = null; }
 };
 
 // ---------- 4. 載入 ----------
@@ -790,6 +790,7 @@ $('loadbtn').onclick = async () => {
       }
       S.jrcChecks = { items: items.sort((a, b) => a.t - b.t), errors };
     }
+    recs.length = 0;   // each part has what it needs of the sentences; the functions made here would keep the list for as long as the tool is open
     text('loadmsg', 'timeline');
     const store = await VDRStream.createStoreAsync({ audio: S.cls.audio, W0, W1, decodeAudio: decodeChannel,
       decoderLimit: workerLimit, cacheLongRecords: true,
@@ -797,6 +798,7 @@ $('loadbtn').onclick = async () => {
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
     S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
     await startMain({ ...chosen, nav, ais, CHS: store.channels, store });
+    start.loaded(); S.csvTexts = null;
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     S.identity = S.contents = null; start.failed(err); console.error(err);
