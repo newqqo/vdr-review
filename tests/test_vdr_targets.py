@@ -248,6 +248,16 @@ def test_what_a_vessel_says_about_itself_keeps_every_change_of_destination():
     assert r["types"] == ["fishing", "towing", "tug", "cargo", "tanker", "other", None, None, None]
 
 
+def test_many_ships_under_a_number_that_none_can_have_are_not_sorted_for_long():
+    r = case("oneNumber")
+    # Under the number of a ship all are told apart, whatever it takes.
+    assert r["ship"] == [16000, 80, 0]
+    for reports, ways, alone in r["none"]:
+        assert reports == 16000 and 1 <= ways <= 10 and ways * 200 + alone == 16000, "every report stays"
+    # Those of a few ships are told apart in a long track too.
+    assert r["few"] == [15000, 3, 0] and r["long"] == [102000, 2, 0]
+
+
 def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
     r = case("sizes")
     # AIS: a length and a width with A = C = 0 mean that the antenna's place is not known (ITU-R M.1371).

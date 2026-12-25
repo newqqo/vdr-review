@@ -35,7 +35,7 @@ function parseSrt(text) {
     if (reason) throw editorError('srtTimeInvalid', { number, line: lines[k].trim().slice(0, 80), reason: tr(reason) }, { reason: 'editor.' + reason });
     const body = lines.slice(k + 1).join('\n').trim();
     // An arrow inside a text ("270 --> 280") is text; a line that begins like a time is the next entry, without the empty line before it.
-    if (/^\s*\d+:\d{2}:\d{2}.*-->/m.test(body) || body.length > 1000000) throw editorError('srtBodyInvalid', { number });
+    if (/^[^\S\r\n\u2028\u2029]*\d+:\d{2}:\d{2}.*-->/m.test(body) || body.length > 1000000) throw editorError('srtBodyInvalid', { number });
     return { s, e, text: body, no: k === 1 ? first : null };
   });
 }

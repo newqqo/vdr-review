@@ -1511,7 +1511,7 @@ console.log(JSON.stringify({before:text(-1)??null,first:text(400),both:[3400,360
 
 def test_ais_candidates_respect_selected_source_and_recompute_after_clock_shift():
     script = """
-const ownM=null, LISTED=3000, {aisTrack,windowTrack,closest,plausible,nearestPass,MILE}=require('""" + SRC + """/view_vessels.js');
+const ownM=null, LISTED=3000, SHIPS=/./, nobodys=new WeakSet(), {aisTrack,windowTrack,closest,plausible,nearestPass,MILE}=require('""" + SRC + """/view_vessels.js');
 const own=[[1000,0,179.9998],[2000,0,179.9998]], aisSources={}, osel={value:''}, cands=[];
 const ais={positions:{A:[[12000,0,20]],B:[[1100,0,20]]}};
 const S={csv:{tracks:{A:[[1000,0,-179.99927]],B:[[1100,0,-179.99927]]}}};

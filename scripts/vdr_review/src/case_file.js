@@ -15,7 +15,7 @@ function coreError(key, params = {}) {
     : I18N.error('core.' + key, params);
 }
 const HASH = /^[0-9a-f]{64}$/i, CHANNEL = /^[ACMV][1-9][0-9]?$/;
-const MAX_PROJECT_BYTES = 64 * 1024 * 1024;
+const MAX_PROJECT_BYTES = 64 * 1024 * 1024, LAST_ID = 2 ** 52;
 const own = Object.hasOwn;
 function fail(key, params) { throw coreError(key, params); }
 function recordKeys(value, label) {
@@ -162,7 +162,8 @@ function validateImport(data, recordingId, options) {
     });
   }
   if (own(data, 'uid')) positiveId(data.uid, label('label.nextCueId'));
-  if (maxId >= Number.MAX_SAFE_INTEGER) fail('project.idLimit');
+  // Numbers are left for the lines still to come: one more than the last safe integer could not be saved.
+  if (maxId >= LAST_ID) fail('project.idLimit');
   if (own(data, 'tz_hours') && (!Number.isFinite(data.tz_hours) || Math.abs(data.tz_hours) > 14)) fail('project.timezone');
   if (own(data, 'spks') && (!Array.isArray(data.spks) || data.spks.length > 1000 ||
       data.spks.some(s => typeof s !== 'string' || s.length > 1000 || s.includes('\u0000')))) fail('project.speakers');
@@ -197,7 +198,7 @@ function validateImport(data, recordingId, options) {
   // The sounds exported from it are of this recording too, whatever its folder was called then.
   const exported = out.extra?.transcription_exports;
   if (content && !legacy && Array.isArray(exported)) for (const e of exported) if (e && !e.content_id && e.recording_id === data.recording_id) e.content_id = content;
-  out.uid = Math.max(data.uid || 1, maxId + 1);
+  out.uid = Math.max(data.uid < LAST_ID ? data.uid : 1, maxId + 1);
   if (legacy) out.migration = { from_version: 3, source_binding: 'explicit_user_confirmation', note: '舊版主檔未記錄錄音指紋；來源由使用者人工確認' };
   return out;
 }
