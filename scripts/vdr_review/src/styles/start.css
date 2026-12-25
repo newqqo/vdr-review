@@ -11,8 +11,6 @@
 #loadpane summary{width:fit-content;padding:2px 0}
 :is(.bigbtn,.go):hover:not(:disabled){background:#075f5d;color:white}
 .chartpick{margin-top:6px}
-/* An example is paler than what somebody typed. */
-#loadpane ::placeholder{color:#84949e;opacity:1}
 #extraData{min-width:0;padding-top:1px}#extraData>.extra-data{margin-top:8px}
 @media(min-width:850px){
  #extraData>.extra-data{display:grid;grid-template-columns:minmax(180px,30%) 1fr;align-items:start;gap:14px}

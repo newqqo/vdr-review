@@ -76,12 +76,12 @@ def test_each_time_stands_under_its_tick_and_a_click_on_it_goes_to_that_time():
 def test_the_time_of_the_accident_is_a_line_over_the_whole_height_with_its_name():
     r = case("accident")
     line, word = r["seen"]
-    assert line == ["#1864ab", 368, 0, 2, 24] and word == ["incidentMark", 372, 24]
+    assert line == ["#1864ab", 368, 0, 2, 24] and word == ["incidentMark", 372, 22]
     named = ["00:16:40  incidentMark", 1000000]
     assert r["hits"] == [named, named, ["00:15:00 · ui.seekOverview", 900000]]
     # With the clock corrected by a minute the same moment lies a minute earlier in the sound.
-    assert r["corrected"] == [[["#1864ab", 346, 0, 2, 24], ["incidentMark", 350, 24]], named]
-    assert r["onTick"] == [[["#1864ab", 332, 0, 2, 24], ["incidentMark", 300, 24]], [336, 366]]
+    assert r["corrected"] == [[["#1864ab", 346, 0, 2, 24], ["incidentMark", 350, 22]], named]
+    assert r["onTick"] == [[["#1864ab", 332, 0, 2, 24], ["incidentMark", 300, 22]], [336, 366]]
     assert r["full"] == [["#1864ab", 248, 0, 2, 24]], "no word where the times leave no room"
     assert r["clean"] == [] and r["outside"] == r["none"] == [[], []]
 

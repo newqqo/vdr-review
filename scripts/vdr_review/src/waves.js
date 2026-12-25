@@ -54,8 +54,8 @@ function hatch(g, x0, x1, H) {
   }
   g.restore();
 }
-/** Grey: this sound has not been read yet. @param {any} g @param {Uint8Array | null} known @param {number} rate @param {number} a @param {number} b @param {number} W @param {number} H */
-function drawUnknown(g, known, rate, a, b, W, H) {
+/** Grey: this sound has not been read yet. @param {any} g @param {Uint8Array | null} known @param {number} rate @param {number} a @param {number} b @param {number} W @param {number} H @param {string} [ink] */
+function drawUnknown(g, known, rate, a, b, W, H, ink = '#45565f') {
   if (!known || b <= a) return;
   const from = Math.max(0, Math.floor(a * rate)), to = Math.min(known.length, Math.ceil(b * rate));
   let start = -1, labeled = false;
@@ -66,7 +66,7 @@ function drawUnknown(g, known, rate, a, b, W, H) {
     start = -1;
     if (x1 <= x0) continue;
     g.fillStyle = 'rgba(145,158,153,.25)'; g.fillRect(x0, 0, x1 - x0, H);
-    if (!labeled && x1 - x0 > 150) { g.font = '20px sans-serif'; g.fillStyle = '#66756f'; g.fillText(tr('notAnalyzed'), x0 + 6, H / 2 + 7); labeled = true; }
+    if (!labeled && x1 - x0 > 150) { g.font = '24px sans-serif'; g.fillStyle = ink; g.fillText(tr('notAnalyzed'), x0 + 6, H / 2 + 8); labeled = true; }
   }
 }
 /**
@@ -112,7 +112,7 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
     strip.width = W; strip.height = H; sg.clearRect(0, 0, W, H);
     sg.fillStyle = tone('#f1f4f3', 'surface'); sg.fillRect(0, 0, W, H);
     for (const [s, e] of nearby(gaps(ch), a, b)) if (e >= a && s <= b) hatch(sg, X(s), X(e), H);
-    sg.font = '20px sans-serif'; sg.fillStyle = '#8a9a97';
+    sg.font = '24px sans-serif'; sg.fillStyle = tone('#45565f', 'ink');
     const zero = T0 + LT + offset();
     for (let s = Math.ceil((zero + a) / 10) * 10 - T0 - LT - offset(); s <= b; s += 10) { sg.fillRect(X(s), 0, 1, H); sg.fillText(clock(s).slice(3), X(s) + 3, H - 6); }
     let bands = 0;
@@ -135,7 +135,7 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
       if (x1 - x0 > 60) { sg.fillStyle = '#fff'; sg.fillText((c.spk || '?') + ' ' + (c.text || '').slice(0, 12), x0 + 4, y + room - 14); }
       placed.push([x0 / W, x1 / W, y / H, (y + h) / H, c.id]);
     }
-    drawUnknown(sg, known(ch), RATE, a, b, W, H);
+    drawUnknown(sg, known(ch), RATE, a, b, W, H, tone('#45565f', 'ink'));
     sg.fillStyle = '#d0021b'; sg.fillRect(W / 2 - 1, 0, 3, H);
   }
   strip.addEventListener('click', (/** @type {any} */ e) => {
@@ -236,9 +236,9 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
     for (const [s, e] of missing) {
       const x0 = Math.max(0, X(s)), x1 = Math.min(W, X(e));
       g.fillStyle = '#eef0ef'; g.fillRect(x0, 0, x1 - x0, H); hatch(g, x0, x1, H);
-      if (x1 - x0 > 55) { g.fillStyle = '#69716e'; g.font = '18px sans-serif'; g.fillText(ui('wave.missing'), x0 + 4, H - 8); }
+      if (x1 - x0 > 74) { g.fillStyle = '#45565f'; g.font = '24px sans-serif'; g.fillText(ui('wave.missing'), x0 + 4, H - 8); }
     }
-    g.font = '18px ui-monospace,Consolas,monospace';
+    g.font = '24px ui-monospace,Consolas,monospace';
     const width = g.measureText('00:00:00')?.width || 90, least = (b - a) * (width + 14) / W;
     const step = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600].find(s => s >= least) || Math.ceil(least), start = T0 + a + LT + offset();
     let right = 0;
@@ -246,10 +246,10 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
       const x = X(s), left = Math.min(W - width - 4, x + 3);
       g.fillStyle = '#dde5e1'; g.fillRect(x, 0, 1, H);
       if (left < right + 2) continue;
-      g.fillStyle = '#73827a'; g.fillText(clock(s), left, 18);
+      g.fillStyle = '#45565f'; g.fillText(clock(s), left, 21);
       right = left + width + 10;
     }
-    if (c && c.end > a && c.start < b) { g.fillStyle = 'rgba(39,122,123,.12)'; g.fillRect(Math.max(0, X(c.start)), 20, Math.min(W, X(c.end)) - Math.max(0, X(c.start)), Math.max(0, H - 20)); }
+    if (c && c.end > a && c.start < b) { g.fillStyle = 'rgba(39,122,123,.12)'; g.fillRect(Math.max(0, X(c.start)), 25, Math.min(W, X(c.end)) - Math.max(0, X(c.start)), Math.max(0, H - 25)); }
     let unknown = 0, analyzed = 0;
     g.fillStyle = chosen ? '#287e77' : '#6b8e89';
     for (let k = k0; k < k1; k++) {
@@ -289,19 +289,19 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
   }
   /** The start and end of the selected line, with their times. @param {any} g @param {Line} c @param {number} W @param {number} H @param {(t: number) => number} X */
   function drawEnds(g, c, W, H, X) {
-    g.fillStyle = '#1c716c'; g.font = '18px ui-monospace,Consolas,monospace';
+    g.fillStyle = '#1c716c'; g.font = '24px ui-monospace,Consolas,monospace';
     let free = 0;
     for (const [at, name] of /** @type {[number, string][]} */ ([[c.start, tr('start')], [c.end, tr('end')]])) {
       const x = X(at);
       if (x < 0 || x > W) continue;
-      g.fillRect(x - 1, 20, 3, H - 20);
+      g.fillRect(x - 1, 25, 3, H - 25);
       // A short line: the start is written before its mark, or where there is no room for it the end after the start, so that
       // the two times do not lie over each other.
       const text = name + date(Math.round(at * 10) / 10, offset()).slice(11, 21), room = g.measureText(text).width;
       const before = at === c.start && X(c.end) - x < room + 8 && x - 4 - room >= 2;
       const left = before ? x - 4 - room : Math.max(2, Math.min(W - room - 2, Math.max(free, x + 4)));
       free = left + room + 6;
-      g.fillStyle = '#ffffffd9'; g.fillRect(left - 2, H - 27, room + 4, 21);
+      g.fillStyle = '#ffffffd9'; g.fillRect(left - 2, H - 32, room + 4, 26);
       g.fillStyle = '#1c716c'; g.fillText(text, left, H - 10);
     }
   }

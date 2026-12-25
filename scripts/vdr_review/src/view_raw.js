@@ -99,7 +99,7 @@ function create(deps) {
     return rawView.map((g) => {
       const k = rawKey(g.port), pos = atOrBefore(g, ms), open = rawOpen.has(k), c = rawConf.get(String(g.port));
       const i = pos < 0 ? -1 : rawIndex(g, pos), age = i >= 0 ? Math.round((ms - g.t[i]) / 1000) : 0;
-      let h = '<tr data-k="' + esc(k) + '"><td><button type="button" class="rawtoggle" aria-expanded="' + open + '" title="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '">' + (open ? '▾' : '▸') + '</button> ' + esc(sourceLabel(g.port))
+      let h = '<tr data-k="' + esc(k) + '"><td><button type="button" class="rawtoggle" aria-expanded="' + open + '" title="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '" aria-label="' + esc(tr(open ? 'raw.collapse' : 'raw.expand')) + '">' + (open ? '▾' : '▸') + '</button> ' + esc(sourceLabel(g.port))
         + (c ? '<div class="note">' + esc(confText(c)) + '</div>' : '') + '</td><td>'
         + (i >= 0 ? rawLine(g, i) + (age > 10 ? '<div class="note">' + esc(tr('conn.age', { seconds: age })) + '</div>' : '') : '—') + '</td><td class="raw">' + (i >= 0 ? esc(g.s[i]) : '—') + '</td></tr>';
       if (open) {

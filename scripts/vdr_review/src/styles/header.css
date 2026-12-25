@@ -7,7 +7,7 @@ h1{font-size:18px;margin:0;letter-spacing:.02em}
 .app-header select{background:#203e53;border-color:#476275;color:#fff;max-width:160px}
 .app-header select option{background:var(--paper);color:var(--fg)}
 .app-header :is(button:not(:disabled),summary):hover,.app-header details[open]>summary{color:white;background:#305368}
-.app-header :focus-visible{outline-color:#ffbc67}
+.app-header :focus-visible{outline-color:#ffbc67}.app-header .layout-pop :focus-visible,#about>div :focus-visible{outline-color:#c87011}
 .app-header summary::before{display:none}
 #nightMode[aria-pressed=true]{color:#ffd98a}
 .sessionbar{border-left:1px solid #456071;padding-left:14px;gap:12px;flex:1;min-width:130px}
@@ -22,7 +22,7 @@ h1{font-size:18px;margin:0;letter-spacing:.02em}
 .layout-pop button::before{content:"";width:13px;flex:none}.layout-pop button[aria-pressed=true]::before{content:"✓"}
 .layout-pop button[aria-pressed=true],.app-header .layout-pop button[aria-pressed=true]{color:#05645e;font-weight:600}
 .layout-pop button:not(:disabled):hover,.app-header .layout-pop button:not(:disabled):hover{color:#05645e;background:var(--pale)}
-.app-header .layout-pop button:disabled{color:var(--mut);opacity:.6}
+.app-header .layout-pop button:disabled{color:var(--mut);opacity:1}
 .app-tools{margin-left:auto}
 .reviewing .app-tools{border-left:1px solid #456071;padding-left:10px;margin-left:0}
 body:not(.reviewing) :is(.layout-actions,.sessionbar){display:none}

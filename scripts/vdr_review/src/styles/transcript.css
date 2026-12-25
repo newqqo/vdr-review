@@ -38,7 +38,7 @@ body:not(.editing) .adv{display:none!important}
 .ed-actions button,#nextReview,#edundo{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
 .ed-actions #saveP,#edcomposeAdd{background:var(--acc);color:#fff}
 .ed-actions #saveP.dirty::after{content:'';display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;color:#ffc94d;background:currentColor;box-shadow:0 0 0 1px #fff;vertical-align:1px}
-.ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}
+.ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}#edcomposeAdd:disabled{background:#e3ebea;color:var(--mut);opacity:1}
 /* One fixed line for save and status messages, so a message never moves the list. */
 .edstatus{flex-basis:100%;display:flex;align-items:baseline;gap:10px;min-width:0;height:17px;font-size:12px;line-height:17px;white-space:nowrap;overflow:hidden}
 #edsave{overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -75,9 +75,9 @@ body:not(.editing) .adv{display:none!important}
 #edlist.compact .ehd{margin:0;padding-top:3px;overflow-wrap:anywhere}
 #edlist.compact .elt{display:none}#edlist.compact .er .tx{font-size:15px;line-height:1.45;padding:1px 4px}#edlist.compact .eorig{grid-column:2}
 #edlist .espk{overflow-wrap:anywhere;color:color-mix(in srgb,var(--c) 40%,#203947)}
-#edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:22px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
-#edlist button.ech{background:#e4ecf3;border:1px solid transparent;border-radius:4px;color:#2b4a63;font:700 12px Consolas,monospace;padding:0 6px;min-height:22px}#edlist button.ech:hover{border-color:#8fa9bf}
-#edlist button.est,#edlist button.eflag{padding:0 5px;border-radius:4px;min-height:22px}
+#edlist button.espk{border:1px solid transparent;background:none;padding:0 4px;border-radius:4px;font-weight:700;min-height:24px;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
+#edlist button.ech{background:#e4ecf3;border:1px solid transparent;border-radius:4px;color:#2b4a63;font:700 12px Consolas,monospace;padding:0 6px;min-height:24px}#edlist button.ech:hover{border-color:#8fa9bf}
+#edlist button.est,#edlist button.eflag{padding:0 5px;border-radius:4px;min-height:24px}
 #edlist button.eflag{background:none;border:1px solid #bac8ff;color:#3b5bdb}
 #edlist .est.new{color:#526c76;background:none;border:1px dashed #9aa9a6}#edlist .est.unclear{color:#824700;background:#ffeaba;border:1px solid transparent}
 #edlist button.espk:hover,#edlist button.est:hover,#edlist button.eflag:hover{text-decoration:underline;text-underline-offset:2px}
