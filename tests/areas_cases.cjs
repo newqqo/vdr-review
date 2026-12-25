@@ -101,16 +101,20 @@ const cases = {
     const beside = page({ name: 'typing', trees: { typing: simple } }); beside.layout.reveal('eventDetails'); beside.resize();
     return { before, open: p.$('eventDetails').open, bars: p.bars(), others: page({ name: 'typing', trees: { typing: simple } }).bars(), width: p.$('edpanel').style.width };
   },
-  /** Which of four screens are shown at first, with room for two, and after clicks on their names. */
+  /** Which of four screens are shown at first, with room for two, after clicks on their names, and in a panel of another size; there with the number of columns. */
   screens() {
     const view = fs.readFileSync(SRC + '/view_radar.js', 'utf8').replace(/\r\n/g, '\n'), a = view.indexOf('    if (radarUnits.length > 1) {'), part = view.slice(a, view.indexOf('\n    }\n', a) + 7);
-    const units = ['Radar 1', 'Radar 2', 'ECDIS 1', 'ECDIS 2'].map(name => ({ frames: [{ name }] }));
-    const after = (...clicks) => {
-      const grid = { clientWidth: 640, clientHeight: 220, children: units.map(() => ({})), classList: { toggle() {} } }, tabs = {}, shown = () => units.filter((_, i) => !grid.children[i].hidden).map(u => u.frames[0].name);
-      new Function('radarUnits', 'grid', '$', 'html', 'esc', 'tr', 'screenLabel', 'radarTick', 'tNow', 'let arrange;' + part + 'arrange();')(units, grid, () => tabs, () => {}, String, k => k, f => f.name, () => {}, () => 0);
-      return [shown(), ...clicks.map(k => { tabs.onclick({ target: { closest: () => ({ dataset: { k: String(k) } }) } }); return shown(); })];
+    const units = ['Radar 1', 'Radar 2', 'ECDIS 1', 'ECDIS 2'].map(name => ({ name, img: { naturalWidth: 1280, naturalHeight: 1024 } })), { columnsFor } = new Function(view + '\nreturn VDRRadarView;')();
+    const open = (width, height) => {
+      const grid = { clientWidth: width, clientHeight: height, style: {}, children: units.map(() => ({})), classList: { toggle() {} } }, tabs = {}, shown = () => units.filter((_, i) => !grid.children[i].hidden).map(u => u.name);
+      const arrange = new Function('radarUnits', 'grid', '$', 'html', 'esc', 'tr', 'nameOf', 'columnsFor', 'radarTick', 'tNow', 'let arrange;' + part + 'arrange(); return arrange;')(units, grid, () => tabs, () => {}, String, k => k, u => u.name, columnsFor, () => {}, () => 0);
+      return { shown, click(k) { tabs.onclick({ target: { closest: () => ({ dataset: { k: String(k) } }) } }); return shown(); },
+        size(w, h) { Object.assign(grid, { clientWidth: w, clientHeight: h }); arrange(); return [shown().join(), +/\d+/.exec(grid.style.gridTemplateColumns)[0]]; } };
     };
-    return { one: after(0, 3, 0, 3), hidden: after(1), all: after('all', 2) };
+    const after = (...clicks) => { const p = open(640, 220); return [p.shown(), ...clicks.map(p.click)]; };
+    // Made larger, low by a tab, narrow; closed at first; and with the choice of the user.
+    const panel = open(640, 220), closed = open(0, 0), chosen = open(640, 220); chosen.click(3);
+    return { one: after(0, 3, 0, 3), hidden: after(1), all: after('all', 2), sizes: [[1300, 800], [640, 90], [420, 900], [640, 220]].map(s => panel.size(...s)), closed: closed.size(640, 220), chosen: [chosen.size(1300, 800), chosen.click(0), chosen.size(1300, 800), chosen.click('all').length, chosen.size(1300, 800)[1], chosen.size(1300, 240)[1]] };
   },
   /** Which menu has the focus after a choice with the keyboard in the menu of an area. */
   focus() {

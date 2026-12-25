@@ -23,20 +23,32 @@ const spot = (sec, north, east, ...said) => [Math.round(sec * 1000), 24 + north 
 const each = (step, to, make, from = 0) => { const out = []; for (let s = from; s <= to; s += step) out.push(make(s)); return out; };
 const LARGE = { A: 130, B: 20, C: 12, D: 12 }, SMALL = { A: 60, B: 20, C: 8, D: 8 };
 /** The vessel part of the page with one vessel received: how many are offered unasked, and what the list and the model say once it is chosen. */
-function page(own, other, { to = 600, heading = () => 0, theirs = SMALL } = {}) {
+function page(own, other, { to = 600, heading = () => 0, theirs = SMALL, moored = null } = {}) {
   const els = {}; let summary = '';
   const $ = id => els[id] ||= { value: '', checked: false, options: [], set innerHTML(v) { this.options = [...v.matchAll(/<option/g)].map(() => ({})); } };
   const tr = (key, p) => key + (p?.distance == null ? '' : ' ' + p.distance) + (p?.time ? ' at ' + p.time : '');
   $('aisSource').value = 'vdr-first';
   const v = W.create({ $, tr, esc: x => x, rawText: (_, t) => { summary = t; }, fmtClock: s => String(s).padEnd(8), S: {}, T0: 0, DUR: to, ais: { positions: { 9: other }, statics: { 9: theirs } }, ownM: '1', ownSt: LARGE, own,
-    ownHdgAt: heading, MLAT: 111132, reviewStart: () => 0, reviewEnd: () => to * 1000, timeAt: place => place, afterModel() {} });
+    ownHdgAt: heading, reviewStart: () => 0, reviewEnd: () => to * 1000, timeAt: place => place, afterModel() {} });
   const offered = $('other').options.length - 1;
-  v.choose('9'); v.otherChanged(); v.recalc();
+  v.choose('9'); v.otherChanged(); if (moored !== null) $('fixed').checked = moored; v.recalc();
   const pass = W.nearestPass(W.closest(W.plausible(own), () => 10, 0, to * 1000, { size: LARGE, heading: ms => heading(ms / 1000) }), W.windowTrack(other, 0, to * 1000) || [], theirs);
   const [label, , mark] = $('other').options[1].textContent.split(' · ');
   return { offered, label, marked: mark === 'notContinuous', model: summary.match(/modelClosest (.*?) *$/)?.[1] ?? null,
     table: pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852), pass.hull == null ? null : Math.round(pass.hull)], gap: pass && pass.gap / 1000,
     broken: pass?.broken && [pass.broken.count, pass.broken.left && Math.round(pass.broken.left.range * 1852)], samples: v.samples, hAt: v.hAt };
+}
+/** The tab of the AIS targets with those tracks; its rows in the order in which it writes them, and the button for the whole period. */
+function tab(own, tracks, { to = 600, sog = 10, statics = {}, size = null, heading = () => 0, names = {}, source = 'vdr', au = { paused: true } } = {}) {
+  const blank = () => ({ textContent: '', title: '', dataset: {}, style: {}, setAttribute() {} }), lines = [], period = blank(), table = { style: { setProperty() {} }, focus() {} };
+  const place = () => ({ top: 0, bottom: 900, height: 900 }), body = { firstChild: null, rows: lines, insertBefore(line) { if (!lines.includes(line)) lines.push(line); }, contains: () => false, closest: () => ({ getBoundingClientRect: place }), getBoundingClientRect: place };
+  const make = () => ({ ...blank(), set innerHTML(html) { this.cells = [...html.matchAll(/<td/g)].map(() => ({ ...blank(), firstChild: blank() })); } });
+  const box = { ownerDocument: { activeElement: null }, querySelector: s => s === 'tbody' ? body : table, querySelectorAll: s => s === '[data-mode]' ? [period] : [] }, els = { targetList: box, targetDetails: { open: true } }; period.dataset.mode = 'period';
+  const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => sog == null ? null : { value: sog } }, DSP: D }, aisSources = { vdr: {}, gatehouse: {}, [source]: tracks };
+  Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null });
+  const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => Math.round(t * 1e6) / 1000, tNow: () => 0,
+    reviewStart: () => 0, reviewEnd: () => to * 1000, au, ais: { statics }, nav: {}, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: heading, dims: () => size, names, aisSources, osel: { value: '' } });
+  return { ...targets, lines, period, html: () => box.innerHTML };
 }
 /** Repeatable numbers between two limits. @param {number} seed */
 function chance(seed) {
@@ -107,29 +119,48 @@ const cases = {
     const both = [...each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), ...each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180))].sort((a, b) => a[0] - b[0]);
     const fast = each(10, 600, s => spot(s, s * 32 - 9600, 900, 62, 0, 0)), wrong = each(10, 600, s => spot(s, s === 200 ? -480 : 3000, 0, 2, 90, 90));
     // The table at one moment, of the same reports received by the VDR and in a file.
-    const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => null }, DSP: D };
-    Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: () => ({}) }, { getItem: () => null });
-    const now = (source, sec) => {
-      const aisSources = { vdr: {}, gatehouse: {} }, el = { value: 'vdr-first', hidden: false, open: false }; aisSources[source][200000109] = file(wrong);
-      const table = root.VDRTargets.create({ $: () => el, tr: String, queryMs: t => t * 1000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, names: {}, aisSources, osel: el });
-      table.tick(sec); return table.rows(sec).map(r => Math.round(r.range * 1852));
-    };
+    const now = (source, sec) => { const t = tab(own, { 200000109: file(wrong) }, { sog: null, source }); t.tick(sec); return t.rows(sec).map(r => Math.round(r.range * 1852)); };
     return { both: [file(both).length - both.length, seen(file(both))], fast: [file(fast).length - fast.length, seen(file(fast))], wrong: [file(wrong).length - wrong.length, seen(file(wrong))], now: [now('vdr', 203), now('gatehouse', 203), now('gatehouse', 213)] };
   },
   /** What the table of the whole period says beside the name and the time, and in the tooltips. */
   table() {
     const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), far = each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180)), mix = (...all) => all.flat().sort((a, b) => a[0] - b[0]);
-    const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => ({ value: 10 }) }, DSP: D }, lines = [], blank = () => ({ textContent: '', title: '', dataset: {}, style: {}, setAttribute() {} });
-    const make = () => ({ ...blank(), set innerHTML(html) { this.cells = [...html.matchAll(/<td/g)].map(() => ({ ...blank(), firstChild: blank() })); } });
-    const body = { firstChild: null, insertBefore(line) { lines.push(line); }, contains: () => false }, period = blank(), table = { style: { setProperty() {} }, focus() {} }; period.dataset.mode = 'period';
-    const box = { ownerDocument: { activeElement: null }, querySelector: s => s === 'tbody' ? body : table, querySelectorAll: s => s === '[data-mode]' ? [period] : [] }, els = { targetList: box, targetDetails: { open: true } };
-    Function('self', 'document', 'localStorage', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null });
     const tracks = { 1: mix(each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), far), 2: mix([spot(301, 0, 200, 2, 180, 180)], far), 3: each(180, 600, s => spot(s, s * 2 - 600, 400, 4, 0, 0), 120), 4: each(10, 600, s => spot(s, 0, 500, 0, null, 0)) };
-    const aisSources = { vdr: Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), gatehouse: {} };
-    const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => t * 1000, tNow: () => 0,
-      reviewStart: () => 0, reviewEnd: () => 600000, ais: { statics: {} }, nav: {}, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: () => 0, dims: () => null, names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' }, aisSources, osel: { value: '' } });
-    targets.tick(0); period.onclick();
+    const { tick, period, lines } = tab(own, Object.fromEntries(Object.entries(tracks).map(([m, t]) => [m, W.windowTrack(t, 0, 600000)])), { names: { 1: 'ONE', 2: 'TWO', 3: 'THREE', 4: 'FOUR' } });
+    tick(0); period.onclick();
     return Object.fromEntries(lines.map(l => [l.dataset.mmsi, [l.cells[0].firstChild.textContent, l.cells[4].textContent.replace(/ +/g, ' ').trim(), l.title.split('\n').slice(1), l.cells[0].firstChild.title.split('\n').length]]));
+  },
+  /** A vessel that lies still 6 m off the way of the own ship, while her reports scatter by up to 6 m: the table of the period, the curves and the list name one distance. */
+  lying() {
+    const u = chance(5), own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), berth = (step, from = 3, scatter = 6, sog = 0.1) => each(step, 600, s => spot(s, u(-scatter, scatter), 26 + u(-scatter, scatter), sog, null, u(-3, 3)), from);
+    const reports = berth(10), track = W.windowTrack(reports, 0, 600000), r = page(own, reports), all = r.samples(), least = Math.min(...all.map(x => x[4]));
+    const { tick, rows } = tab(own, { 9: track }, { size: LARGE, statics: { 9: SMALL } }), now = t => rows(t)[0]?.hull;
+    tick(0);
+    const say = other => { const { model, table, gap } = page(own, other); return { model, table, gap }; };
+    return { model: r.model, table: r.table, first: all.findIndex(x => x[4] === least), exact: W.nearestPass(W.closest(own, () => 10, 0, 600000, { size: LARGE, heading: () => 0 }), track, SMALL).hull === least,
+      // The list, at every second since she was first heard and between two of them.
+      list: all.slice(3).every(x => now(x[0]) === x[4]), between: [280.25, 291.5, 333.9].map(t => Math.abs(now(t) - r.hAt(t)[4]) < 1e-9),
+      // Not taken for moored, by hand: only the curve follows.
+      byHand: (({ model, table }) => [model !== r.model, table.join() === r.table.join()])(page(own, reports, { moored: false })),
+      // Heard every five minutes, and once: she lay there all the time, and the row says when nothing was heard for long. Under way at the same place she is only there when heard.
+      seldom: say(berth(300, 100, 0)), once: say(berth(900, 60, 0)), moving: say(berth(300, 100, 0, 1)),
+      // One report beside a ship under way elsewhere is no vessel that lay there: it counts at its own time.
+      stray: say([...each(10, 580, s => spot(s, 3000, s * 5, 10, 90, 90)), spot(600, 0, 26, 0, null, 0)]) };
+  },
+  /** The list at one moment: which hull distances it knows, in what order the vessels stand, and what is written. */
+  now() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), at = (y, x, sog = 0, hdg = 0, step = 10) => W.windowTrack(each(step, 600, s => spot(s, y, x, sog, null, hdg)), 0, 600000);
+    // Abeam at 300 s. The tug's antenna is nearer than that of the large ship, whose side is nearer still.
+    const tracks = { 1: at(0, 90), 2: at(0, 110), 3: at(0, 60), 4: at(0, 70, 0, null), 5: at(0, 1700), 6: at(0, 1900), 7: W.windowTrack(each(120, 600, s => spot(s, s * 2 - 600, 100, 4, 0, 0)), 0, 600000) };
+    const statics = { 1: { A: 10, B: 15, C: 5, D: 5 }, 2: { A: 150, B: 30, C: 60, D: 5 }, 4: SMALL, 5: SMALL, 6: SMALL, 7: SMALL }, seen = list => list.map(r => [r.mmsi, r.hull == null ? null : Math.round(r.hull), Math.round(r.range * 1852)]);
+    const open = tab(own, tracks, { size: LARGE, statics }); open.tick(300);
+    const unsized = tab(own, tracks, { statics }), blind = tab(own, tracks, { size: LARGE, statics, heading: () => null }), lost = tab([], tracks, { size: LARGE, statics });
+    unsized.tick(300); blind.tick(300); lost.tick(300);
+    // While playing once a second, once more at the moment where it stops, and with a corrected size of the own ship.
+    const au = { paused: false }, size = { ...LARGE }, playing = tab(own, tracks, { size, statics, au }), texts = [];
+    for (const [t, paused, D] of [[240.1, false, 12], [240.9, false, 12], [240.9, true, 12], [240.9, true, 32]]) { au.paused = paused; size.D = D; playing.tick(t); texts.push(+playing.lines.find(l => l.dataset.mmsi === '2').cells[1].textContent); }
+    return { rows: seen(open.rows(300)), order: open.lines.map(l => l.dataset.mmsi).join(''), written: open.lines[0].cells.slice(0, 3).map(c => c.firstChild.textContent + c.textContent), heads: [...open.html().matchAll(/data-k="(\w+)"/g)].slice(0, 4).map(m => m[1]),
+      unknown: [unsized, blind, lost].map(t => t.rows(300).filter(r => r.hull != null).length), noOwn: lost.lines.map(l => l.dataset.mmsi).sort().join(''), texts };
   },
   /** The heading of the other ship between two reports: the short way round, and over 90° that of the nearer report. */
   heading() {
@@ -138,7 +169,7 @@ const cases = {
   },
   /** Nothing is known of the own ship, or of her heading, from 200 to 400 s: neither the curve nor the hulls go on there. */
   missing() {
-    const all = each(1, 600, s => spot(s, s * 5 - 1500, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), say = r => ({ rows: r.samples().length, known: r.samples().filter(x => x[4] != null).length, between: r.hAt(300), after: r.hAt(400.5) !== null, model: r.model });
+    const all = each(1, 600, s => spot(s, s * 5 - 1500, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), say = r => ({ rows: r.samples().length, known: r.samples().filter(x => x[4] != null).length, between: r.hAt(300), after: r.hAt(400.5) !== null, jump: r.hAt(200.0000005)?.[4] === r.samples()[200][4], model: r.model });
     return { positions: say(page(all.filter(r => r[0] <= 200000 || r[0] >= 400000), other)), heading: say(page(all, other, { heading: s => s > 200 && s < 400 ? null : 0 })) };
   },
   /** The own heading is missing while the ships pass, and the bow could have swung towards the other then; and it is missing long before. */
@@ -229,9 +260,9 @@ const cases = {
     const lat = 24, east = nm => nm / 60 / Math.cos(lat * Math.PI / 180), north = nm => nm / 60, size = { A: 100, B: 50, C: 10, D: 10 }, own = [];
     for (let s = 0; s <= 1200; s++) own.push([s * 1000, lat + north(12 * s / 3600), 121]);
     // At a berth 0.1 NM off the course line, passed after 5 minutes.
-    const other = heading => Array.from({ length: 21 }, (_, i) => [i * 60000, lat + north(1), 121 + east(0.1), 0, null, heading(i * 60)]);
-    const run = (mine, theirs = () => 0) => { const r = W.closest(own, () => 12, 0, 1200000, { size, heading: mine })(other(theirs), size); return [Math.round(r.t / 1000), Math.round(r.range * 1852), r.hull == null ? null : Math.round(r.hull)]; };
-    return { known: run(() => 0), before: run(ms => ms < 240000 ? 0 : null), after: run(ms => ms > 420000 ? 0 : null), far: run(ms => ms < 240000 || ms > 360000 ? null : 0), theirs: run(() => 0, s => s < 240 ? 0 : null) };
+    const other = (heading, sog) => Array.from({ length: 21 }, (_, i) => [i * 60000, lat + north(1), 121 + east(0.1), sog, null, heading(i * 60)]);
+    const run = (mine, theirs = () => 0, sog = 0) => { const r = W.nearestPass(W.closest(own, () => 12, 0, 1200000, { size, heading: mine }), other(theirs, sog), size); return [Math.round(r.t / 1000), Math.round(r.range * 1852), r.hull == null ? null : Math.round(r.hull)]; };
+    return { known: run(() => 0), before: run(ms => ms < 240000 ? 0 : null), after: run(ms => ms > 420000 ? 0 : null), far: run(ms => ms < 240000 || ms > 360000 ? null : 0), theirs: run(() => 0, s => s < 240 ? 0 : null, 1), moored: run(() => 0, s => s < 240 ? 0 : null) };
   },
   /** The list of vessels near the own ship: the distance between two reports of a ship at anchor, and wrong positions. */
   vessels() {
@@ -248,7 +279,7 @@ const cases = {
   order() {
     const rows = [['1', 3, 0.4, 5, 'B'], ['2', 1, 2, -4, ''], ['3', 2, null, null, 'A'], ['4', 0.5, 0.1, -1, 'C']].map(([mmsi, range, cpa, tcpa, name]) => ({ mmsi, range, cpa, tcpa, name }));
     const order = (key, down = false) => T.sorted(rows, key, down).map(r => r.mmsi).join('');
-    return { range: order('range'), far: order('range', true), cpa: order('cpa'), cpaDown: order('cpa', true), tcpa: order('tcpa'), name: order('name'),
+    return { hull: T.sorted([['1', null, null], ['2', 40, 0.1], ['3', null, 0.02]].map(([mmsi, hull, range]) => ({ mmsi, hull, range })), 'hull', false).map(r => r.mmsi).join(''), range: order('range'), far: order('range', true), cpa: order('cpa'), cpaDown: order('cpa', true), tcpa: order('tcpa'), name: order('name'),
       close: [[0.4, 5], [0.4, 13], [0.6, 5], [0.4, -1], [0.4, null], [null, null]].map(([cpa, tcpa]) => T.close({ cpa, tcpa }, { cpa: 0.5, tcpa: 12 })) };
   },
   /** What the hull model may use: sizes with a known antenna, and a heading or the course of a vessel under way. */

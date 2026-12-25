@@ -665,9 +665,9 @@ for(const latitude of [0,60])for(const origin of [0,-179.99,179.99,90]){
 def test_target_changes_reuse_own_positions_with_gaps_only_in_the_same_time_window():
     source = source_of("view_vessels.js")
     dsp = (ROOT / "scripts/vdr_review/src/dsp.js").as_posix()
-    part = source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
-    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,pointing,placeAt,plausible,nearestPass,middleHeading}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
-const assert=require('node:assert/strict'),T0=0,DUR=82,MLAT=111132;
+    part = source[source.index("const metres = "):source.index("/** The same at a moment")] + source[source.index("  let H = [],"):source.index("  function renderSetSummary(")]
+    code = "const DSP=require(" + json.dumps(dsp) + "),{hullSize,placeAt,whereAt,plausible,nearestPass}=require(" + json.dumps((SRC / "view_vessels.js").as_posix()) + ");\n" + """
+const assert=require('node:assert/strict'),T0=0,DUR=82;
 const corner=s=>Math.hypot(Math.max(s.A,s.B),Math.max(s.C,s.D));
 let OFS=0,calls=0;const timeAt=place=>T0+place+OFS;
 // Unknown for more than a minute, in which the ship moved.
@@ -1306,9 +1306,9 @@ def test_laptop_layout_shortens_before_it_wraps():
     # #78: what gives way on a laptop screen, in order, and what stays reachable as a tooltip.
     radar, layout, app, waves = (source_of(n) for n in ("view_radar.js", "layout.js", "app.js", "waves.js"))
     html = source_of("app.html")
-    # As many screens as have room at 300 px each, a radar and an ECDIS before a second of either, until the user picks.
-    assert "if (chosen || !width) return;" in radar and "Math.floor((width + 8) / 308)" in radar and "order.slice(0, columns * rows)" in radar
-    assert "'<span class=\"rs-full\">' + esc(full) + '</span><span class=\"rs-short\" title=\"' + esc(full)" in radar
+    # At the start as many screens as have room at 300 px each, a radar and an ECDIS before a second of either; after that only the user changes them.
+    assert "if (!settled) {" in radar and "Math.floor((width + 8) / 308)" in radar and "order.slice(0, columns * rows)" in radar
+    assert "'<span title=\"' + esc(name[field] + ' ' + at + rest)" in radar and '<span class="rs-short"> · ' in radar
     assert "@container (width < 560px)" in html and "container-type:inline-size" in html
     # Tool tabs: icons go first, then the short names, then names are cut off (the open tool never), and only then do they wrap.
     fit = layout[layout.index("function fitTabs()"):layout.index("// In a narrow or short window the playback bar scrolls")]

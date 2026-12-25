@@ -65,15 +65,15 @@ def test_the_closest_moment_says_when_the_ships_were_still_closing_or_already_mo
 
 def test_the_hulls_decide_where_sizes_are_known():
     r = case("hulls")
-    # Antennas 185.2 m apart abeam at 5:00; the other bow reaches 100 m, the own side 15 m. The own bow is there before the antenna.
-    assert abs(r["bow"]["hull"] - 70.2) < 0.3 and 270000 < r["bow"]["t"] < 304000
+    # Antennas 0.1 NM apart abeam at 5:00, 185.5 m to the hull model; the other bow reaches 100 m, the own side 15 m. The own bow is there before the antenna.
+    assert abs(r["bow"]["hull"] - 70.5) < 0.1 and 270000 < r["bow"]["t"] < 304000
     # Stern on, 50 m from its antenna.
-    assert abs(r["away"]["hull"] - 120.2) < 0.3
+    assert abs(r["away"]["hull"] - 120.5) < 0.1
     for name in ("noHeading", "noSize", "noOwn", "silent"):
         assert r[name]["hull"] is None and abs(r[name]["t"] - 300000) < 2 and r[name]["metres"] == 185, name
     assert r["far"]["hull"] is None, "only vessels that came within a mile"
     assert r["through"]["hull"] == 0 and r["through"]["t"] < 290000
-    assert abs(r["course"]["hull"] - 70.2) < 0.3
+    assert abs(r["course"]["hull"] - 70.5) < 0.1
     # A vessel without a hull distance is placed by the distance between the antennas.
     assert r["order"] == "4213"
 
@@ -85,6 +85,7 @@ def test_without_a_heading_at_the_closest_moment_the_hull_distance_is_not_known(
     for name in ("before", "after", "theirs"):
         assert r[name] == [300, 185, None], name
     assert r["far"] == r["known"], "a heading missing far away does not matter"
+    assert r["moored"] == r["known"], "one that lies still has the middle of her headings all the time"
 
 
 def test_wrong_own_positions_make_no_collision():
@@ -96,7 +97,7 @@ def test_wrong_own_positions_make_no_collision():
     assert (r["few"]["label"], r["few"]["model"], r["few"]["table"]) == (r["right"]["label"], r["right"]["model"], r["right"]["table"])
     # The targets now, and those of the whole period, use the same positions.
     targets = CASES.parent.parent.joinpath("scripts/vdr_review/src/view_targets.js").read_text(encoding="utf-8")
-    assert "point = ownSound()[lastT(ownSound(), ms)]" in targets and "V.closest(ownSound().map(" in targets and "V.nearestPass(nearest, track, " in targets
+    assert "point = ownSound()[lastT(ownSound(), ms)]" in targets and "V.closest(V.plausible(own), " in targets and "new Set(V.plausible(own))" in targets and "V.nearestPass(nearest, track, " in targets
 
 
 def test_a_distance_that_is_not_known_is_not_called_far():
@@ -122,6 +123,7 @@ def test_what_is_not_known_breaks_the_curve_and_the_model_follows_the_rule_of_th
     for name in ("positions", "heading"):
         assert (r[name]["rows"], r[name]["known"], r[name]["between"], r[name]["after"]) == (601, 402, None, True), name
     # The hulls are known up to 200 s; without a heading the antennas came closer after that.
+    assert r["positions"]["jump"] and r["heading"]["jump"], "a jump to the last second that is known reads its distance"
     assert r["positions"]["model"] == "456 m at 200" and r["heading"]["model"] == "modelAntennas 300 at 300"
 
 
@@ -148,7 +150,7 @@ def test_two_ships_with_one_number_are_measured_apart():
     assert r["both"] == {**r["near"], "marked": True, "broken": [2, None]}
     # Without speeds, heard only while the other one is silent, heard four times, a third ship, a speed of 0 kn all the way.
     others = r["others"]
-    assert [others[k] for k in ("noSpeeds", "alone", "four", "three", "stuck")] == [[1, True, 165, 2], [1, True, 158, 2], [1, True, 154, 2], [1, True, 165, 3], [1, True, 165, 2]]
+    assert [others[k] for k in ("noSpeeds", "alone", "four", "three", "stuck")] == [[1, True, 165, 2], [1, True, 158, 2], [1, True, 165, 2], [1, True, 165, 3], [1, True, 165, 2]]
     # Fifteen reports in a row at another place, or eleven scattered ones: two readings, of which the nearer one counts.
     assert (r["run"]["label"], r["run"]["marked"], r["some"]["offered"], r["some"]["marked"]) == ("candidate 161", True, 1, True)
     # Two reports are no ship, but the distance of the nearer one is told.
@@ -187,6 +189,28 @@ def test_a_silent_ship_lay_still_only_when_she_reported_no_speed():
     assert abs(r["course"]["table"][2] - int(r["course"]["model"].split()[0])) <= 1
 
 
+def test_the_table_the_curves_and_the_list_name_one_distance_for_a_vessel_that_lies_still():
+    r = case("lying")
+    # Her reports scatter by up to 6 m, and she lay 6 m off: single reports would make it a contact at another second.
+    assert (r["model"], r["table"][0], r["table"][2]) == ("5 m at 300", 300, 5)
+    assert r["first"] == 300 and r["exact"] and r["list"] and r["between"] == [True] * 3
+    assert r["byHand"] == [True, True], "the mark set by hand is for the curves"
+    assert r["seldom"] == {"model": "6 m at 300", "table": [300, 26, 6], "gap": 0}
+    assert (r["once"]["model"], r["once"]["table"][0], r["once"]["table"][2], r["once"]["gap"]) == ("5 m at 314", 314, 5, 540)
+    assert r["moving"]["table"][0] == 400 and r["moving"]["gap"] == 300 and r["stray"]["table"][0] == 600
+
+
+def test_the_list_has_the_distance_between_the_hulls_beside_the_name_and_begins_with_the_nearest():
+    r = case("now")
+    # The large ship comes before the tug, whose antenna is nearer. Without a size or a heading, over a mile away, and where the place
+    # between two reports is not known, there is no such distance: those vessels stand where the distance of the antennas puts them.
+    assert r["rows"] == [["1", 73, 90], ["2", 38, 110], ["3", None, 60], ["4", None, 70], ["5", 1680, 1697], ["6", None, 1897], ["7", None, 100]]
+    assert r["order"] == "2341756" and r["heads"] == ["name", "hull", "mmsi", "range"] and r["written"] == ["unknownVessel", "38", "2"]
+    assert r["unknown"] == [0, 0, 0], "the own size, heading or position is missing"
+    assert r["noOwn"] == "1234567"
+    assert r["texts"] == [148, 148, 144, 141], "once a second while playing, at the moment where it stops, and with a corrected size of the own ship"
+
+
 def test_vessels_are_listed_by_their_true_distance():
     r = case("vessels")
     # A ship at anchor reports every three minutes: it is there from the first second to the last, also between its reports.
@@ -207,6 +231,7 @@ def test_positions_move_ahead_at_the_reported_speed_and_course():
 def test_order_puts_unknown_values_last_and_limits_ignore_past_approaches():
     r = case("order")
     assert (r["range"], r["far"]) == ("4231", "1324")
+    assert r["hull"] == "321", "by the antennas where the hulls are not known, and last without a position"
     assert (r["cpa"], r["cpaDown"], r["name"]) == ("4123", "2143", "3142")
     assert r["tcpa"] == "1423"
     assert r["close"] == [True, False, False, False, True, False]

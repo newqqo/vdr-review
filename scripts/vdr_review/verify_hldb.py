@@ -18,7 +18,7 @@ import sys
 import zipfile
 
 import hldb_fixture as HX
-from verify_furuno import emit, finish_load, first_screens, radar_ready, seek, wait_until
+from verify_furuno import bar_fits_one_row, emit, finish_load, first_screens, radar_ready, screens_shown, seek, wait_until
 from verify_longform import BROWSERS, ROOT, assert_bounded, assert_map_only_network, diagnostic, open_page, reveal_control, tick_channels
 
 COMPARE_JS = """async ({plan}) => {
@@ -81,6 +81,14 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         seek(page, t0 + 6000)
         result["navigation"] = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "8.0" in result["navigation"][0] and "45.0" in result["navigation"][1], result["navigation"]
+        # An enlarged panel has larger pictures, not more of them.
+        first_screens(page, page.eval_on_selector_all("#radarGrid figure", "f => f.map(x => x.dataset.member)"))
+        first = screens_shown(page)
+        page.locator(".area-full[data-area=radar]").click()
+        large = screens_shown(page)
+        assert large["members"] == first["members"] and all(a > b for a, b in zip(large["room"], first["room"])), (first, large)
+        page.locator(".area-full[data-area=radar]").click()
+        assert screens_shown(page) == first, (first, screens_shown(page))
         # Contacts and converter counts ($VRXDR), named and scaled by the settings file.
         page.locator("#digitalDetails").evaluate("n => { n.open = true; }")
         page.wait_for_function("document.querySelector('#digitalNow')?.innerText.includes('RELEASED')", timeout=30000)
@@ -103,7 +111,9 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         # Screens: the H.264 pictures are decoded in a background worker and shown by the time stored with each picture.
         page.locator("#radarDetails").evaluate("n => { n.open = true; }")
         seek(page, t0 + 6000)
-        first_screens(page, page.eval_on_selector_all("#radarGrid figure", "f => f.map(x => x.dataset.member)"))
+        # The tab opened below made the panel low: the same screens are shown.
+        result["first_screens"] = screens_shown(page)["members"]
+        assert result["first_screens"] == first["members"] and page.locator("#conningDetails").evaluate("e => e.open"), (first, result["first_screens"])
         assert page.locator("#radarTabs [data-k='0']").get_attribute("aria-pressed") == "true"
         page.locator("#radarTabs [data-k='all']").click()
         units = radar_ready(page, 4)
@@ -119,6 +129,11 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#radarGrid figure[data-member='2'] img").click()
         page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 128", timeout=30000)
         assert page.locator("#radarBigCap").inner_text().startswith("畫面 2")
+        # Four screens are a menu under the enlarged picture.
+        assert page.locator("#radarSwitch select option").all_text_contents() == ["畫面 1", "畫面 2", "畫面 3", "畫面 4"] and page.locator("#radarSwitch select").input_value() == "1"
+        page.locator("#radarSwitch select").select_option("2")
+        page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('畫面 3') && document.querySelector('#radarBig').naturalWidth === 128", timeout=30000)
+        result["bar"] = bar_fits_one_row(page)
         page.keyboard.press("Escape")
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         streams = page.locator("#streamList").inner_text()

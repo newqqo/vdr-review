@@ -103,6 +103,15 @@ def test_the_first_click_on_the_name_of_a_screen_shows_only_that_one():
     assert r["all"] == [first, ["Radar 1", "Radar 2", "ECDIS 1", "ECDIS 2"], ["ECDIS 1"]]
 
 
+def test_a_panel_of_another_size_shows_the_same_screens_in_the_columns_that_make_them_largest():
+    r, two = case("screens"), "Radar 1,ECDIS 1"
+    # Enlarged, made low by an open tab, narrow, and as before.
+    assert r["sizes"] == [[two, 2], [two, 2], [two, 1], [two, 2]]
+    assert r["closed"] == [two, 2], "a panel that is closed at first decides when it is opened"
+    # The choice of the user: one, two, and all four in two rows or in one.
+    assert r["chosen"] == [["ECDIS 2", 1], ["Radar 1", "ECDIS 2"], ["Radar 1,ECDIS 2", 2], 4, 2, 4]
+
+
 def test_the_focus_stays_in_the_area_after_a_choice_in_its_menu():
     # The menu belongs to the panel: with another panel in the area it is another menu, and with the area gone it is hidden.
     assert case("focus") == {"another": "wave", "places": "radar", "text": "wave", "removed": "the layout menu"}

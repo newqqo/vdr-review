@@ -102,13 +102,38 @@ def seek(page, ms: int) -> None:
 
 
 def first_screens(page, order: list[str]) -> list[str]:
-    """#78, #238: at first as many screens are shown as have room, in this order, until one is chosen. Returns those shown."""
+    """#78, #238: as many screens are shown as have room when the recording opens, in this order; ask before the panel changes its size. Returns those shown."""
     room = page.evaluate("""() => { const g = document.querySelector('#radarGrid'), columns = Math.max(1, Math.floor((g.clientWidth + 8) / 308));
       return columns * Math.max(1, Math.floor(g.clientHeight / (g.clientWidth / columns * 0.6 + 26))); }""")
     expect = sorted(order[:room])
     page.wait_for_function("""want => { const on = [...document.querySelectorAll('#radarGrid figure:not([hidden])')].map(f => f.dataset.member);
       return JSON.stringify(on) === JSON.stringify(want); }""", arg=expect)
     return expect
+
+
+def screens_shown(page) -> dict:
+    """The screens in the panel, and the room each picture has."""
+    page.wait_for_function("[...document.querySelectorAll('#radarGrid figure:not([hidden]) img')].every(i => !i.hidden && i.naturalWidth)", timeout=60000)
+    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    return page.evaluate("""() => { const on = [...document.querySelectorAll('#radarGrid figure:not([hidden])')];
+      return {members: on.map(f => f.dataset.member), room: on.map(f => { const r = f.querySelector('img').getBoundingClientRect(); return Math.round(r.width * r.height); })}; }""")
+
+
+def bar_fits_one_row(page) -> dict:
+    """What stands under the enlarged picture has one row at 1366×768 in every language, and nothing of it scrolls."""
+    usual, heights = page.viewport_size, {}
+    language = lambda code: page.evaluate("code => { const s = document.getElementById('uiLanguage'); s.value = code; s.dispatchEvent(new Event('change', {bubbles: true})); }", code)
+    page.set_viewport_size({"width": 1366, "height": 768})
+    for code in ("en", "ja", "zh-CN", "zh-TW"):
+        language(code)
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        v = page.evaluate("""() => { const d = document.getElementById('radarDialog'), bar = d.querySelector('.radar-bar'), r = bar.getBoundingClientRect(), parts = [...bar.children].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect());
+          return {bar: Math.round(r.height), inside: parts.every(p => p.left >= 0 && p.right <= innerWidth), scrolls: [d.scrollWidth - d.clientWidth, d.scrollHeight - d.clientHeight]}; }""")
+        assert v["bar"] < 45 and v["inside"] and max(v["scrolls"]) <= 1, (code, v)
+        heights[code] = v["bar"]
+    page.set_viewport_size(usual)
+    page.locator("#radarStage").focus()  # another language draws the names of the screens anew, and one of them had the focus
+    return heights
 
 
 def radar_ready(page, count: int) -> list[dict]:
@@ -140,7 +165,7 @@ def tab_count(page, cid: str) -> tuple:
 
 
 def radar_view(page, t0: int) -> dict:
-    """#13: show one screen or several side by side, and step through them in the enlarged view."""
+    """#13: show one screen or several side by side; in the enlarged view go from picture to picture and to another screen."""
     seek(page, t0 + 37000)
     radar_ready(page, 2)
     tabs = page.locator("#radarTabs")
@@ -158,9 +183,11 @@ def radar_view(page, t0: int) -> dict:
     assert state()["shown"] == [False, True], "the last screen shown stays"
     tabs.locator("[data-k='all']").click()
     radar_ready(page, 2)
+    tabs.locator("[data-k='0']").click()
     page.locator("#radarGrid figure[data-member=radar0_0] img").click()
     page.wait_for_function("document.querySelector('#radarDialog').open && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
-    assert page.locator("#radarSwitch").is_visible()
+    names = page.locator("#radarSwitch button")
+    assert names.all_inner_texts() == ["雷達 1", "雷達 2"] and names.first.get_attribute("aria-pressed") == "true", names.all_inner_texts()
     # Play and pause without leaving the enlarged view; the dialog shows the main clock.
     page.locator("#radarPlay").click()
     page.wait_for_function("!__vdrReview.player.paused && document.getElementById('radarPlay').textContent === '⏸'")
@@ -171,20 +198,28 @@ def radar_view(page, t0: int) -> dict:
     page.wait_for_timeout(150)
     clock = page.locator("#radarBigClock").inner_text()
     assert clock and clock == page.locator("#clock").inner_text(), (clock, page.locator("#clock").inner_text())
-    at = page.evaluate("__vdrReview.player.currentTime")
-    page.locator("#radarFwd").click()
-    page.wait_for_function("t => !__vdrReview.player.seeking && Math.abs(__vdrReview.player.currentTime - t - 3) < 0.01", arg=at)
-    page.locator("#radarBack").click()
-    page.wait_for_function("t => !__vdrReview.player.seeking && Math.abs(__vdrReview.player.currentTime - t) < 0.01", arg=at)
-    page.locator("#radarNext").click()
-    page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('雷達 2') && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
+    # To the next picture of this screen and back: playback goes to the time of the picture, which stands by it, and the zoom stays.
     page.keyboard.press("=")
-    page.locator("#radarPrev").click()
-    page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('雷達 1')", timeout=30000)
+    for button, second in (("Next", 49.25), ("Next", 65.25), ("Prev", 49.25), ("Prev", 36.25), ("Prev", 20.25), ("Prev", 4.25)):
+        page.locator("#radar" + button).click()
+        page.wait_for_function("""([at, said]) => { const d = __vdrReview, own = document.querySelector('#radarBigCap .rs-time');
+          return !d.player.seeking && Math.abs(d.W0 + d.player.currentTime * 1000 - at) < 20 && own?.textContent.endsWith(said) && !document.querySelector('#radarBig').hidden; }""",
+                               arg=[t0 + second * 1000, f":{(20 + second) % 60:06.3f}"], timeout=30000)
+        assert page.locator("#radarZoomFit").inner_text() == "150%", (button, second)
+    assert page.locator("#radarPrev").is_disabled() and page.locator("#radarNext").is_enabled(), "this was the first picture"
+    # Another screen at the same time begins at its whole picture.
+    seek(page, t0 + 37000)
+    page.locator("#radarSwitch [data-k='1']").click()
+    page.wait_for_function("document.querySelector('#radarBigCap').innerText.startsWith('雷達 2') && document.querySelector('#radarBig').naturalWidth === 96", timeout=30000)
     assert page.locator("#radarZoomFit").inner_text() == "100%", "switching screens resets the zoom"
+    assert names.nth(1).get_attribute("aria-pressed") == "true" and names.first.get_attribute("aria-pressed") == "false"
+    bar = bar_fits_one_row(page)
     page.keyboard.press("Escape")
     page.wait_for_function("!document.querySelector('#radarDialog').open", timeout=10000)
-    return {"one": one["shown"], "added": both["shown"], "clock": clock}
+    assert state() == one, "the enlarged view changes nothing in the panel"
+    tabs.locator("[data-k='all']").click()
+    radar_ready(page, 2)
+    return {"one": one["shown"], "added": both["shown"], "clock": clock, "bar": bar}
 
 
 def verify_radar_visibility(page, t0: int) -> dict:
@@ -324,8 +359,8 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert all(r["image"] >= 60 and (r["caption"] <= r["width"] / 2 + 1 or r["width"] < 200) and r["state"] >= r["width"] / 3 for r in rooms), rooms
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
-        assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250（VDR 收到 \d{4}-\d\d-\d\d \d\d:\d\d:25，播放位置前 16 秒）", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
-        assert re.search(r"VDR 收到時間 \d{4}-\d\d-\d\d \d\d:\d\d:35（播放位置前 5 秒）", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
+        assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250 · 前 16 秒 · 播放位置前 16 秒 · VDR 收到時間 \d\d:\d\d:25", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
+        assert re.search(r"VDR 收到時間 \d{4}-\d\d-\d\d \d\d:\d\d:35 · 前 5 秒 · 播放位置前 5 秒", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
         # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
         seek(page, t0 + 37000)
         page.wait_for_function("document.querySelector('#radarState_radar0_0').textContent.includes('待機')", timeout=30000)
@@ -500,7 +535,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#uiLanguage").select_option("en")
         english = page.locator("#streamList").inner_text()
         assert "LAN sensor 5" in english and "Listed only, not decoded" in english and "Digital inputs (3 active" in english, english[:300]
-        assert page.locator("#radarCap_radar0_0").text_content().startswith("Radar 1") and "received by the VDR" in page.locator("#radarState_radar0_0").text_content()
+        assert page.locator("#radarCap_radar0_0").text_content().startswith("Radar 1") and "VDR receive time" in page.locator("#radarState_radar0_0").text_content()
         page.locator("#toolDock [data-tab=digital]").click()
         assert "3 digital inputs have records" in page.locator("#digitalList").inner_text()
         # The row is marked just after the panel opens. Kept after a language switch, and only one row.

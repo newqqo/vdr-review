@@ -1,5 +1,5 @@
 // @ts-check
-// 雷達與 ECDIS 畫面：依播放位置顯示當下或之前最近的一張，放大檢視（縮放、平移、切換畫面）、選看哪幾個畫面。
+// 雷達與 ECDIS 畫面：依播放位置顯示當下或之前最近的一張，放大檢視（縮放、平移、逐張看、換畫面）、選看哪幾個畫面。
 // Screen captures (radar, ECDIS) of every vendor; images are read when shown and the most recent ones are kept.
 const VDRRadarView = (() => {
 'use strict';
@@ -9,12 +9,14 @@ const VDRRadarView = (() => {
  *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewEnd } = deps;
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewStart, reviewEnd } = deps;
   const { lastAtOrBefore } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
   const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
-  let radarOpen = null, arrange = () => {};
+  let radarOpen = null, beside = [], arrange = () => {};   // beside: the pictures before and after the one in the enlarged view
+  /** What a screen is called, after its first real picture. */
+  const nameOf = (u) => screenLabel(u.frames.find((f) => !f.placeholder) || u.frames[0]);
   // Before a source's first screen: when it arrives and a button to go there, not only "no image" (#75).
   // The screens are sorted by the chosen clock, so the first one is the next one.
   const firstScreen = (u, ms) => { const first = u.frames[0]; return first && first[radarClock.value] > ms ? first[radarClock.value] : null; };
@@ -29,24 +31,24 @@ function create(deps) {
     if (!f) return emptyStateHTML(u, ms);
     if (u.error) return '<span class="err">' + esc(tr('radar.error', { message: errorText(u.error) })) + '</span>';
     if (u.img.hidden) return esc(tr('radar.loading'));
-    const age = Math.max(0, Math.round((ms - f[radarClock.value]) / 1000)), warn = [];
+    // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間，兩個都列出才對得上。
+    // No Input 畫面沒有自己的時間，只有收到時間。
+    const own = !f.placeholder && !f.noTime, [field, second] = own && radarClock.value === 'time' ? ['time', 'recv'] : ['recv', 'time'];
+    const age = Math.max(0, Math.round((ms - f[field]) / 1000)), warn = [];
     if (f.placeholder) warn.push(tr('radar.noInput')); else if (f.active === 'standby') warn.push(tr('radar.standby'));
     if (age > 30) warn.push(tr('radar.stale'));
-    // 畫面時間取自雷達畫面本身的 Time；FURUNO Live Player 標的是 VDR 收到時間（較晚 0–2 秒），兩個都列出才對得上。
-    // No Input 畫面沒有自己的時間，只有收到時間。
-    const clock = (ms) => fmtDT(ms);
-    // A narrow thumbnail shows the short form ("16:00:57 · 13 s before"); the full sentence is its tooltip and
-    // what the enlarged view shows (#78).
-    const full = f.placeholder || f.noTime ? tr('radar.receivedTime', { time: clock(f.recv), seconds: age })
-      : tr('radar.frameTime', { time: clock(f.time), received: clock(f.recv), seconds: age });
-    const short = tr('radar.shortAge', { time: clock(f.placeholder || f.noTime ? f.recv : f.time).slice(11), seconds: age });
+    // The time of the picture stands out, as playback can be a quarter of a minute past it. A narrow thumbnail shows the short form
+    // ("16:00:57 · 13 s before"); the rest is in its tooltip and in the enlarged view (#78).
+    const name = { time: VDRI18n.t('ui.radar.byImage'), recv: VDRI18n.t('ui.radar.byReceipt') }, at = fmtDT(f[field]);
+    const rest = [age && tr('radar.before', { seconds: age }), own && name[second] + ' ' + fmtDT(f[second]).slice(11)].filter(Boolean).map((text) => ' · ' + text).join('');
     const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join(tr('sep.list')) }) : '';
-    return '<span class="rs-full">' + esc(full) + '</span><span class="rs-short" title="' + esc(full) + '">' + esc(short) + '</span>'
+    return '<span title="' + esc(name[field] + ' ' + at + rest) + '"><span class="rs-full">' + esc(name[field]) + ' ' + at.slice(0, 11) + '</span><b class="rs-time">' + at.slice(11, 19) + '<span class="rs-full">' + at.slice(19) + '</span></b>'
+      + (age ? '<span class="rs-short"> · ' + esc(tr('radar.shortAge', { seconds: age })) + '</span>' : '') + '<span class="rs-full">' + esc(rest) + '</span></span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
-      + (f.ownTime != null ? '<span class="rs-full"> · ' + esc(tr('radar.ownTime', { time: clock(f.ownTime) })) + '</span>' : '')
-      + (!f.placeholder && !f.noTime ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
+      + (f.ownTime != null ? '<span class="rs-full"> · ' + esc(tr('radar.ownTime', { time: fmtDT(f.ownTime) })) + '</span>' : '')
+      + (own ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
   }
   // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
   const hlvPending = new Map();
@@ -97,7 +99,7 @@ function create(deps) {
     }
     html('radarBigCap', () => {
       const tags = !u.error && !u.img.hidden && u.shown?.ndp;
-      return '<b>' + esc(screenLabel(u.frames.find((f) => !f.placeholder) || u.frames[0])) + '</b> '
+      return '<b>' + esc(nameOf(u)) + '</b> '
         + radarStateHTML(u, u.shown, tNow() * 1000)
         + (tags ? '<br>' + esc(tr('streams.veeTags')) + ' · ' + esc(Object.entries(tags).map(([k, v]) => k + '=' + v).join(' · ')) : '');
     });
@@ -111,7 +113,15 @@ function create(deps) {
       f.path.split(/[\\/]/).pop() + ' · ' + VDRI18n.t('app.title') + ' v' + BUILD_INFO.version];
     const blob = await captioned(img, img.naturalWidth, img.naturalHeight, lines);
     if (!blob) { u.error = uiError('radar.decode'); u.key = ''; radarTick(tNow()); return; }
-    VDRViewUtil.download(NAME + '_' + screenLabel(f).replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).replace(/[-:]/g, '').replace(' ', '-') + '.png', blob);
+    const file = NAME + '_' + screenLabel(f).replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + fmtDT(f.placeholder || f.noTime ? f.recv : f.time).replace(/[-:]/g, '').replace(' ', '-') + '.png';
+    VDRViewUtil.download(file, blob);
+    tellSaved(u, file);
+  }
+  /** Names the file for some seconds on the picture that was saved: the browser's own sign of a download is easily missed. */
+  function tellSaved(u, file) {
+    const note = radarOpen ? $('radarSaved') : u.saved, words = tr('radar.saved', { file });
+    note.textContent = words;
+    setTimeout(() => { if (note.textContent === words) note.textContent = ''; }, 6000);
   }
   function clearRadar(u) {
     ++u.token; u.key = ''; u.coming = null;
@@ -129,10 +139,11 @@ function create(deps) {
   /** So many pictures may pass while one is read; further on, playback has been moved. */
   const NEAR_PICTURES = 8;
   async function showRadar(u, f, index) {
-    // When playback reaches the next picture, the one on show stays, with its own time, until the new one can replace it.
+    // When playback reaches the next picture, the one on show stays, with its own time, until the new one can replace it. In the enlarged
+    // view so it does on a step to a picture near it, either way: without a picture the buttons would jump away from under the mouse.
     // Where reading takes longer than playback needs from one picture to the next, the one being read is still shown, and then the latest.
-    const from = f && !au.paused && !u.img.hidden && u.shown ? u.frames.lastIndexOf(u.shown, index) : -1, passed = from < 0 ? 0 : index - from;   // −1 also after a jump back
-    if (passed > 0 && passed <= NEAR_PICTURES) { if (u.coming) return; ++u.token; u.coming = f; }
+    const large = radarOpen === u, from = f && (large || !au.paused) && !u.img.hidden && u.shown ? u.frames.indexOf(u.shown) : -1;
+    if (from >= 0 && (large || from < index) && Math.abs(index - from) <= NEAR_PICTURES) { if (u.coming) return; ++u.token; u.coming = f; }
     else { clearRadar(u); u.shown = f; u.error = null; }
     const next = f && !au.paused ? u.frames[index + 1] : null;
     cancelStaleScreens(u, f, next);
@@ -162,7 +173,16 @@ function create(deps) {
   }
   function radarTick(t) {
     const ms = Math.floor(t * 1000 + 0.0005), field = radarClock.value;
-    if (radarOpen) $('radarBigClock').textContent = $('clock').textContent;
+    if (radarOpen) {
+      $('radarBigClock').textContent = $('clock').textContent;
+      beside = neighbours(radarOpen.frames, ms, field, reviewStart(), reviewEnd());
+      ['radarPrev', 'radarNext'].forEach((id, i) => {
+        const button = $(id), off = !beside[i];
+        // Keys pressed on a button that is off would go nowhere: the picture takes them.
+        if (off && button.ownerDocument.activeElement === button) $('radarStage').focus();
+        button.disabled = off;
+      });
+    }
     for (const u of radarUnits) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
@@ -197,7 +217,7 @@ function create(deps) {
     radarTick(tNow());
   }
   radarClock.onchange = () => { setRadarClock(radarClock.value); saveExtra(); };
-  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_') || id === 'radarTabs') htmlBindings.delete(id);
+  for (const id of [...htmlBindings.keys()]) if (id.startsWith('radarCap_') || id.startsWith('radarState_') || id === 'radarTabs' || id === 'radarSwitch') htmlBindings.delete(id);
   $('radarGrid').textContent = ''; $('radarTabs').textContent = ''; $('radarTabs').hidden = true; $('radarDetails').hidden = $('digitalDetails').hidden = true;
   const radarFrames = S.extras?.radar.length ? S.extras.radar : S.screens?.frames || [];
   if (radarFrames.length) {
@@ -210,17 +230,20 @@ function create(deps) {
     const source = f => [f.location, f.source].filter(Boolean).join(' · ');
     for (const member of [...by.keys()].sort()) {
       const frames = by.get(member).sort((a, b) => a.time - b.time || a.recv - b.recv);
-      const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div');
+      const fig = document.createElement('figure'), cap = document.createElement('figcaption'), img = document.createElement('img'), state = document.createElement('div'), saved = document.createElement('div');
       fig.className = 'radar-unit'; fig.dataset.member = member; cap.id = 'radarCap_' + member; state.id = 'radarState_' + member; state.className = 'note radar-state';
       img.alt = ''; img.hidden = true; img.title = tr('radar.enlarge');
       state.tabIndex = -1; // takes the focus after "go to the first screen", whose button the new state replaces
-      fig.append(cap, img, state); grid.append(fig);
-      const unit = { member, frames, img, stateId: state.id, shown: undefined, coming: null, key: '', token: 0, error: null };
+      saved.className = 'radar-saved'; saved.setAttribute('role', 'status');
+      fig.append(cap, img, state, saved); grid.append(fig);
+      const unit = { member, frames, img, saved, stateId: state.id, shown: undefined, coming: null, key: '', token: 0, error: null };
       const real = frames.find((f) => !f.placeholder) || frames[0];
       html(cap.id, () => '<b>' + esc(screenLabel(real)) + '</b> <span class="note" title="' + esc(source(real)) + '">' + esc(source(real)) + '</span>'
         + '<button type="button" class="linkbtn radar-save" data-save title="' + esc(VDRI18n.t('ui.savePictureHint')) + '" aria-label="' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '">⤓<span> ' + esc(VDRI18n.t('ui.savePicture').slice(2)) + '</span></button>');
       img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-labelledby', cap.id);
-      img.onclick = () => { radarOpen = unit; resetZoom(); showRadarBig(); VDRSecond.show(radarDialog, img); radarTick(tNow()); };
+      img.onclick = () => { radarOpen = unit; resetZoom(); html('radarSwitch', screens); showRadarBig(); VDRSecond.show(radarDialog, img); radarTick(tNow()); };
+      // Its shape decides in how many columns the pictures come out largest.
+      img.onload = () => arrange();
       img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ' && !VDRViewUtil.spacePlays(img)) { e.preventDefault(); img.click(); } };
       radarUnits.push(unit);
     }
@@ -283,14 +306,20 @@ function create(deps) {
     $('radarZoomFit').onclick = resetZoom;
     // Playback without leaving the enlarged view: these press the play bar's own buttons.
     $('radarPlay').onclick = () => $('playbtn').click();
-    $('radarBack').onclick = () => /** @type {HTMLElement} */ (document.querySelector('#playbackBar [data-j="-3"]')).click();
-    $('radarFwd').onclick = () => /** @type {HTMLElement} */ (document.querySelector('#playbackBar [data-j="3"]')).click();
-    const switchScreen = d => {
-      const n = radarUnits.length, i = radarUnits.indexOf(radarOpen);
-      radarOpen = radarUnits[(i + d + n) % n]; measure.changed(); resetZoom(); showRadarBig(); radarTick(tNow());
+    // From picture to picture of this screen: they come every 5 to 60 s, so steps of 3 s took many presses.
+    const step = (i) => { if (beside[i]) { seekReport(beside[i][radarClock.value]); radarTick(tNow()); } };
+    $('radarPrev').onclick = () => step(0);
+    $('radarNext').onclick = () => step(1);
+    // The screens by name; more than three are a menu, which keeps the bar on one line.
+    const screens = () => radarUnits.length > 3
+      ? '<select aria-label="' + esc(VDRI18n.t('ui.radarTitle')) + '">' + radarUnits.map((u, k) => '<option value="' + k + '"' + (u === radarOpen ? ' selected' : '') + '>' + esc(nameOf(u)) + '</option>').join('') + '</select>'
+      : radarUnits.map((u, k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (u === radarOpen) + '">' + esc(nameOf(u)) + '</button>').join('');
+    const pick = (u) => {
+      if (u === radarOpen) return;
+      radarOpen = u; measure.changed(); resetZoom(); VDRViewUtil.patch($('radarSwitch'), screens()); showRadarBig(); radarTick(tNow());
     };
-    $('radarPrev').onclick = () => switchScreen(-1);
-    $('radarNext').onclick = () => switchScreen(1);
+    $('radarSwitch').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) pick(radarUnits[+b.dataset.k]); };
+    $('radarSwitch').onchange = (e) => pick(radarUnits[+e.target.value]);
     $('radarSwitch').hidden = radarUnits.length < 2;
     radarDialog.onkeydown = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); radarDialog.close(); return; }
@@ -309,11 +338,11 @@ function create(deps) {
     $('radarDetails').hidden = false;
     $('radarCount').textContent = String(radarUnits.length);
     $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
-    // 幾個畫面時可只看一個。一開始放得下幾張（每張至少 300 px 寬）就顯示幾張，雷達與 ECDIS 各先一張；使用者選過之後照他選的（#78、#160、#238）。
+    // 幾個畫面時可只看一個。一開始放得下幾張（每張至少 300 px 寬）就顯示幾張，雷達與 ECDIS 各先一張；之後只有使用者能換（#78、#160、#238）。
     if (radarUnits.length > 1) {
       // The first click on a screen, and one while all are shown, shows only it; after that each click adds or removes one (one always stays).
       const every = () => new Set(radarUnits.keys());
-      let shown = new Set([0]), chosen = false;
+      let shown = new Set([0]), chosen = false, settled = false;   // settled: the pictures of the start are chosen
       const keys = /** @type {any[]} */ ([...radarUnits.keys(), 'all']), all = () => shown.size === radarUnits.length;
       const render = () => { radarUnits.forEach((u, j) => { grid.children[j].hidden = !shown.has(j); }); grid.classList.toggle('one', shown.size === 1); html('radarTabs', tabs); };
       const choose = (k) => {
@@ -325,18 +354,22 @@ function create(deps) {
       };
       const tabs = () => keys.map((k) => '<button type="button" data-k="' + k + '" aria-pressed="' + (k === 'all' ? all() : !all() && shown.has(k)) + '"'
         + (k === 'all' ? '' : ' title="' + esc(tr('radar.pickHint')) + '"') + '>'
-        + esc(k === 'all' ? tr('radar.all') : screenLabel(radarUnits[k].frames.find((f) => !f.placeholder) || radarUnits[k].frames[0])) + '</button>').join('');
-      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); chosen = true; radarTick(tNow()); } };
+        + esc(k === 'all' ? tr('radar.all') : nameOf(radarUnits[k])) + '</button>').join('');
+      $('radarTabs').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { choose(b.dataset.k === 'all' ? 'all' : +b.dataset.k); chosen = true; arrange(); radarTick(tNow()); } };
       $('radarTabs').hidden = false; render();
-      const kinds = radarUnits.map(u => /ECDIS/.test(screenLabel(u.frames.find(f => !f.placeholder) || u.frames[0])));
+      const kinds = radarUnits.map(u => /ECDIS/.test(nameOf(u)));
       const before = radarUnits.map((_, j) => kinds.slice(0, j).filter(kind => kind === kinds[j]).length);
       const order = [...radarUnits.keys()].sort((a, b) => before[a] - before[b] || a - b);
       arrange = () => {
         const width = grid.clientWidth, height = grid.clientHeight;
-        if (chosen || !width) return;
-        const columns = Math.max(1, Math.floor((width + 8) / 308)), rows = Math.max(1, Math.floor(height / (width / columns * 0.6 + 26)));
-        const fit = order.slice(0, columns * rows);
-        if (fit.length !== shown.size || !fit.every(k => shown.has(k))) { shown = new Set(fit); render(); radarTick(tNow()); }
+        if (!width) return;
+        // As many as have room at the start. From then on a larger panel has larger pictures, not more of them, and one made low by an open tab loses none.
+        if (!settled) {
+          const columns = Math.max(1, Math.floor((width + 8) / 308)), rows = Math.max(1, Math.floor(height / (width / columns * 0.6 + 26)));
+          settled = true; shown = new Set(order.slice(0, columns * rows)); render(); radarTick(tNow());
+        }
+        const shapes = [...shown].map(k => { const { naturalWidth: w, naturalHeight: h } = radarUnits[k].img; return w ? h / w : 0.75; });
+        grid.style.gridTemplateColumns = 'repeat(' + columnsFor(shown.size, width, height, Math.max(...shapes)) + ',minmax(0,1fr))';
       };
       if (typeof ResizeObserver === 'function') new ResizeObserver(() => arrange()).observe(grid);
     }
@@ -347,6 +380,20 @@ function create(deps) {
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
   return { tick: radarTick, blob: radarBlob, arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+}
+/** The pictures to go to before and after the one shown at a time, null where the period has none: of several with one time only the last is ever shown, and one from before the period only at its start. */
+function neighbours(frames, ms, field, start, end) {
+  const i = VDRViewUtil.lastAtOrBefore(frames, ms, field), now = i < 0 ? -Infinity : frames[i][field], next = frames[i + 1];
+  let j = i - 1;
+  while (j >= 0 && frames[j][field] === now) j--;
+  return [now > start && frames[j] || null, next && next[field] <= end ? next : null];
+}
+/** In how many columns n pictures, `shape` times as high as wide, come out largest: 8 px lie between them, and 26 px under each for its name and time. */
+function columnsFor(n, width, height, shape) {
+  const size = (across) => Math.min((width + 8) / across - 8, ((height + 8) / Math.ceil(n / across) - 34) / shape);
+  let best = 1;
+  for (let across = 2; across <= n; across++) if (size(across) > size(best)) best = across;
+  return best;
 }
 /** Lines no wider than `width`, broken at spaces where there are any. */
 function wrapText(text, width, measure) {
@@ -373,5 +420,5 @@ function captioned(picture, w, h, lines) {
   rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
   return new Promise(done => canvas.toBlob(done, 'image/png'));
 }
-return { create, wrapText, captioned };
+return { create, neighbours, columnsFor, wrapText, captioned };
 })();

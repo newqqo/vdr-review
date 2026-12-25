@@ -1331,10 +1331,9 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   // ---- 事件筆記與「記下此刻」（view_notes.js）----
   const notes = VDRNotes.create({ ...view, player: () => au, channel: () => sel.value, changed: () => { saveExtra(); draw(tNow()); queueSeq(); } });
 
-  const MLAT = 111132;
   const ownMid = own.length ? own[Math.floor(own.length / 2)] : [0, 22.6, 120.3];
   // ---- 候選對方船與船體模擬（view_vessels.js）----
-  const vessels = VDRVesselsView.create({ ...view, ais, ownM, ownSt, own, ownHdgAt, MLAT,
+  const vessels = VDRVesselsView.create({ ...view, ais, ownM, ownSt, own, ownHdgAt,
     afterModel: () => { resetGhosts(); drawOtherStatic(); tick(); aisNote(); } });
   const { osel, names, aisSources, usedSource, refreshCandidates, candidateLabels, otherChanged, dims, recalc, renderSetSummary, hAt } = vessels;
 
@@ -1369,7 +1368,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const chooseOther = (m) => { if (osel.value !== m && vessels.choose(m)) osel.dispatchEvent(new Event('change')); };
 
   // ---- 地圖（view_map.js）----
-  const mapView = VDRMapView.create({ ...view, ownM, own, ownAt, ownMid, MLAT, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
+  const mapView = VDRMapView.create({ ...view, ownM, own, ownAt, ownMid, ownHdgAt, ownMotion, BASEMAPS, rememberBasemap, chartName, chartFrames,
     osel, names, aisSources, stations: ais.stations, otherTrack: vessels.otherTrack, dims, samples: vessels.samples, hAt, chooseOther });
   const { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, mapLabels, tileSt, resetGhosts } = mapView;
 
@@ -1495,7 +1494,7 @@ async function startMain({ W0, W1, nav, ais, CHS, store }) {
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
-  const targets = VDRTargets.create({ ...view, ais, nav, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther });
+  const targets = VDRTargets.create({ ...view, au, ais, nav, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther });
   const ship = VDRShipView.create({ ...view, nav, ownReports, ownAge, conningRows: conning.rows, conningValue: conning.value, showAlerts: events.showAlerts });
   const { tick: shipTick, shipState } = ship;
 

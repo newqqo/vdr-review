@@ -922,23 +922,25 @@ def check_sound(page, t0: int) -> dict:
 
 
 def check_targets(page, t0: int) -> dict:
-    """The AIS target table: range against the generator's own geometry, sorting, the CPA limits and choosing a vessel (#150)."""
+    """The AIS target table: range against the generator's own geometry, sorting, the CPA limits and choosing a vessel (#150). None is within a mile, so there is no distance between hulls."""
     seek(page, t0 + 30_000)
     page.locator("#toolDock [data-tab=targets]").click()
     lines = page.locator("table.targets tbody tr")
     page.wait_for_function("document.querySelectorAll('table.targets tbody tr').length === 3")
     page.wait_for_timeout(200)  # opened before: the rows of that moment stay until the panel's toggle event
-    table = lambda: {row[1]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
+    table = lambda: {row[2]: row for row in lines.evaluate_all("rows => rows.map(r => [...r.cells].map(c => c.textContent))")}
     shown, own = table(), SAMPLE._own_position(30)
     for target in SAMPLE.TARGETS:
         row, there = shown[str(target[0])], SAMPLE.target_state(target, 30)
         y = (there[0] - own[0]) * 60
         x = (there[1] - own[1]) * 60 * math.cos(math.radians(own[0]))
-        assert row[0] == target[1] and abs(float(row[2]) - math.hypot(x, y)) < 0.02, (row, math.hypot(x, y))
-        assert abs(float(row[3].rstrip("°")) - math.degrees(math.atan2(x, y)) % 360) < 1, row
-        assert float(row[6]) == target[6] and row[8] == "貨船" and row[10] == "SYNTHETIC PORT", row
-    ranges = lambda: [float(v) for v in lines.locator("td:nth-child(3)").all_text_contents()]
-    assert ranges() == sorted(ranges()), ranges()
+        assert row[0] == target[1] and row[1] == "—" and abs(float(row[3]) - math.hypot(x, y)) < 0.02, (row, math.hypot(x, y))
+        assert abs(float(row[4].rstrip("°")) - math.degrees(math.atan2(x, y)) % 360) < 1, row
+        assert float(row[7]) == target[6] and row[9] == "貨船" and row[11] == "SYNTHETIC PORT", row
+    ranges = lambda: [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
+    assert ranges() == sorted(ranges()) and page.locator("table.targets th[data-k=hull]").get_attribute("aria-sort") == "ascending", ranges()
+    page.locator("table.targets th[data-k=range] button").click()
+    assert ranges() == sorted(ranges()) and page.locator("table.targets th[data-k=range]").get_attribute("aria-sort") == "ascending", ranges()
     page.locator("table.targets th[data-k=range] button").click()
     assert ranges() == sorted(ranges(), reverse=True) and page.locator("table.targets th[data-k=range]").get_attribute("aria-sort") == "descending"
     red = lambda: page.locator("table.targets tr.close").count()
@@ -955,37 +957,38 @@ def check_targets(page, t0: int) -> dict:
     page.locator("#other").evaluate("(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", other)
     closest = check_closest(page, t0)
     page.locator("#toolDock [data-tab=event]").click()
-    return {**{mmsi: row[2:6] for mmsi, row in shown.items()}, "closest": closest}
+    return {**{mmsi: row[3:7] for mmsi, row in shown.items()}, "closest": closest}
 
 
-# 400 invented vessels in a table of their own: only the rows in sight are written every second (#231).
+# 400 invented vessels in a table of their own: only the rows in sight are written every second (#231). Those within a mile have the distance between the hulls.
 MANY_TARGETS = r"""async () => {
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:320px;z-index:9999;background:#fff';
   host.innerHTML = '<details id="targetDetails" open><summary></summary><div class="tool-scroll" style="height:280px"><div id="targetList"></div></div></details>';
   document.body.append(host);
-  const COUNT = 400, vdr = {}, names = {}, details = {}, own = [], other = { value: '' }, source = { value: '' };
-  for (let s = 0; s <= 200; s += 1) own.push({ t: s * 1000, lat: 23, lon: 120 });
+  const COUNT = 400, vdr = {}, names = {}, details = {}, statics = {}, own = [], other = { value: '' }, source = { value: '' };
+  for (let s = 0; s <= 200; s += 1) own.push([s * 1000, 23, 120]);
   for (let i = 0; i < COUNT; i += 1) {
     const mmsi = String(100000001 + i), away = 0.004 + i * 0.0005, drift = (i % 7 - 3) * 0.00001;
-    names[mmsi] = 'TARGET ' + i;
+    names[mmsi] = 'TARGET ' + i; statics[mmsi] = { A: 40, B: 10, C: 5, D: 5 };
     vdr[mmsi] = Array.from({ length: 40 }, (_, k) => [k * 5000 + i, 23 + away + drift * k * 5, 120, 5 + i % 9, i % 2 ? 180 : 0]);
   }
   let now = 100;
   const view = VDRTargets.create({
     $: id => id === 'aisSource' ? source : host.querySelector('#' + id), tr: key => key, esc: text => text, fmtClock: String, fmtDT: String, S: { csv: null }, tz: () => 0,
-    queryMs: t => t * 1000, tNow: () => now, reviewStart: () => 0, reviewEnd: () => 200000, seekReport() {}, ais: { statics: {}, details }, nav: { points: {} }, ownReports: own,
-    ownHdgAt: () => null, dims: () => null, names, aisSources: { vdr, gatehouse: {} }, osel: other, chooseOther() {},
+    queryMs: t => t * 1000, tNow: () => now, reviewStart: () => 0, reviewEnd: () => 200000, seekReport() {}, au: { paused: true }, ais: { statics, details }, nav: { points: {} }, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })),
+    ownAge: 60000, ownHdgAt: () => 0, dims: () => ({ A: 60, B: 20, C: 8, D: 8 }), names, aisSources: { vdr, gatehouse: {} }, osel: other, chooseOther() {},
   });
   const pane = host.querySelector('.tool-scroll'), rows = () => [...host.querySelectorAll('tbody tr')], frame = () => new Promise(requestAnimationFrame);
   const text = row => [...row.cells].map(c => c.textContent).join('|') + '#' + row.className;
   const inSight = () => { const p = pane.getBoundingClientRect(); return rows().map((row, i) => [row.getBoundingClientRect(), i]).filter(([b]) => b.bottom > p.top && b.top < p.bottom).map(([, i]) => i); };
   // What a whole drawing of this second gives.
-  const whole = () => { const top = pane.scrollTop, by = host.querySelector('th[data-k=range] button'); by.click(); by.click(); pane.scrollTop = top; return rows().map(text); };
+  const whole = () => { const top = pane.scrollTop, by = host.querySelector('th[data-k=hull] button'); by.click(); by.click(); pane.scrollTop = top; return rows().map(text); };
   const differ = (a, b, where) => where.filter(i => a[i] !== b[i]).length;
   view.tick(now);
   const head = [...host.querySelectorAll('th')].map(c => Math.round(c.getBoundingClientRect().left)), first = [...rows()[0].cells].map(c => Math.round(c.getBoundingClientRect().left));
-  const out = { rows: rows().length, columns: head.join() === first.join(), cut: rows().slice(0, 8).flatMap(r => [...r.cells]).filter(c => c.scrollWidth > c.clientWidth).length, places: [] };
+  const hulls = rows().map(r => r.cells[1].textContent).filter(text => text !== '—').map(Number);
+  const out = { rows: rows().length, hulls: hulls.length, nearest: hulls[0], sorted: hulls.every((v, i) => !i || v >= hulls[i - 1]), columns: head.join() === first.join(), cut: rows().slice(0, 8).flatMap(r => [...r.cells]).filter(c => c.scrollWidth > c.clientWidth).length, places: [] };
   for (const top of [0, 3000, 1e6]) {
     pane.scrollTop = top; await frame(); await frame();
     for (let i = 0; i < 4; i += 1) { now += 7; view.tick(now); }
@@ -1007,6 +1010,8 @@ def check_many_targets(page) -> dict:
     """With hundreds of vessels the rows in sight are always right, and the others are brought up to date when they are looked at or shortly after (#231)."""
     out = page.evaluate(MANY_TARGETS)
     assert out["rows"] == 400 and out["columns"] and not out["cut"], out
+    # The first one lies ahead, 0.001° (111 m) from antenna to antenna: 60 m to the own bow and 10 m to her stern are between them.
+    assert out["hulls"] == 26 and out["nearest"] == 41 and out["sorted"], out
     assert all(place["seen"] >= 6 and place["wrong"] == 0 and place["later"] > 300 and place["order"] for place in out["places"]), out
     assert out["scrolled"] == 0 and out["waiting"] > 300 and out["settled"] == 0, out
     return out
@@ -1030,13 +1035,13 @@ def check_closest(page, t0: int) -> dict:
         every = 30 if target[7] == 1 else 6
         least = [min(miles(first + s / 2) for s in range(2 * int(length - cut))) for cut in (0, every + 2)]
         # The hulls are nearer than the antennas by at most both lengths; only within a mile of the antenna are they laid out.
-        hull = None if cells[2] == "—" else float(cells[2])
+        hull = None if cells[1] == "—" else float(cells[1])
         assert cells[0] == target[1] and least[0] - 0.02 < float(cells[3]) < least[1] + 0.05 and abs(miles(at) - float(cells[3])) < 0.02, (cells, least, at)
         assert hull is None or float(cells[3]) * 1852 - 500 < hull < float(cells[3]) * 1852, cells
         # Still coming nearer when the period ends: said beside the time.
         closing = miles(first + length - 60) - miles(first + length) > 0.5 / 60 and at > first + length - every - 2
         assert ("仍在接近" in cells[4]) == closing, (cells, at, first + length)
-        rows[mmsi] = cells[2:5]
+        rows[mmsi] = [cells[1], *cells[3:5]]
     shown = [float(v) for v in lines.locator("td:nth-child(4)").all_text_contents()]
     assert shown == sorted(shown)
     pick = next(m for m in rows if m != before)
@@ -1073,10 +1078,12 @@ def check_values_and_picture(page, t0: int) -> dict:
     curves, name = Path(download.value.path()).read_bytes(), download.value.suggested_filename
     width, height = (int.from_bytes(curves[i:i + 4], "big") for i in (16, 20))
     assert curves[1:4] == b"PNG" and width == size[0] and height > size[1] + 100 and "_航行曲線_20300101-16" in name and name.endswith(".png"), (name, width, height, size)
+    assert page.locator("#valuesNote").inner_text() == "已下載 " + name, page.locator("#valuesNote").inner_text()
     page.locator("#radarTabs [data-k='all']").click()
     radar_ready(page, 2)
     with page.expect_download() as download:
         page.locator(".radar-unit .radar-save").first.click()
+    assert page.locator(".radar-unit .radar-saved").first.inner_text() == "已下載 " + download.value.suggested_filename, "the file is named on the picture"
     picture = base64.b64encode(Path(download.value.path()).read_bytes()).decode()
     same = page.evaluate("""async data => { const shown = document.querySelector('.radar-unit img'), saved = new Image(); saved.src = 'data:image/png;base64,' + data; await saved.decode();
       const w = shown.naturalWidth, h = shown.naturalHeight, pixels = image => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(image, 0, 0); return x.getImageData(0, 0, w, h).data; };

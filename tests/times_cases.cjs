@@ -56,15 +56,15 @@ const cases = {
     const read = (off, late = 5000) => { try { const r = F.parseRadar(picture(T + late, T + late + off * 1000), 'x', T); return [(r.time - r.recv) / 1000, !!r.noTime, r.ownTime == null ? null : (r.ownTime - r.recv) / 1000, r.placeholder]; } catch (e) { return e.i18nKey; } };
     return { right: read(-2), minute: read(60), more: read(70), slow: read(-300), local: read(28800), received: read(0, 90000), both: read(-90, 90000) };
   },
-  // While playing, a jump back to one of the first pictures: the later one does not stay on show until that is read; the next one in turn does.
+  // While playing, a jump back to one of the first pictures: the later one does not stay on show until that is read; the next one in turn does. Paused none stays, but in the enlarged view one near it, either way.
   jumpBack() {
     const view = fs.readFileSync(src('view_radar.js'), 'utf8'), a = view.indexOf('  const NEAR_PICTURES'), body = view.slice(a, view.indexOf('  function radarTick(t)', a));
-    const run = (from, to) => {
+    const run = (from, to, paused = false, large = false) => {
       const frames = Array.from({ length: 40 }, (_, i) => ({ i })), u = { frames, img: { hidden: false }, shown: frames[from], coming: null, token: 0 };
-      Function('au', 'clearRadar', 'cancelStaleScreens', 'radarBlob', 'URL', 'radarFailed', 'uiError', 'radarTick', 'tNow', body + 'return showRadar;')({ paused: false }, x => { x.img.hidden = true; x.coming = null; }, () => {}, () => new Promise(() => {}))(u, frames[to], to);
+      Function('au', 'radarOpen', 'clearRadar', 'cancelStaleScreens', 'radarBlob', 'URL', 'radarFailed', 'uiError', 'radarTick', 'tNow', body + 'return showRadar;')({ paused }, large ? u : null, x => { x.img.hidden = true; x.coming = null; }, () => {}, () => new Promise(() => {}))(u, frames[to], to);
       return u.img.hidden ? null : u.shown.i;
     };
-    return { next: run(6, 7), few: run(1, 8), back: run(6, 2), first: run(30, 0), far: run(3, 30) };
+    return { next: run(6, 7), few: run(1, 8), back: run(6, 2), first: run(30, 0), far: run(3, 30), paused: run(6, 7, true), large: [[6, 7], [6, 5], [3, 30]].flatMap(([from, to]) => [run(from, to, true, true), run(from, to, false, true)]) };
   },
   // Buttons drawn anew: the focus stays with the keyboard, on the same one or the nearest before it, and is left alone after a click.
   focus() {
