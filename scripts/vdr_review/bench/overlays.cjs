@@ -9,12 +9,10 @@ module.exports=async function overlays(hours,{series,section,measure,stamp,outpu
   let history='';
   try{history=section('const history = [];\n  function ownHistory()','// The grid follows the basemap');}catch{}
   const create=Function('track','TZ','W0',[
-    'const S={csv:{tracks:{own:track}}},ownM="own",tz=()=>TZ,pad=n=>String(n).padStart(2,"0"),map=Object.assign([],{on(){},hasLayer:g=>map.includes(g)}),ownMid=[0,0,180];',
+    'const S={csv:{tracks:{own:track}}},ownM="own",tz=()=>TZ,{esc}=VDRViewUtil,fmtDT=ms=>VDRViewUtil.dateTime(ms,TZ),map=Object.assign([],{on(){},hasLayer:g=>map.includes(g)}),ownMid=[0,0,180];',
     section('  const near = (lat, lon)','  const map = L.map('),
     'const layerControl={addOverlay(g,name){over[name]=g}};',
     "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
-    section('function fmtDT(ms)', 'function parseDT(s)'),
-    section('const esc = (v) => String(v ??', '// 聲道名稱'),
     // The points of a day are a group inside the group of the day.
     'const L={layerGroup:()=>({marks:[],clearLayers(){this.marks.length=0},addTo(to){if(to===map)map.push(this);else to.marks=this.marks;return this}}),',
     'polyline:(coords,style)=>({addTo(g){g.line=[coords,style]}}),',

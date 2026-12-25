@@ -29,8 +29,7 @@ const cases = {
   // How long something lasted: rounded before it is split into minutes and seconds.
   lengths() {
     const tr = (key, p) => key === 'days' ? p.days + ' d' : (key === 'duration' ? p.minutes + ' min ' : '') + p.seconds + ' s';
-    const { fmtDur, fmtOffset } = Function('tr', cut('const fmtDur = ', '// 句內日期是 GPS') + 'return { fmtDur, fmtOffset };')(tr);
-    return { lasted: [0.25, 59.94, 59.96, 119.968, 239.97, 3600, 259230].map(fmtDur), off: [-0.5, 75, -86460.2].map(fmtOffset) };
+    return { lasted: [0.25, 59.94, 59.96, 119.968, 239.97, 3600, 259230].map(s => U.duration(s, tr)), off: [-0.5, 75, -86460.2].map(s => U.difference(s, tr)) };
   },
   digits() {
     return ['1159', ' 115930 ', '11:59', '0010', '123', '12345', '2030-01-01 1159', '+90', '', '１１５９', '１１：５９：３０'].map(R.withColons);

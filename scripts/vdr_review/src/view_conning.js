@@ -5,16 +5,17 @@
 // rudder, order and speed inputs of FURUNO and HLD-B (inputs.js), used where the recording has no RSA, ROR or RPM.
 const VDRConningView = (() => {
 'use strict';
+const node = typeof module !== 'undefined' && module.exports;
+const { lastT, signed, sourceNames, paired, telegraphKey } = node ? require('./view_util.js') : VDRViewUtil;
 /**
- * Builds the conning rows; tick(t) shows the latest report at or before t.
- * @param {VDRViewContext & { nav?: any }} deps `nav`: merged navigation data (nmea.js navSeries)
+ * The rows of the panel, each with its label and its value at a moment, and the words for codes and pumps. Needs no page.
+ * @param {Record<string, any[]>} CV the values of conning.js by kind
+ * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel'>} names
  */
-function create(deps) {
-  const { $, tr, esc, html, sourceLabel, S, queryMs, tNow, nav } = deps;
-  const { lastT, signed, sourceNames, paired, telegraphKey } = VDRViewUtil;
+function rowsOf(CV, { tr, sourceLabel }) {
   // ---- 操船資料（舵、俥鐘、側推器、轉向率、風、水深）：各儀器送給 VDR 的數值，依 IEC 61162-1 解讀，不是本工具計算 ----
   // 顯示播放位置當下或之前最近的一筆；超過一段時間沒有新資料就註明幾秒前。
-  const CV = S.conning?.values || {}, CODES = {
+  const CODES = {
     lever: ['00', '01', '02', '03', '04', '05', '11', '12', '13', '14', '15'], sub: ['20', '30', '40'], loc: ['B', 'P', 'S', 'C', 'E', 'W'],
     mode: ['M', 'S', 'H', 'T', 'R'], unit: ['M', 'N', 'K', 'S'] };
   const coded = (group, code) => code === '' || code == null ? '' : CODES[group].includes(code) ? tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code) : code;
@@ -194,6 +195,15 @@ function create(deps) {
   };
   // 兩個來源同時送同一種資料時，面板各列一列。
   const panelRows = conningRows.flatMap(row => row.each ? row.each.map(({ which, value }) => ({ ...row, label: () => tr('conn.of', { label: row.label(), which: which() }), value })) : [row]);
+  return { rows: conningRows, panelRows, value: conningValue, coded, pumpText };
+}
+/**
+ * Builds the conning rows; tick(t) shows the latest report at or before t.
+ * @param {VDRViewContext & { nav?: any }} deps `nav`: merged navigation data (nmea.js navSeries)
+ */
+function create(deps) {
+  const { $, tr, esc, html, sourceLabel, S, queryMs, tNow, nav } = deps;
+  const CV = S.conning?.values || {}, { rows: conningRows, panelRows, value: conningValue, coded, pumpText } = rowsOf(CV, deps);
   function conningHTML(ms) {
     return panelRows.map((row) => {
       const v = conningValue(row, ms);
@@ -219,5 +229,6 @@ function create(deps) {
   panel.ontoggle = () => conningTick(tNow());
   return { tick: conningTick, rows: conningRows, value: conningValue, coded, pumpText };
 }
-return { create };
+return { create, rowsOf };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = VDRConningView;

@@ -16,6 +16,7 @@ from build import main, page_template  # noqa: E402
 
 SRC = ROOT / "scripts/vdr_review/src"
 VESSELS = (SRC / "view_vessels.js").as_posix()
+LOCAL = "require(" + json.dumps((SRC / "local.js").as_posix()) + ")"
 
 
 def source_of(name):
@@ -112,9 +113,7 @@ const how={from:T0,to:T0+3000,heads:['Time','UTC','Source','Sentence'],local:ms=
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_prehashed_recording_identity_uses_original_full_path_order_for_collisions():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    snippet = source[source.index("async function recordingIdentity("):source.index("\n$('loadbtn').onclick")]
-    code = "const VDR=require(" + json.dumps((ROOT / "scripts/vdr_review/src/vdr.js").as_posix()) + ");" + r"""
+    code = "const {recordingIdentity}=" + LOCAL + ";" + r"""
 const sha256=async bytes=>JSON.parse(Buffer.from(bytes).toString());
 const paths=['z/x/y/z','a/x/y/z','b\\x\\y\\z','q/internal_STORAGE/x/y/z',
   'z/short','a/short','short','x/y/z','f/a//b','f/a//b','/z/z','a/b/'];
@@ -123,9 +122,8 @@ const expected=files.slice().sort((a,b)=>a.path.localeCompare(b.path)).map(f=>{
   const p=f.path.replace(/\\/g,'/').split('/'),i=p.length-3;
   return [p.slice(i>0&&p[i-1].toLowerCase()==='internal_storage'?i-1:i).join('/'),f.size,f.start,'log',f.sha256];
 }).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
-""" + snippet + """
 const calls=[];
-recordingIdentity({audio:{},logs:files},(i,n)=>calls.push([i,n])).then(data=>{
+recordingIdentity({audio:{},logs:files},sha256,(i,n)=>calls.push([i,n])).then(data=>{
   console.log(JSON.stringify([JSON.stringify(data)===JSON.stringify({version:2,inventory:expected}),calls]));
 });
 """
@@ -135,10 +133,7 @@ recordingIdentity({audio:{},logs:files},(i,n)=>calls.push([i,n])).then(data=>{
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_recording_identity_covers_middle_audio_and_all_logs_but_not_root_name():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("async function recordingIdentity(")
-    end = source.index("\n$('loadbtn').onclick", start)
-    code = "const VDR=require(" + json.dumps((ROOT / "scripts/vdr_review/src/vdr.js").as_posix()) + ");" + """
+    code = "const Local=" + LOCAL + ";" + """
 const crypto=require('node:crypto');
 const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');
 function file(path,text,start=0,codec='g726'){
@@ -151,7 +146,7 @@ function recording(root='copy',middle='middle',log='navigation'){
  file(root+'/Audio/202610230900/A1020000.dat','last',120000)]},
  logs:[file(root+'/Log/202610230900/L0000000.log',log,0,'log')]};
 }
-""" + source[start:end] + """
+const recordingIdentity=(cls,onProgress)=>Local.recordingIdentity(cls,sha256,onProgress);
 (async()=>{
  const progress=[],a=recording(),base=await recordingIdentity(a,(n,t)=>progress.push([n,t]));
  const renamed=await recordingIdentity(recording('different-copy-nameLog'),()=>{});
@@ -174,14 +169,12 @@ function recording(root='copy',middle='middle',log='navigation'){
 
 
 def test_the_same_files_in_a_renamed_folder_are_the_same_recording():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    part = source[source.index("async function recordingContents("):source.index("\n$('loadbtn').onclick")]
-    code = r"""
+    code = "const Local=" + LOCAL + ",ReviewState=require(" + json.dumps((SRC / "review_state.js").as_posix()) + ");" + r"""
 const crypto=require('node:crypto'),sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');
 const stored=new Map(),localStorage={get length(){return stored.size;},key:i=>[...stored.keys()][i]??null,getItem:k=>stored.get(k)??null,setItem:(k,v)=>{stored.set(k,v);}};
 const file=(folder,name,text,start)=>({path:folder+'/2030010100/'+name,start,sha256:crypto.createHash('sha256').update(text).digest('hex')});
 const recording=(folder,start=1000,text='one')=>({audio:{M1:[file(folder,'M1.ogg',text,start),file(folder,'M1b.ogg','two',61000)]},logs:[file(folder,'log.dat','log',0)]});
-""" + part + r"""
+const earlierIdentity=(contents,identity)=>ReviewState.earlierIdentity(()=>localStorage,contents,identity),recordingContents=cls=>Local.recordingContents(cls,sha256);
 (async()=>{
  const base=await recordingContents(recording('VDR')),same=[];
  for(const r of [recording('VDR copy'),recording('out/VDR')])same.push(await recordingContents(r)===base);
@@ -202,12 +195,10 @@ const recording=(folder,start=1000,text='one')=>({audio:{M1:[file(folder,'M1.ogg
 
 
 def test_large_local_index_build_can_yield_without_reordering_or_losing_metadata():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    js = source[source.index("async function indexFiles("):source.index("const MAX_INDEXED_SCREENS")]
-    result = subprocess.run([NODE, "-"], input=js + """
+    result = subprocess.run([NODE, "-"], input="const {indexFiles}=" + LOCAL + ";" + """
 const assert=require('node:assert/strict');
 let count=0;
-const VDRProject={createYieldPoint:()=>()=>Promise.resolve().then(()=>count++)};
+global.VDRProject={createYieldPoint:()=>()=>Promise.resolve().then(()=>count++)};
 const a={path:'x',codec:'aac',sha256:'a',rate:8000,start:0,duration:2,frames:16,recordedTimestamp:'stamp'};
 const b={path:'y',sha256:'b',furunoBlock:{id:4}};
 const original={audio:{A1:[a,b]},logs:[b,{path:'l',sha256:'c'}]};
@@ -514,10 +505,10 @@ const fieldTime=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>
 
 
 def test_csv_track_daily_overlays_keep_original_day_keys_order_and_all_positions():
-    app, view = source_of("app.js"), source_of("view_map.js")
+    view = source_of("view_map.js")
     group = view[view.index("    const byDay = {}"):view.index("    const winDay = fmtDT(")]
     sort = view[view.index("Object.entries(byDay)"):].split(") {", 1)[0]
-    code = "const pad=n=>String(n).padStart(2,'0');let TZ;const tz=()=>TZ;\n" + app[app.index("function fmtDT(ms)"):app.index("function parseDT(")]
+    code = "let TZ;const tz=()=>TZ,{dateTime}=require(" + json.dumps((SRC / "view_util.js").as_posix()) + "),fmtDT=ms=>dateTime(ms,TZ);\n"
     code += """
 const assert=require('node:assert/strict'),ownM='track';
 const dates=[Date.UTC(100,0,1),Date.UTC(999,11,31),0,Date.UTC(2000,1,29),Date.UTC(9999,11,31)];
@@ -621,7 +612,7 @@ console.log(JSON.stringify([summary(null),summary({frames})]));
 
 def test_screen_captions_follow_the_source_a_screen_names_itself():
     app = source_of("app.js")
-    label = app[app.index("const SOURCE_ECDIS ="):app.index("// 先取到 0.1 秒再拆時分秒")]
+    label = app[app.index("const SOURCE_ECDIS ="):app.index("// 聲道名稱：JCY-1800")]
     code = "const tr=(k,p)=>p?k+' '+JSON.stringify(p):k;\n" + label + """
 console.log(JSON.stringify([
  {vendor:'furuno',member:'radar2_4',source:'ECDIS.1'}, {vendor:'furuno',member:'radar0_0',source:'.1'},
@@ -926,11 +917,9 @@ console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen_near_the_window():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    start = source.index("const MAX_INDEXED_SCREENS")
-    end = source.index(chr(10) + "}" + chr(10), source.index("function validScreenEntry(")) + 3
     own_start = source.index("  const covered = (fixes, from, to) =>")
     own_end = source.index(chr(10), source.index("  const byAis =", own_start)) + 1
-    code = source[start:end] + """
+    code = "const {validScreenEntry}=" + LOCAL + ";" + """
 const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
 const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...good.frame,image:{offset:44,length:80}}},
  {...good,frame:{...good.frame,recv:'5'}},{...good,frame:{...good.frame,charts:null}},{...good,frame:null}];
@@ -1218,7 +1207,7 @@ function seek(t){now=t;radarTick(t)}
 def test_screen_verification_bounds_the_whole_batch_and_disposes_the_pool_on_errors():
     source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
     inventory = source[source.index("    S.screens = null;"):source.index("    S.extras = extras;")]
-    read = source[source.index("async function readScreenFile("):source.index("async function recordingIdentity(")]
+    read = source[source.index("async function readScreenFile("):source.index("async function knownAs(")]
     code = r"""
 const assert=require("node:assert/strict"), VDR=require("./scripts/vdr_review/src/vdr.js");
 const VDRI18n={getLocale:()=>"en"}, workerLimit=3, INTEGRITY_WORKER_SRC='test';
@@ -1239,7 +1228,7 @@ const VDRWorkers={source:text=>text,createPool(url,limit){
  },close(){closed++}};
 }};
 async function load(sizes, fatal=false) {
- const guard=0,W0=1000,W1=2000,bar={style:{}},text=()=>{},validScreenEntry=()=>false;
+ const guard=0,W0=1000,W1=2000,bar={style:{}},text=()=>{},VDRLocal={validScreenEntry:()=>false};
  const S={cls:{screens:sizes.map((size,i)=>({size,md5:i,hldb:true,path:String(i),start:W0,
    file:{async arrayBuffer(){
      if(fatal)throw Object.assign(Error("changed"),{i18nKey:"core.stream.hashMismatch"});

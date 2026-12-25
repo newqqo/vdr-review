@@ -60,6 +60,8 @@ declare const VDRSeek: typeof import('../src/view_seek.js');
 declare const VDRTrend: typeof import('../src/view_trend.js');
 declare const VDRMeasure: typeof import('../src/measure.js');
 declare const VDRGauges: typeof import('../src/view_gauges.js');
+declare const VDRConningView: typeof import('../src/view_conning.js');
+declare const VDRShipView: typeof import('../src/view_ship.js');
 declare const VDRMoves: typeof import('../src/view_moves.js');
 declare const VDRMp4: typeof import('../src/mp4.js');
 declare const VDRStart: typeof import('../src/start.js');

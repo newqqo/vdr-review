@@ -39,8 +39,7 @@ module.exports=async function index(hours,{measure,times,stamp,outputs,counts,ep
   }
   const fresh=await run('aac',()=>VDR.indexEntries(entries,progress(),{hash}));
   assert.equal(reads,entries.length);
-  const indexFiles=Function(section('const codecName =', 'const MAX_INDEXED_SCREENS')+'\nreturn indexFiles;')();
-  const files=await run('aacSaveIndex',()=>indexFiles(fresh));
+  const files=await run('aacSaveIndex',()=>VDRLocal.indexFiles(fresh));
   outputs.aacIndex=stamp(files);
   const lookup=Function('cached',section('const known = cached ?', 'const dirbar =')+'\nreturn known;');
   const known=await run('aacLookup',()=>lookup({files}));

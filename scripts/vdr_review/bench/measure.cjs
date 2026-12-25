@@ -63,10 +63,11 @@ const build={version:'1.14.0',commit:'0000000',source_digest:'000000000000',buil
 vm.runInThisContext(modules.replace(/^const BUILD_INFO=.*?;\n/,'const BUILD_INFO='+JSON.stringify(build)+';\n'),{filename:'page.js'});
 assert.deepEqual(vm.runInThisContext('BUILD_INFO'),build);
 const audioSupport=section('const WORKER_URL =',"\n$('loadbtn').onclick");
-const {decodeChannel,recordingIdentity,hlvDecode,hlvLane,warmG726,warmCodec}=Function(
+const recordingIdentity=(cls,onProgress)=>VDRLocal.recordingIdentity(cls,VDRProject.sha256,onProgress);
+const {decodeChannel,hlvDecode,hlvLane,warmG726,warmCodec}=Function(
   "const uiError=(key,params)=>Object.assign(new Error(key),params);\n"+audioSupport+
   "\nconst warmCodec=typeof warmAudio==='function'?codec=>warmAudio({a:[{codec}]}):null;\n"+
-  "return {decodeChannel,recordingIdentity,hlvDecode,warmCodec,hlvLane:typeof hlvLane==='function'?hlvLane:null,"+
+  "return {decodeChannel,hlvDecode,warmCodec,hlvLane:typeof hlvLane==='function'?hlvLane:null,"+
   "warmG726:typeof prepareG726==='function'?prepareG726:()=>warmCodec?.('g726')};")();
 const epoch=Date.UTC(2000,0,1);
 let random=123;
@@ -248,14 +249,13 @@ function makeExport(minutes){
   const args={S,CHS,W0,W1,decodeChannel,progress:[],controls:{}};
   const create=Function('args',[
     "const {S,CHS,W0,W1,decodeChannel,progress,controls}=args;",
-    "const pad=n=>String(n).padStart(2,'0'),TZ=28800,NAME='SYNTHETIC',OFS=1.75,OFS_BASIS='test';",
+    "const TZ=28800,fmtDT=ms=>VDRViewUtil.dateTime(ms,TZ),NAME='SYNTHETIC',OFS=1.75,OFS_BASIS='test';",
     "const osel={value:''},au={pause(){}},decoderLimit=4,$=id=>controls[id]??={value:'vdr-first'},radarUnits=[];",
     "const versionInfo=()=>null,reviewStart=()=>W0,reviewEnd=()=>W1,usedSource=()=>null;",
     "const text=(id,key,params)=>progress.push([id,key,params]),clearArchive=()=>{},saveExtra=()=>{};",
     "const uiError=(key,params)=>Object.assign(Error(key),{uiKey:key,params}),tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS;",
     "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
     "let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list};",
-    section('function fmtDT(', '\nfunction parseDT('),
     section('function screenSelection(', 'async function bundleEntries('),
     "return audioEntries;"
   ].join('\n'));

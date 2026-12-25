@@ -1,6 +1,6 @@
 // @ts-check
-// 各畫面共用的小工具：依時間找最近一筆、長表分頁、下載檔案。不讀寫案件資料，可在 Node 測試。
-// Small helpers shared by the views (view_*.js): time lookup, paging of long tables, file download.
+// 各畫面共用的小工具：時間與長度的文字、依時間找最近一筆、長表分頁、下載檔案。不讀寫案件資料，可在 Node 測試。
+// Small helpers shared by the views (view_*.js): times and lengths as text, time lookup, paging of long tables, file download.
 (function (/** @type {any} */ root) {
   'use strict';
   /**
@@ -14,6 +14,23 @@
    */
   const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
 
+  /** Text made safe for HTML. @param {any} v */
+  const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  /** Date and time in a zone, with milliseconds only where there are any. @param {number} ms UTC @param {number} zone in seconds */
+  function dateTime(ms, zone) { const d = new Date(ms + zone * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + (d.getUTCMilliseconds() ? '.' + String(d.getUTCMilliseconds()).padStart(3, '0') : ''); }
+  // 先取到 0.1 秒再拆時分秒，避免 59.96 秒顯示成「:60.0」。
+  /** The clock in a zone, hh:mm:ss.s. @param {number} utcSec @param {number} zone in seconds */
+  function clockTime(utcSec, zone) { let d = Math.round((utcSec + zone) * 10); d = ((d % 864000) + 864000) % 864000; const h = Math.floor(d / 36000), m = Math.floor(d % 36000 / 600), x = d % 600 / 10; return pad(h) + ':' + pad(m) + ':' + x.toFixed(1).padStart(4, '0'); }
+  /** UTC ms of a UTC second, rounding only floating-point noise. @param {number} t */
+  const queryMs = t => Math.round(t * 1e6) / 1000;
+  /** How long something lasted, in words. Rounded first, so that 119.97 s is 2 minutes and not 1 minute 60 seconds. @param {number} s @param {(key: string, params?: object) => string} tr */
+  const duration = (s, tr) => { const digits = s < 1 ? 3 : 1, whole = +s.toFixed(digits), days = Math.floor(whole / 86400), rest = whole - days * 86400;
+    return (days ? tr('days', { days }) + ' ' : '') + tr(rest >= 60 ? 'duration' : 'seconds', { minutes: Math.floor(rest / 60), seconds: (rest % 60).toFixed(digits) }); };
+  // 有正負號的秒差（VDR 時間 − 句內 UTC）；一分鐘以上用分秒。
+  /** A difference in seconds with its sign. @param {number} s @param {(key: string, params?: object) => string} tr */
+  const difference = (s, tr) => { const a = Math.abs(s), sign = s < 0 ? '−' : s > 0 ? '+' : '';
+    return sign + (a >= 60 ? duration(a, tr) : tr('seconds', { seconds: a.toFixed(2) })); };
   /** The second a moment lies in, for a clock without fractions; rounding would name the next one. @param {number} utcSec */
   const wholeSecond = (utcSec) => Math.floor(Math.round(utcSec * 1000) / 1000);
   /** A length of time in words: 20 s, 2 min 5 s. @param {number} ms @param {(key: string, params?: object) => string} tr */
@@ -210,7 +227,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);
