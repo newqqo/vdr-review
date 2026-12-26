@@ -59,10 +59,17 @@
  #ch{min-width:96px;max-width:15vw}
  #go{width:125px}
 }
-/* There the ship's state takes one line of the bar, which stays, with the alarms first; the rest is scrolled to. */
+/* One line stays in view. Keep the alarms and the telegraph buttons on it,
+   without letting the length of an order push navigation readings out. */
+.shipnow .telegraph-reading{display:none}
 @media (min-width:901px) and (max-height:600px),(min-width:901px) and (max-width:1199px) and (max-height:650px){
  #playbackBar .shiprow{max-height:27px;overflow-y:auto}
- #shipNow .alerts{order:-1;margin-left:0}
+ #shipNow .alerts{order:-2;margin-left:0}
+ #shipNow:has(.telegraph){column-gap:.5em}
+ #shipNow .telegraph{order:-1}
+ #shipNow .telegraph .k{color:var(--acc);text-decoration-style:solid}
+ #shipNow .telegraph b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #shipNow .telegraph-reading{display:block;white-space:normal;overflow-wrap:anywhere}
 }
 /* A short window: the header scrolls away, the playback bar and the whole layout fit below it. What takes the focus is scrolled
    clear of the bar. The entry is lower and the last line typed stands right above it: that may be all there is to see of the list. */

@@ -975,7 +975,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
 
   const analyse = (channels, start, end, signal) => store.ensureEnvelopes(channels, start, end, { signal }).finally(flushMedia);
   // ---- 找操船動作（view_moves.js）：聲音只分析候選時段，和波形共用同一份分析結果 ----
-  const moves = VDRMoves.create({ ...view, nav, conningRows: conning.rows, lever: code => conning.coded('lever', code), timeLink: raw.timeLink, clockMs: raw.clockMs,
+  const moves = VDRMoves.create({ ...view, nav, conningRows: conning.rows, conningTick, lever: code => conning.coded('lever', code), timeLink: raw.timeLink, clockMs: raw.clockMs,
     activity: ch => VHF[ch] || [], analyse });
 
   // ---- 警報與事件、事件序列（view_events.js）----
