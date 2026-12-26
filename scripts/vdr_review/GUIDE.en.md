@@ -215,7 +215,7 @@ When an urgent order is read back before it is finished: type the order, press "
 
 - During playback, clicking a line plays from it. While paused, a click only moves to its start, so you can edit in silence. Click the ▶ time at the start of a line to hear only that line.
 - The cursor stays in the line clicked, for corrections. If you play on and pause only after hearing further speech that has no line yet, the cursor returns to the typing box: what you type then is a new line.
-- After correcting a line, press Enter: the cursor returns to the typing box. Shift+Enter adds a line break.
+- Press Enter after correcting a line you typed to return to the typing box. For an imported line, Enter takes you to the next line to confirm. Shift+Enter adds a line break.
 - When a line is selected, buttons such as pause/resume, "Start = playhead", "End = playhead", "+ Line above", clip, unclear and delete appear below it. A clip has 0.5 seconds more before and after the line.
 - When the time of a line is wrong, click the line first, then play or move to the right place and press "Start = playhead" or "End = playhead" after "Change time", or drag its start and end in "Waveforms". If you move first and then click the line, the playback position goes back to that line. "Start = playhead": with the playback position inside the line, or only a little before it, the start changes; after the line, or much earlier, the whole line moves there and stays as long as it was. "End = playhead": nothing changes when the playback position is before the start of the line.
 - When you have left out a line, select the next one, press "+ Line above" and type; its time is between the line before and this one.
@@ -232,9 +232,11 @@ When an urgent order is read back before it is finished: type the order, press "
 
 Lines you type yourself need no confirming. Lines imported from subtitles are marked "Not listened yet".
 
-1. Choose a channel and press "Next to confirm". Playback pauses and the cursor moves to the next line that has not been listened to, has timing that needs review, or has a readback source to confirm. At the end it starts again from the top. The button is hidden when there is nothing to confirm.
-2. After listening, correct the text if needed, then press Enter or "Confirm": the line is done, "Not listened yet" disappears and the next one opens. Changing only the speaker does not count as listening; the mark stays. When all are confirmed, the cursor returns to the typing box.
-3. Do the same for the other channels. Channels heard together are checked together.
+1. Choose a channel and press "Review by ear". Playback starts with the selected pending line or looks for one from the current position. It stops after each line. Press "Replay line" to hear it again.
+2. Edit the line or choose a speaker. Press Enter or "Confirm line" when you are ready to hear the next line. Listening, editing, choosing a speaker or adjusting the times leaves the words pending until you confirm them. After the last confirmation the cursor returns to the typing box.
+3. Press "End review" to stop. Save the case with Ctrl+S before closing. If you close the tool during review and your browser keeps your place, reopening the same period returns to the pending line without playing it. Press "Review by ear" to continue.
+
+For a silent jump, press "Next to confirm". Both buttons look through the channels you are listening to for unheard lines, times to review or readback sources to confirm. They wrap around at the end and disappear when there is nothing left to confirm.
 
 ### Starting from a transcription tool
 
@@ -247,7 +249,7 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it.
 
-**When a subtitle crosses a cut**, the line stays whole and is flagged for timing review. Select the line or use "Next to confirm" to reach it.
+**When a subtitle crosses a cut**, the line stays whole and is flagged for timing review. "Review by ear" plays the retained parts in order using the time map. You can also select the line or use "Next to confirm" to reach it.
 
 - Press "Play 2 parts" to hear the two parts of this line retained for transcription. Playback skips ahead in the original recording between parts and stops at the end. The number on the button depends on the line. You can pause, resume or press "Restart" to hear the parts again. The button appears only when the tool can verify the time alignment.
 - Press the time at the start of the line to hear the full recording, including the gap. Playing the parts leaves the text and the review flag unchanged. Check both times and adjust them if needed. If both are right, press "Confirm" and choose to keep them.

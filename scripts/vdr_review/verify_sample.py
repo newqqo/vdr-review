@@ -1634,7 +1634,44 @@ def check_asr(page) -> dict:
     assert "timing_review" not in confirmed and confirmed["st"] == 1
     assert confirmed["timing_origin"]["resolution"] == "time_confirmed_in_editor"
     assert (confirmed["start"], confirmed["end"]) == (lines[1]["start"], lines[1]["end"])
+    page.locator("#edundo").click()
+    check_review_play(page, lines, resume)
     return {"source_seconds": spans, "lines": [[c["start"], c["end"]] for c in lines]}
+
+
+def check_review_play(page, lines: list, resume: float) -> None:
+    """#605: one start, one decision per line. A cut needs both pieces and explicit timing approval."""
+    def stopped(index, seeks):
+        page.wait_for_function("n => __asrSeeks.length >= n && __vdrReview.player.paused", arg=seeks, timeout=20000)
+        jumps, stop = page.evaluate("[__asrSeeks, __vdrReview.player.currentTime]")
+        assert len(jumps) == seeks and abs(stop - lines[index]["end"]) < .5, (jumps, stop)
+        assert page.locator(".er.act .tx").input_value() == lines[index]["text"]
+        assert page.evaluate("document.activeElement === document.querySelector('.er.act .tx')")
+        assert page.locator("#edlist .est.new").count() == len(lines) - index
+        return jumps
+
+    page.locator(f"#edlist .er[data-id='{lines[0]['id']}'] .tx").click()
+    page.evaluate("__asrSeeks.length = 0")
+    review = page.locator("#reviewPlay")
+    review.click()
+    stopped(0, 1)
+    page.locator(".er.act .tx").fill("Edited")
+    assert page.locator(".er.act .est.new").is_visible()
+    page.keyboard.down("Enter")
+    page.keyboard.down("Enter")  # auto-repeat cannot accept a second line
+    page.keyboard.up("Enter")
+    jumps = stopped(1, 3)
+    assert abs(jumps[1] - lines[1]["start"]) < .12 and abs(jumps[2] - resume) < .12, jumps
+    assert page.locator("#edJoin").is_visible()
+    page.locator("#edConfirm").click()
+    stopped(2, 4)
+    page.keyboard.press("Enter")
+    assert review.is_hidden() and page.locator("#nextReview").is_hidden()
+    assert page.evaluate("__vdrReview.player.paused && document.activeElement === document.querySelector('#edcompose')")
+    saved = save_project(page, previous=3)["state"]["V1"]
+    assert [c["text"] for c in saved] == ["Edited", "Across", "Second"]
+    assert all(c["st"] == 1 and "timing_review" not in c for c in saved)
+    assert [(c["start"], c["end"]) for c in saved] == [(c["start"], c["end"]) for c in lines]
 
 
 def check_steady(page, t0: int) -> dict:

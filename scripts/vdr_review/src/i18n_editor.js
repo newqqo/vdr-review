@@ -9,6 +9,7 @@ const rows={
  skipAhead:['接下來 {span} 約聽 {time}','Next {span} in about {time}','次の {span} を約 {time} で再生','接下来 {span} 约听 {time}'],
  skipRest:['剩下 {span} 約聽 {time}','Remaining {span} in about {time}','残り {span} を約 {time} で再生','剩下 {span} 约听 {time}'],
  skipAll:['可略過接下來的 {span}','Skip the next {span}','次の {span} をスキップ','可略过接下来的 {span}'],
+ reviewPrompt:['聽完按 Enter 確認，接著播下一句。剩 {count} 句','Press Enter to confirm and hear the next line. Remaining {count}','聞き終えたら Enter で確認し、次の文を再生します。残り {count} 文','听完按 Enter 确认，接着播下一句。剩 {count} 句'],
  reviewPosition:['本聲道本時段待確認第 {index}／{count} 句','To confirm in this channel and window · {index} of {count}','このチャンネル・区間の要確認 {index}／{count} 件','本声道本时段待确认第 {index}／{count} 句'],
  reviewWrapped:[' · 已回到第一句',' · Back to the first one',' · 最初の件に戻りました',' · 已回到第一句'],
  reviewFilterRelaxed:[' · 已放寬篩選以顯示本句',' · Filters adjusted to show this line',' · この字幕を表示するため絞り込みを緩めました',' · 已放宽筛选以显示本句'],

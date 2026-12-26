@@ -698,6 +698,134 @@ const focusOptions=[];Element.prototype.focus=function(options){document.activeE
     assert result["focusOptions"][-1]["preventScroll"]
 
 
+def test_review_play_stops_for_corrections_and_only_explicit_confirmation_plays_the_next_pending_line():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=4;data.state.A1=[1,2,3].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:id===2?1:0}));
+ await load(data);selectCue(1);
+ const button=$('reviewPlay'),lines=editor.state().A1;
+ const enter=(target,repeat=false)=>listeners.keydown({target,key:'Enter',repeat,preventDefault(){}});
+ const playing=()=>[cueIndicators().find(c=>c.active)?.id,au.currentTime,au.paused,playCalls,button.attrs['aria-pressed']];
+ button.onclick();await settle();const first=playing();
+ audioTime=12;audioEvent('timeupdate');await settle();
+ const tx=subtitleText(1),stopped=[au.paused,document.activeElement===tx,lines[0].st];
+ rowEvent('compositionstart',tx);tx.value='改字';rowEvent('input',tx);enter(tx);rowEvent('compositionend',tx);
+ const edited=[lines[0].text,lines[0].st,playCalls,!$('edConfirm').hidden];
+ enter(tx);await settle();const next=playing();
+ audioTime=32;audioEvent('timeupdate');await settle();enter(subtitleText(3),true);
+ const held=[au.paused,lines[0].st,lines[2].st,playCalls];
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});await settle();
+ console.log(JSON.stringify({first,stopped,edited,next,held,end:[lines[2].st,au.paused,playCalls,button.hidden,$('nextReview').hidden]}));
+})();
+""", "Element.prototype.focus=function(){document.activeElement=this;};")
+    assert result["first"] == [1, 9.85, False, 1, "true"]
+    assert result["stopped"] == [True, True, 0]
+    assert result["edited"] == ["改字", 0, 1, True]
+    assert result["next"] == [3, 29.85, False, 2, "true"]
+    assert result["held"] == [True, 1, 0, 2]
+    assert result["end"] == [1, True, 2, True, True]
+
+
+def test_review_play_from_playhead_can_be_stopped_or_left_for_silent_navigation():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=4;data.state.A1=[1,2,3].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:0}));
+ await load(data);au.currentTime=18;const before=JSON.stringify(editor.state()),button=$('reviewPlay');
+ const seen=[],see=()=>seen.push([cueIndicators().find(c=>c.active)?.id,au.paused,button.attrs['aria-pressed']]);
+ button.onclick();await settle();see();
+ button.onclick();await settle();see();
+ button.onclick();await settle();$('nextReview').onclick();await settle();see();
+ button.onclick();await settle();clickSubtitle(1);await settle();see();
+ console.log(JSON.stringify({seen,unchanged:before===JSON.stringify(editor.state())}));
+})();
+""")
+    assert result["seen"] == [[2, False, "true"], [2, True, "false"], [3, True, "false"], [1, False, "false"]]
+    assert result["unchanged"]
+
+
+def test_review_play_remembers_an_unconfirmed_line_after_hearing_it_or_ending_the_review():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=3;data.state.A1=[1,2].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:0}));
+ await load(data);const button=$('reviewPlay'),place=()=>{listeners.pagehide();return JSON.parse(storage.get('bound-key_at'));};
+ button.onclick();await settle();audioTime=12.02;audioEvent('timeupdate');await settle();
+ const heard=place();button.onclick();const stopped=place();
+ selectCue(2);au.currentTime=20;const moved=place();
+ storage.set('bound-key_at',JSON.stringify(stopped));editor.goBack();await settle();
+ const back=[cueIndicators().find(c=>c.active)?.id,au.currentTime,au.paused,button.attrs['aria-pressed'],playCalls];
+ button.onclick();await settle();const resumed=[au.currentTime,au.paused,playCalls];
+ console.log(JSON.stringify({heard,stopped,moved,back,resumed}));
+})();
+""")
+    assert result["heard"]["line"] == result["stopped"]["line"] == {"id": 1, "start": 10}
+    assert "line" not in result["moved"]
+    assert result["back"] == [1, 10, True, "false", 1]
+    assert result["resumed"] == [9.85, False, 2]
+
+
+def test_review_play_keeps_the_text_field_after_a_speaker_change_and_accepts_the_pending_badge():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=3;data.state.A1=[1,2].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:0}));
+ await load(data);$('reviewPlay').onclick();await settle();
+ const anchor={dataset:{a:'spk'},getBoundingClientRect:()=>({left:0,top:0,right:60,bottom:20})};
+ rowEvent('click',{closest:s=>s==='.er'?subtitleRow(1):s.includes('data-a=spk')?anchor:null});
+ $('edRowMenu').events.click({detail:1,target:{closest:()=>({dataset:{v:'B'}})}});
+ const c=editor.state().A1[0],speaker=[c.spk,c.st,document.activeElement===subtitleText(1)];
+ rowEvent('click',{closest:s=>s==='.er'?subtitleRow(1):s.startsWith('.est')?{dataset:{a:'new'}}:null});
+ await settle();
+ console.log(JSON.stringify({speaker,next:[c.st,au.currentTime,au.paused,document.activeElement===subtitleText(2)]}));
+})();
+""", "Element.prototype.focus=function(){document.activeElement=this;};")
+    assert result["speaker"] == ["B", 0, True]
+    assert result["next"] == [1, 19.85, False, True]
+
+
+def test_review_play_cancelling_a_join_keeps_it_pending_and_changing_channel_stops_playback():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=3;data.state.A1=[1,2].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:0}));
+ await load(data);
+ const c=editor.state().A1[0];
+ c.timing_review={reason:'srt_join',original_start:10,original_end:12,origin_t0_utc:doc().t0_utc};
+ editor.render();const button=$('reviewPlay');button.onclick();await settle();
+ const full=[au.currentTime,au.paused,$('edJoin').hidden]; // no reliable map: hear the original
+ audioTime=12;audioEvent('timeupdate');await settle();
+ let prompts=0;global.confirm=()=>{prompts++;return false;};
+ $('edtool').events.click({target:{closest:()=>({dataset:{mark:'confirm'}})}});await settle();
+ const pending=[prompts,!!c.timing_review,c.st,document.activeElement===subtitleText(1),playCalls];
+ $('edpp').onclick();await settle();const again=[au.currentTime,au.paused];
+ sel.value='C1';sel.events.change();await settle();
+ console.log(JSON.stringify({full,pending,again,left:[au.paused,button.attrs['aria-pressed'],c.st,!!c.timing_review]}));
+})();
+""", "Element.prototype.focus=function(){document.activeElement=this;};")
+    assert result["full"] == [9.85, False, True]
+    assert result["pending"] == [1, True, 0, True, 1]
+    assert result["again"] == [9.85, False]
+    assert result["left"] == [True, "false", 0, True]
+
+
+def test_review_play_adjusting_the_end_settles_timing_but_leaves_the_words_to_confirm():
+    result = in_row_workbench(r"""
+(async()=>{
+ const data=doc();data.uid=3;data.state.A1=[1,2].map(id=>({...cue,id,start:id*10,end:id*10+2,origNo:id,st:0}));
+ await load(data);const lines=editor.state().A1;
+ lines[0].timing_review={reason:'srt_join',original_start:10,original_end:12,origin_t0_utc:doc().t0_utc};
+ editor.render();$('reviewPlay').onclick();await settle();
+ const edited=[];
+ for(const c of lines){
+  audioTime=c.end-.2;au.pause();
+  $('edtool').events.click({target:{closest:()=>({dataset:{a:'setE'}})}});
+  edited.push([c.end,c.st,!!c.timing_review,document.activeElement===subtitleText(c.id),!$('edConfirm').hidden]);
+  listeners.keydown({key:'Enter',target:subtitleText(c.id),preventDefault(){}});await settle();
+ }
+ console.log(JSON.stringify({edited,done:lines.map(c=>c.st),plays:playCalls}));
+})();
+""", "Element.prototype.focus=function(){document.activeElement=this;};")
+    assert result["edited"] == [[11.8, 0, False, True, True], [21.8, 0, False, True, True]]
+    assert result["done"] == [1, 1] and result["plays"] == 2
+
+
 def test_next_review_preserves_matching_filters_and_releases_only_blocking_filters():
     result = in_row_workbench(r"""
 (async()=>{

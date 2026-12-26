@@ -27,6 +27,10 @@
 .er .tx:hover{border-color:#e3e9e7}.er .tx:focus{border-color:var(--acc);background:var(--paper);outline:none}
 .eorig{font-size:12px;color:#8a9a97;padding:0 6px}.empty{color:var(--mut);padding:20px;text-align:center}
 body:not(.editing) .adv{display:none!important}
+#reviewPlay{background:var(--acc);color:white;border-color:var(--acc)}
+#reviewPlay:hover{background:#065c5b}
+#reviewPlay[aria-pressed=true]{color:#075e58;background:#e1f4ef;border-color:#6cafa0}
+#edpanel:has(#reviewPlay[aria-pressed=true]) #edConfirm{background:var(--acc);border-color:var(--acc);color:white;font-weight:600}
 #nextReview::after{content:" ↓";font-weight:bold}
 .popover>summary::before{order:2;margin:0 2px 2px 4px}
 /* Transcript rows scroll independently of the title, controls and entry box. */
@@ -37,7 +41,7 @@ body:not(.editing) .adv{display:none!important}
 .edtitle,.ed-actions{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap}
 .edtitle h2{font-size:16px;margin:0}
 .ed-actions{margin-left:auto;gap:5px}
-.ed-actions button,#nextReview,#edundo{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
+.ed-actions button,#reviewPlay,#nextReview,#edundo{min-height:29px;font-size:13px;font-weight:600;padding:3px 10px}
 .ed-actions #saveP,#edcomposeAdd{background:var(--acc);color:#fff}
 .ed-actions #saveP.dirty::after{content:'';display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;color:#ffc94d;background:currentColor;box-shadow:0 0 0 1px #fff;vertical-align:1px}
 .ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}#edcomposeAdd:disabled{background:#e3ebea;color:var(--mut);opacity:1}
@@ -129,7 +133,7 @@ body:not(.editing) .adv{display:none!important}
  .edfoot{gap:3px}
  .edfoot>details>summary{font-size:12px}
  .edfoot>details>summary .icon{display:none}
- .ed-actions button,#nextReview,#edundo,.popover>summary{padding:3px 6px;font-size:12px}
+ .ed-actions button,#reviewPlay,#nextReview,#edundo,.popover>summary{padding:3px 6px;font-size:12px}
 }
 @container editor (max-width:470px){
  .hand-in{grid-template-columns:minmax(0,1fr);gap:2px;justify-items:start}.hand-in>span{margin-bottom:7px}

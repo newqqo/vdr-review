@@ -99,8 +99,8 @@ function cueIndex(arr){
  }
  return {positions,between,length:arr.length};
 }
-// A placeholder time is settled once the person moves it; until then the entry stays unconfirmed.
-function settleTimings(previous,state){
+// Moving a placeholder settles its timing. A line being reviewed by ear still needs a decision on the words.
+function settleTimings(previous,state,reviewLine=null){
  const changed=[];
  for(const [ch,arr] of Object.entries(state)){
   const prior=previous[ch]||[];
@@ -114,7 +114,11 @@ function settleTimings(previous,state){
     p=old.get(c.id);
    }
    if(!c.timing_review)continue;
-   if(p&&(p.start!==c.start||p.end!==c.end)){c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;c.st=1;changed.push(c);}
+   if(p&&(p.start!==c.start||p.end!==c.end)){
+    c.timing_origin={...c.timing_review,resolution:'time_adjusted_in_editor'};delete c.timing_review;
+    if(c!==reviewLine||!HEARD.draft(c))c.st=1;
+    changed.push(c);
+   }
    else if(c.st!==0){c.st=0;changed.push(c);}
   }
  }
@@ -305,7 +309,7 @@ function save({from='edit',anyway=false}={}){if(applying)return;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
  // Loaded and undone lines bring their own timing review flags.
- const reset=from==='edit'?settleTimings(lastState,state):[];
+ const reset=from==='edit'?settleTimings(lastState,state,reviewLine):[];
  const changed=trackContent(from==='load');
  writeRecovery(anyway);
  // The input handler already updated the badge. Replacing innerHTML here
@@ -401,6 +405,8 @@ function find(id){
  return shown&&arr[shown.index]===shown.c?shown.c:arr.find(c=>c.id===id);
 }
 let active=null,lastCur=null,composerSelected=false,playbackRowKey='';
+// Only reviewLine can advance playback. A stopped or restored review just remembers its place.
+let reviewLine=null,parkedLine=null;
 const compose=$('edcompose');let composeEntry=null,composeIME=false,composeBlurred=false,nudgeAt=null,revised=false;
 const SKEY=KEY+'_sugg';let SUG=/** @type {any} */({});try{const cached=JSON.parse(localStorage.getItem(SKEY)||'null');if(cached){checkSuggestions(cached);SUG=cached;}}catch(e){}
 const sugOf=c=>{const m=SUG.suggestions&&SUG.suggestions[chOf(c.id)];return m?m[String(c.id)]:null};
@@ -411,7 +417,7 @@ function renderSpk(){$('spkbar').innerHTML=spks.map((s,i)=>'<button class="chip"
 $('spkbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;setSpk(b.dataset.spk)});
 $('spkbar').addEventListener('contextmenu',e=>{const b=e.target.closest('.chip[data-spk]');if(!b||!b.dataset.spk)return;e.preventDefault();if(confirm(tr('removeSpeaker',{speaker:b.dataset.spk}))){spks=spks.filter(s=>s!==b.dataset.spk);save();renderSpk()}});
 // An imported line counts as listened to once a person changes its words or times. Who speaks does not tell that.
-function touched(c){if(composeEntry?.id===c.id)composeEntry.free=false;if(HEARD.draft(c)&&!c.timing_review)c.st=1;}
+function touched(c){if(composeEntry?.id===c.id)composeEntry.free=false;if(c!==reviewLine&&HEARD.draft(c)&&!c.timing_review)c.st=1;}
 function setSpk(s,c=find(active)){if(!c){flash(()=>ui('action.chooseCue'));return}if(c.spk===s)return;snapCue(c);c.spk=s;save();updRow(c);drawStrip();updTool();renderComposer()}
 // ---- 清單 ----
 // Keep navigation inside the transcript scroller; following speech must not
@@ -636,7 +642,7 @@ function updProg(){
  const others=unheard();$('edOthers').hidden=!others.channels.length;
  if(others.channels.length){$('edOthers').textContent=tr('otherLines',{channels:others.channels.map(named).join('・'),count:others.count});$('edOthers').title=tr('otherLinesHelp');}
  $('edbar').style.width=(imported?(imported-left)/imported*100:0)+'%';
- $('edbarBox').hidden=!left;$('nextReview').hidden=!left;
+ $('edbarBox').hidden=$('nextReview').hidden=$('reviewPlay').hidden=!left;
 }
 function select(id,scroll){if(typingCue&&typingCue.id!==id)flushTyping();if(composeEntry&&id!==composeEntry.id)finishCompose();composerSelected=false;active=id;reframe();setTimeout(drawWave,0);
  if(marked!==id)renderedRows.get(marked)?.row.classList.toggle('act',false);
@@ -679,14 +685,18 @@ listenParts.onclick=e=>{
  const c=find(active),parts=reviewParts(c);
  offerParts(c,parts);
  if(!parts.length)return;
- finishCompose();piece.listen(c.id,parts);startPlaying();
+ finishCompose();if(reviewLine===c)textBox(c)?.focus({preventScroll:true});
+ piece.listen(c.id,parts);startPlaying();
 };
-function updTool(){const c=find(active);offerParts(c,reviewParts(c));placeTool();
+function updTool(){const c=find(active),pending=reviewLine||parkedLine;
+ if(pending&&(pending!==c||!HEARD.open(c)||composerSelected||!renderedRows.has(c.id)))stopReview();
+ offerParts(c,reviewParts(c));placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
  $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review&&c.timing_review.reason!=='srt_join';
  const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!lines[at+(b.dataset.a==='merge'?1:-1)];}
-function playCue(c){finishCompose();if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);au.play()}
+function playCue(c){finishCompose();if(reviewLine===c)textBox(c)?.focus({preventScroll:true});
+ if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);startPlaying()}
 function moveToCue(c){finishCompose();piece.free();au.currentTime=PIECE.before(c);}
 function playFromCue(c){finishCompose();select(c.id);piece.free();au.currentTime=PIECE.before(c);startPlaying();}
 function startPlaying(){
@@ -699,7 +709,12 @@ function justHeard(){
  const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?times.endOf(composeEntry,c):c.end];
  const t=au.currentTime||0;return times.next()||times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
 }
-function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
+function togglePlay(){
+ if(reviewLine){
+  textBox(reviewLine)?.focus({preventScroll:true});
+  if(au.paused&&!piece.bounded){playReview(reviewLine);return;}
+ }
+ if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
 const OPEN_PANELS='details.popover[open],#layoutMenu[open],#sessionDetails[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#exportOptions[open],#importOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
@@ -710,7 +725,11 @@ function closeOpenPanels(){const focus=document.activeElement;let closed=false;
 const UTIL=typeof module!=='undefined'&&module.exports?require('./view_util.js'):root.VDRViewUtil;
 UTIL.watchSpace(document);
 const TICK=/^(?:range|checkbox|radio|button)$/; // controls that no letter is typed into
-function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){t.dataset.i18n=au.paused?'ui.resume':'ui.pause';t.textContent=ui(t.dataset.i18n);}}
+function playIcons(){playbackRows(false,[]);const t=$('edpp');if(t){
+ const replay=reviewLine&&au.paused&&!piece.bounded;
+ t.dataset.i18n=!au.paused?'ui.pause':replay?'ui.reviewReplay':'ui.resume';t.textContent=ui(t.dataset.i18n);
+ t.dataset.i18nTitle=replay?'ui.reviewReplay':'ui.toggleHint';t.title=ui(t.dataset.i18nTitle);
+}}
 au.addEventListener('play',playIcons);au.addEventListener('pause',playIcons);
 let cuePointer=null;
 // Native focus follows pointerdown. Do not expand the toolbar or replace rows
@@ -726,10 +745,16 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(to
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
  const pick=e.target.closest('[data-a=spk],[data-a=ch]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
- const tag=e.target.closest('.est,.eflag[data-a]')?.dataset.a;if(tag){if(tag==='new')confirmCue(c);else if(tag==='unclear')toggleUnclear(c);else toggleOverlap(c);return;}
+ const tag=e.target.closest('.est,.eflag[data-a]')?.dataset.a;
+ if(tag){
+  if(tag==='new'){if(reviewLine===c)doneWith(c);else confirmCue(c);}
+  else if(tag==='unclear')toggleUnclear(c);else toggleOverlap(c);
+  return;
+ }
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
   (text&&text.selectionStart!==text.selectionEnd))return;
+ if(reviewLine===c&&text)return; // putting the caret in this line should not start continuous playback
  if(wasPlaying)playFromCue(c);else moveToCue(c);
 });
 // ---- 句子上的講者選單 ----
@@ -764,6 +789,7 @@ rowMenu.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');
  if(typing){setSpk(b.dataset.v,c);return;}
  if(active!==id)select(id);
  if(kind==='ch')moveLine(c,b.dataset.v);else setSpk(b.dataset.v);
+ if(reviewLine===c){textBox(c)?.focus({preventScroll:true});return;}
  // Chosen with the mouse, the next key plays or types; with the keyboard, the focus stays on the line.
  if(e.detail)compose.focus({preventScroll:true});else renderedRows.get(id)?.row.querySelector('[data-a='+kind+']')?.focus({preventScroll:true});});
 rowMenu.addEventListener('keydown',e=>{
@@ -823,6 +849,7 @@ function undo(){
  finishCompose();flushTyping();
  const u=UNDO.pop();
  if(!u){flash(()=>tr('nothingUndo'));return;}
+ stopReview();
  if(!heardOn().includes(u.ch)){sel.value=u.ch;sel.dispatchEvent(new Event('change'));}
  const before=snapshotCues(linesOn(u.ch));
  if(u.cue){
@@ -967,6 +994,7 @@ function act(a){
  if(done.type)textBox(done.show)?.focus();
  if(done.say)flash(done.say);
  save();
+ if(reviewLine&&reviewLine===c)textBox(c)?.focus({preventScroll:true});
 }
 // A double click counts once: a mark would go on and off again, and the second press of one on a line lands on whatever button came up there.
 $('edtool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||e.detail>1)return;if(b.dataset.mark){const c=find(active);if(c)(b.dataset.mark==='unclear'?toggleUnclear:doneWith)(c);return}if(b.dataset.a)act(b.dataset.a)}); // playing on is no edit
@@ -1141,26 +1169,56 @@ $('edcomposeCh').addEventListener('click',e=>{const b=e.target.closest('[data-ch
 const inText=n=>!!n&&(n.isContentEditable||n.tagName==='TEXTAREA'||n.tagName==='INPUT'&&!/^(range|checkbox|radio|button)$/.test(n.type||''));
 function readyToType(){if(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches)return;
  if(!inText(document.activeElement)&&!document.querySelector?.('dialog[open]'))compose.focus?.({preventScroll:true});}
-au.addEventListener('play',()=>{revised=false;if(composeEntry)composeEntry.resumed=true;readyToType();});
+au.addEventListener('play',()=>{
+ parkedLine=null;
+ if(reviewLine&&!piece.bounded)setReview(null);
+ revised=false;if(composeEntry)composeEntry.resumed=true;readyToType();});
 // A line clicked to hear it again keeps the cursor for a correction, until more was heard than that line: what is typed then is new.
 au.addEventListener('pause',()=>{const text=document.activeElement,c=!revised&&text?.classList?.contains?.('tx')?find(+text.closest('.er').dataset.id):null;
- if(c&&times.past(c))compose.focus({preventScroll:true});});
+ if(!reviewLine&&c&&times.past(c))compose.focus({preventScroll:true});});
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;const v=parseT(e.target.value);if(v==null||!Number.isFinite(v)||(id==='ts'?v>=c.end:v<=c.start)){flash(()=>tr('invalidRange'));updTool();return}
  snap();if(id==='ts')c.start=v;else c.end=v;touched(c);sortCues();save();render()});
-// Enter in a line, or its Confirm button: the line is right. An imported one leads on to the next to confirm;
-// otherwise, and with none left, back to typing.
-function doneWith(c){
- const imported=HEARD.draft({...c,st:0});
- flushTyping();confirmCue(c);if(c.timing_review)return;
- if(!imported||$('nextReview').hidden){compose.focus({preventScroll:true});return;}
- nextReview.onclick();
+// The same list and confirmation rules serve silent navigation and listening one line at a time.
+// The player only stops. No timer, seek or end-of-line event can advance the review.
+const nextReview=$('nextReview'),reviewPlay=$('reviewPlay');
+function setReview(c){
+ reviewLine=c;
+ const key=c?'ui.reviewStop':'ui.reviewPlay',confirmLine=$('edConfirm');
+ reviewPlay.setAttribute('aria-pressed',String(!!c));
+ reviewPlay.dataset.i18n=key;reviewPlay.textContent=ui(key);
+ reviewPlay.dataset.i18nTitle=key+'Hint';reviewPlay.title=ui(key+'Hint');
+ confirmLine.dataset.i18n=c?'ui.reviewConfirm':'review.confirm';confirmLine.textContent=ui(confirmLine.dataset.i18n);
+ playIcons();
 }
-// Navigate a sorted view without reordering the case or committing an IME draft.
-// An explicit selection takes priority over the playhead, including simultaneous cues.
-const nextReview=$('nextReview');
-nextReview.onpointerdown=e=>{if(composeIME||writingIME)e.preventDefault();};
-nextReview.onclick=e=>{
- if(composeIME||writingIME||e?.isComposing)return;
+function stopReview(keep=false){
+ parkedLine=keep?reviewLine:null;
+ if(!reviewLine)return;
+ setReview(null);piece.free();au.pause();
+}
+function playReview(c){
+ const parts=reviewParts(c);
+ if(parts.length)piece.listen(c.id,parts);
+ else piece.take(c.id,PIECE.before(c),c.end);
+ startPlaying();
+}
+function doneWith(c){
+ const listening=reviewLine===c,imported=HEARD.draft({...c,st:0});
+ flushTyping();confirmCue(c);
+ if(c.timing_review){if(listening)textBox(c)?.focus({preventScroll:true});return;}
+ if(nextReview.hidden||!listening&&!imported){
+  if(listening)flash(()=>tr('reviewComplete'));
+  compose.focus({preventScroll:true});return;
+ }
+ goReview(listening);
+}
+nextReview.onpointerdown=reviewPlay.onpointerdown=e=>{if(composeIME||writingIME)e.preventDefault();};
+nextReview.onclick=e=>{if(!composeIME&&!writingIME&&!e?.isComposing)goReview(false);};
+reviewPlay.onclick=e=>{
+ if(composeIME||writingIME||e?.isComposing||e?.detail>1)return;
+ if(reviewLine)stopReview(true);else goReview(true);
+};
+// Only a pending selection can be heard again. The silent button always starts after it.
+function goReview(listen){
  finishCompose();flushTyping();
  const ordered=listed().filter(inReviewWindow).sort(byTime);
  const selected=ordered.findIndex(c=>c.id===active),time=au.currentTime||0;
@@ -1168,11 +1226,12 @@ nextReview.onclick=e=>{
  for(let i=0;i<ordered.length;i++){
   const cue=ordered[i];if(!HEARD.open(cue))continue;
   count++;if(!first)first=cue;
-  if(!target&&(selected>=0?i>selected:cue.end>time)){target=cue;index=count;}
+  if(!target&&(selected>=0?i>selected||listen&&i===selected:cue.end>time)){target=cue;index=count;}
  }
  if(!first){const key=ordered.length?'reviewComplete':'reviewEmpty';flash(()=>tr(key));return;}
  const wrapped=!target;
  if(wrapped){target=first;index=1;}
+ if(reviewLine)setReview(null);
  piece.free();cuePointer=null;au.pause();
  const filter=$('edflt'),query=$('edq');
  const resetStatus=filter.value!=='all'&&filter.value!==HEARD.mark(target);
@@ -1182,11 +1241,12 @@ nextReview.onclick=e=>{
  const selector='.er[data-id="'+target.id+'"] .tx';
  if(resetStatus||resetQuery||!list.querySelector(selector))render();
  select(target.id,true);
- au.currentTime=Math.max(0,target.start);
+ if(!listen)au.currentTime=Math.max(0,target.start);
  list.querySelector(selector)?.focus({preventScroll:true});
- flash(()=>tr('reviewPosition',{index,count})+(wrapped?tr('reviewWrapped'):'')+
+ if(listen){setReview(target);playReview(target);}
+ flash(()=>tr(listen?'reviewPrompt':'reviewPosition',{index,count})+(wrapped?tr('reviewWrapped'):'')+
   (resetStatus||resetQuery?tr('reviewFilterRelaxed'):''));
-};
+}
 // ---- 播放位置前後的句子條、各聲道的波形與有聲段（waves.js） ----
 const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES.create({$,rec:ctx,esc,
  sound:{nearby,gaps:GAPS,known:KNOWN,pending:PENDING},time:{clock:fmtLT,date:fmtDate,offset:OFS},
@@ -1241,13 +1301,14 @@ $('skipEstimate').onmousedown=e=>{if(inText(document.activeElement))e.preventDef
 $('skipEstimate').onclick=e=>{if(e.target!==skip&&inText(document.activeElement)){e.preventDefault();skip.click();}};
 // Hearing the lead-in to an event must also play the pauses, even if it starts inside a repeating line.
 function continuous(){
+ if(reviewLine)setReview(null);
  piece.free();nudgeAt=null;
  if(steps.mode!=='all')playbackMode('all');
 }
 for(const event of ['ratechange','mixchange','pause'])au.addEventListener(event,()=>listeningTime());
 sel.addEventListener('change',()=>listeningTime());
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
-sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;held=false;
+sel.addEventListener('change',()=>{stopReview();finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;held=false;
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
  if(active!=null&&chOf(active)!==sel.value)active=null;
  // The piece being repeated is heard on the new channel as well.
@@ -1255,6 +1316,7 @@ sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing()
 // Another channel is heard as well, or no longer: its lines join the list or leave it.
 au.addEventListener('mixchange',()=>{
  const on=heardOn();if(!times.changed())return;
+ stopReview();
  flushTyping();if(composeEntry&&!on.includes(composeEntry.ch))finishCompose();
  times.hearing();piece.relisted();if(active!=null&&!find(active)){active=null;composerSelected=false;}
  if(!on.includes(picked)){picked=null;held=false;}
@@ -1282,7 +1344,9 @@ const ownSeek=e=>!!e&&(e.reason==='buffer'||e.reason==='channel'||e.repeat); // 
 /** Whether a step led to that time. */
 function stepped(t){return nudgeAt!=null&&Math.abs(t-nudgeAt)<0.25;}
 function jumped(e){if(ownSeek(e))return;
+ parkedLine=null;
  piece.moved();
+ if(reviewLine&&!piece.bounded)setReview(null);
  const t=au.currentTime||0,step=stepped(t);
  if(!step){nudgeAt=null;finishCompose();}else if(composeEntry)composeEntry.resumed=true;
  times.went(t,step,composeEntry);}
@@ -1308,7 +1372,7 @@ document.addEventListener('keydown',e=>{
  // Ctrl+Z in a text field is the browser's own undo, except in the empty typing box.
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyZ'||e.key==='z'||e.key==='Z')&&(e.target===compose?!compose.value:!inText(e.target))){e.preventDefault();undo();return}
  if(e.altKey||e.ctrlKey||e.metaKey||e.target===compose)return;
- if(e.key==='Enter'&&!e.shiftKey&&e.target?.classList?.contains?.('tx')){e.preventDefault();const c=find(+e.target.closest('.er').dataset.id);if(c)doneWith(c);return}
+ if(e.key==='Enter'&&!e.shiftKey&&e.target?.classList?.contains?.('tx')){e.preventDefault();if(e.repeat)return;const c=find(+e.target.closest('.er').dataset.id);if(c)doneWith(c);return}
  // Letters typed with no field in use are the transcript, not lost.
  if(e.key?.length===1&&e.key!==' '&&typeof e.target?.closest==='function'&&!e.target.closest((TICK.test(e.target.type)?'':'input,')+'textarea,select,dialog,[contenteditable],[role=menu],.leaflet-container'))compose.focus({preventScroll:true});
 });
@@ -1713,14 +1777,28 @@ if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle()
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping(true);if(!leaving&&(files.dirty()||ctx.exporting?.())){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 // Where this visit stops, for the next one: in this browser only, never in the case file.
 const PERIOD=[T0,ctx.dur].join();
-function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));return true;}catch(_){}return false;}
+// At a line's end, seeking the next one by time would skip the line still waiting for a decision.
+// Keep only its location with the browser's playhead, never the text or an instruction to play.
+function keepPlace(){
+ if(!cacheOff)try{
+  const cue=reviewLine||parkedLine,line=cue?{id:cue.id,start:cue.start}:undefined;
+  const ch=line?chOf(line.id):sel.value;
+  localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch,t:au.currentTime||0,line}));
+  return true;
+ }catch(_){}
+ return false;
+}
 /** Back to the channel and time where the last visit stopped, when it was of the same period. */
 function goBack(){
  let last;try{last=JSON.parse(localStorage.getItem(PLACE)||'null');}catch(_){}
- if(last?.period!==PERIOD||!CH.includes(last.ch)||typeof last.t!=='number'||!(last.t>=1&&last.t<ctx.dur-1))return;
+ if(last?.period!==PERIOD||!CH.includes(last.ch)||!Number.isFinite(last.t))return;
+ const cue=last.line&&linesOn(last.ch).find(c=>c.id===last.line.id&&c.start===last.line.start&&inReviewWindow(c)&&HEARD.open(c));
+ if(!cue&&!(last.t>=1&&last.t<ctx.dur-1))return;
  if(sel.value!==last.ch){sel.value=last.ch;sel.dispatchEvent(new Event('change'));}
- au.currentTime=last.t;
- const found=resumed;resumed=()=>(found?found()+tr('backThere',{time:fmtLT(last.t)}):tr('backAt',{time:fmtLT(last.t)}));flash(resumed);
+ const t=cue?Math.max(0,cue.start):last.t;
+ au.currentTime=t;
+ if(cue){select(cue.id,true);parkedLine=cue;}
+ const found=resumed;resumed=()=>(found?found()+tr('backThere',{time:fmtLT(t)}):tr('backAt',{time:fmtLT(t)}));flash(resumed);
 }
 au.addEventListener('pause',keepPlace);
 let placeOnLeave=false;
