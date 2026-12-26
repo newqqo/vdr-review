@@ -115,8 +115,12 @@ function create(deps) {
     const content = '<span class="k">' + esc(NAMES.test(key) ? tr('now.' + key) : label) + '</span> <b>' + esc(shown || value) + '</b>';
     if (key === 'alerts') return '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: ALERT_STALE_MS / 60000 })) + '">' + content + '</button>';
     if (key.startsWith('telegraph')) {
-      const title = [tr('now.telegraphHint'), reportInfo(report, t, tr('conn.noRecord'))].filter(Boolean).join('\n');
-      return '<button type="button" class="sn telegraph" aria-controls="conningDetails" data-k="' + esc(key) + '" title="' + esc(title) + '">' + content + '</button>';
+      const source = reportInfo(report, t, tr('conn.noRecord'));
+      const title = [tr('now.telegraphHint'), shown || value, source].filter(Boolean).join('\n');
+      // In a one-line strip the same button leads with just the label. The full reading
+      // stays in the scrollable part, with no second tab stop or repeated announcement.
+      return '<button type="button" class="sn telegraph" aria-controls="conningDetails" data-k="' + esc(key) + '" title="' + esc(title) + '">' + content + '</button>'
+        + '<span class="sn telegraph-reading" aria-hidden="true" title="' + esc(source) + '">' + content + '</span>';
     }
     return '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '">' + content + '</span>';
   }).join('');

@@ -779,9 +779,12 @@ def laptop_sizes(browser, html: Path, sample: Path) -> dict:
 
 LOW_JS = """() => {
   const box = e => e.getBoundingClientRect(), q = s => document.querySelector(s), bar = box(q('#playbackBar')).bottom;
-  const over = e => { e.scrollIntoView({block: 'nearest'}); const r = box(e), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e.contains(top); };
+  const hit = e => { const r = box(e); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+  const over = e => { e.scrollIntoView({block: 'nearest'}); return hit(e); };
   const row = [...document.querySelectorAll('#edlist .er')].at(-1), list = box(q('#edlist')), entry = box(q('#edcompose')), text = box(row.querySelector('.tx'));
-  const seen = {line: Math.round(text.bottom - Math.max(text.top, list.top, bar)) >= Math.round(text.height) - 1 && text.bottom <= Math.min(list.bottom, entry.top), entry: entry.top >= bar && entry.bottom <= innerHeight};
+  // Check the strip before any scrollIntoView: the button can have a box and still be clipped by its parent.
+  const seen = {line: Math.round(text.bottom - Math.max(text.top, list.top, bar)) >= Math.round(text.height) - 1 && text.bottom <= Math.min(list.bottom, entry.top), entry: entry.top >= bar && entry.bottom <= innerHeight,
+    bell: hit(q('#shipNow .telegraph .k')), alarm: hit(q('#shipNow .alerts')), position: hit(q('#shipNow [data-k=pos]'))};
   const controls = [...document.querySelectorAll('#playbackBar .bar :is(button,select,input,summary)')].filter(e => e.checkVisibility()), middle = s => { const r = box(q(s)); return r.top + r.height / 2; };
   const heads = ['.edtitle h2', '#edprog', '#saveP', '#loadP'].map(middle);
   return {...seen, bar: Math.round(box(q('#playbackBar')).height), wide: document.documentElement.scrollWidth - innerWidth, row: q('#playbackBar .bar').scrollWidth - q('#playbackBar .bar').clientWidth,
@@ -806,12 +809,16 @@ def low_windows(browser, html: Path, sample: Path) -> dict:
         for text in ("synthetic line one", "synthetic line two", "synthetic line three"):
             page.locator("#edcompose").fill(text)
             page.locator("#edcompose").press("Enter")
+        # At the start, blank navigation readings leave misleadingly generous space (#583).
+        seek(page, 45.1)
+        page.wait_for_function("document.querySelector('#shipNow .telegraph b').textContent.includes('先前回應')")
         for width, height in ((1366, 768), (1093, 614), (1093, 480), (1024, 480), (911, 377)):
             page.set_viewport_size({"width": width, "height": height})
             for locale in ("zh-TW", "en", "ja", "zh-CN"):
                 page.locator("#uiLanguage").select_option(locale)
                 page.evaluate("() => { document.querySelector('#edlist').scrollTop = 1e6; scrollTo(0, 1e6); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }")
                 v = page.evaluate(LOW_JS)
+                assert v["bell"] and v["alarm"] and v["position"], (width, height, locale, v)
                 assert v["line"] and v["entry"] and v["wide"] <= 0 and v["row"] <= 1, (width, height, locale, v)
                 assert v["tabs"] == [] and v["measure"] and v["alerts"], (width, height, locale, v)
                 assert v["rows"] == (1 if width >= 1024 else 2) and (height > 700 or v["bar"] <= (125 if width >= 1024 else 160)), (width, height, locale, v)
