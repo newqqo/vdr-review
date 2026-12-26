@@ -227,7 +227,7 @@ function share(list, sizes, { playing = false, ahead = false, cut = false, other
     out.unshift([p.from.cut ? p.from.t : opens(p.from.t, list[p.from.k - 1]?.[1]), p.to.cut ? p.to.t : closes(p.to.t, list[p.to.k + 1]?.[0])]);
   return out;
 }
-/** A line from an imported subtitle that nobody has edited or confirmed yet. A case file names the subtitle by a number. @param {Mark} c */
+/** A line from an imported subtitle still awaiting confirmation. A case file names the subtitle by a number. @param {Mark} c */
 const draft = c => c.st === 0 && (!!c.srt_source || c.srt_source_ref != null || c.origNo != null);
 /** The mark a line shows: 'new' (not listened yet), 'unclear' (set by hand), or '' for none. @param {Mark} c */
 const mark = c => c.st >= 2 ? 'unclear' : draft(c) ? 'new' : '';
