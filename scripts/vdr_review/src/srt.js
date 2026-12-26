@@ -66,14 +66,48 @@ function receiptUtc(value, labelKey) {
   if (!isDate(m.slice(1, 7).map(Number), t)) throw editorError('utcInvalid', { label }, paramKeys);
   return t / 1000;
 }
+/** @typedef {{ sample_rate: number, output_samples: number, intervals: [number, number][] }} TimeMap */
+/** The same sound at different places in the source can have the same WAV hash. Include its whole time map in the name. @param {any} data */
+function compactName(data) {
+  const { sample_rate, output_samples, intervals } = data.time_map;
+  const { Sha256 } = inNode ? require('./project.js') : root.VDRProject;
+  const sha = new Sha256();
+  sha.update(new TextEncoder().encode(JSON.stringify([data.recording_id, data.channel, data.source_start_utc, data.source_end_utc,
+    data.audio_sha256, sample_rate, output_samples, intervals])));
+  return 'VDR-ASR_' + data.channel + '_' + sha.hex().slice(0, 16) + '.wav';
+}
+/** The exported stem can have a prefix, language code or extra extension added by the transcriber. @param {string} file */
+const compactStem = file => /VDR-ASR_([ACMV][1-9]\d?)_[a-f0-9]{16,}/i.exec(file);
+/** @param {string} file @param {any} receipt */
+function matchesCompact(file, receipt) {
+  const compact = compactStem(file);
+  return !compact || (receipt?.version === 2 && String(receipt.audio_file).toLowerCase() === compact[0].toLowerCase() + '.wav');
+}
+/** Each interval contributes exactly its own sample count, with no padding between intervals. @param {any} data @returns {TimeMap} */
+function validateTimeMap(data) {
+  const { sample_rate: rate, output_samples: samples, intervals } = data.time_map || {};
+  if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 48000 || !Number.isSafeInteger(samples) || samples <= 0 || samples * 2 + 44 >= 0xffffffff
+    || !Array.isArray(intervals) || !intervals.length || intervals.length > 120000) throw editorError('receiptMapInvalid');
+  const limit = Math.round((Date.parse(data.source_end_utc) - Date.parse(data.source_start_utc)) / 1000 * rate);
+  if (!Number.isSafeInteger(limit)) throw editorError('receiptMapInvalid');
+  let last = -1, total = 0;
+  for (const pair of intervals) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !Number.isSafeInteger(pair[0]) || !Number.isSafeInteger(pair[1])
+      || pair[0] <= last || pair[1] <= pair[0] || pair[1] > limit) throw editorError('receiptMapInvalid');
+    total += pair[1] - pair[0]; last = pair[1];
+  }
+  if (total !== samples || data.audio_file !== compactName(data)) throw editorError('receiptMapInvalid');
+  return { sample_rate: rate, output_samples: samples, intervals };
+}
 /**
  * The record written beside an exported sound file: which part of which channel it holds, in the recorder's own time.
  * @param {any} data @param {string} recordingId @param {string[]} channels @param {any} same other names of this recording: `keptAs`, and `contentId` of its files
  */
 function validateTranscriptionReceipt(data, recordingId, channels, same = null) {
   const object = (/** @type {any} */ v) => v && typeof v === 'object' && !Array.isArray(v), hash = /^[a-f0-9]{64}$/i;
-  if (!object(data) || data.kind !== 'vdr-transcription-export' || data.version !== 1) throw editorError('receiptUnsupported');
-  if (!CASE_FILE.matchesRecording(data, recordingId, same)) throw editorError('receiptForeign');
+  if (!object(data) || data.kind !== 'vdr-transcription-export' || ![1, 2].includes(data.version)) throw editorError('receiptUnsupported');
+  if (typeof data.recording_id !== 'string' || (data.content_id_version != null && typeof data.content_id !== 'string')
+    || !CASE_FILE.matchesRecording(data, recordingId, same)) throw editorError('receiptForeign');
   if (typeof data.channel !== 'string' || !/^[ACMV][1-9][0-9]?$/.test(data.channel) || !Array.isArray(channels) || !channels.includes(data.channel)) throw editorError('receiptChannelMissing');
   const start = receiptUtc(data.source_start_utc, 'sourceStart'), end = receiptUtc(data.source_end_utc, 'sourceEnd');
   if (end <= start) throw editorError('receiptRangeInvalid');
@@ -82,14 +116,52 @@ function validateTranscriptionReceipt(data, recordingId, channels, same = null) 
   if (!object(correction) || !Number.isFinite(correction.offset_s) || Math.abs(correction.offset_s) > 3600 || typeof correction.basis !== 'string'
     || correction.basis.length > 10000 || correction.basis.includes('\u0000') || correction.offset_s && !correction.basis.trim()) throw editorError('receiptCorrectionInvalid');
   if (data.corrected_start_utc != null && Math.abs(receiptUtc(data.corrected_start_utc, 'correctedStart') - start - correction.offset_s) > 0.001) throw editorError('receiptCorrectionMismatch');
-  if (typeof data.audio_file !== 'string' || !data.audio_file.trim() || data.audio_file.length > 1000 || data.audio_file.includes('\u0000') || !hash.test(data.audio_sha256 || '')) throw editorError('receiptAudioMissing');
-  return { kind: data.kind, version: 1, recording_id: recordingId.toLowerCase(), channel: data.channel,
+  if (typeof data.audio_file !== 'string' || !data.audio_file.trim() || data.audio_file.length > 1000 || data.audio_file.includes('\u0000')
+    || typeof data.audio_sha256 !== 'string' || !hash.test(data.audio_sha256)) throw editorError('receiptAudioMissing');
+  const receipt = { kind: data.kind, version: data.version, recording_id: recordingId.toLowerCase(), channel: data.channel,
     source_start_utc: isoAt(start), source_end_utc: isoAt(end),
     display_tz_hours: data.display_tz_hours, corrected_start_utc: isoAt(start + correction.offset_s),
     time_correction: { offset_s: correction.offset_s, basis: correction.basis }, audio_file: data.audio_file, audio_sha256: data.audio_sha256.toLowerCase() };
+  if (data.version === 1) {
+    if ('time_map' in data || compactStem(data.audio_file)) throw editorError('receiptMapInvalid');
+    return receipt;
+  }
+  // Keep exactly the fields used in the name, including the original folder id when the recording has moved.
+  return { ...receipt, recording_id: data.recording_id, source_start_utc: data.source_start_utc, source_end_utc: data.source_end_utc,
+    audio_sha256: data.audio_sha256, ...(data.content_id_version === 2 ? CASE_FILE.contentBinding(data.content_id) : {}), time_map: validateTimeMap(data) };
+}
+/** Position of the WAV's first sample, which can be later than the start of the selected range. @param {any} receipt */
+function audioStart(receipt) {
+  const map = receipt.time_map;
+  return Date.parse(receipt.source_start_utc) / 1000 + (map ? map.intervals[0][0] / map.sample_rate : 0);
+}
+/** Restore SRT times to seconds from the selected source start. Cues can overlap or arrive out of order.
+ * @param {{ s: number, e: number }[]} got @param {TimeMap} map */
+function restoreTimes(got, { sample_rate: rate, output_samples: samples, intervals }) {
+  let total = 0;
+  const ends = intervals.map(([a, b]) => total += b - a);
+  // Compare cuts at SRT precision, but restore the exact sample at a matching millisecond.
+  const cuts = ends.slice(0, -1).map(n => Math.round(n * 1000 / rate)), lastMs = Math.ceil(samples * 1000 / rate);
+  function point(/** @type {number} */ seconds, /** @type {boolean} */ start) {
+    const ms = Math.round(seconds * 1000);
+    if (ms > lastMs) throw editorError('srtExceedsAudio');
+    // An end belongs before the first matching cut, a start after the last (even if cuts round to the same ms).
+    let lo = 0, hi = cuts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (cuts[mid] < ms || (start && cuts[mid] === ms)) lo = mid + 1; else hi = mid;
+    }
+    const edge = start ? lo - 1 : lo;
+    const sample = cuts[edge] === ms ? ends[edge] : Math.min(samples, ms * rate / 1000);
+    return { index: lo, time: (intervals[lo][1] - ends[lo] + sample) / rate };
+  }
+  return got.map(c => {
+    const first = point(c.s, true), last = c.s === c.e ? first : point(c.e, false);
+    return { s: first.time, e: last.time, join: first.index !== last.index };
+  });
 }
 /**
- * How far the times of the file are from the start of the review period: by the record of the sound file, or by the date and time typed for 00:00.
+ * The times in mapped are relative to the selected source range. Add shift for seconds from the start of the review.
  * @param {{ s: number, e: number }[]} got @param {any} options
  */
 function srtAlignment(got, options) {
@@ -98,14 +170,16 @@ function srtAlignment(got, options) {
   const offset = o.offsetSeconds == null ? 0 : o.offsetSeconds;
   if (!Number.isFinite(o.t0) || !Number.isFinite(offset) || Math.abs(offset) > 3600 || !Number.isFinite(o.displayTzHours) || Math.abs(o.displayTzHours) > 14
     || !Array.isArray(o.channels) || !o.channels.includes(o.channel)) throw editorError('recordingSettingsInvalid');
-  let zero, receipt = null;
+  if (!matchesCompact(o.file || '', o.receipt)) throw editorError('srtMapRequired');
+  let zero, receipt = null, mapped = /** @type {{ s: number, e: number, join?: boolean }[]} */ (got);
   if (o.receipt) {
     // Its time is the recorder's own: the correction of the clock is never added to it.
     receipt = validateTranscriptionReceipt(o.receipt, o.recordingId, o.channels, o.same);
     if (receipt.channel !== o.channel) throw editorError('receiptChannelMismatch');
     zero = Date.parse(receipt.source_start_utc) / 1000;
     const length = (Date.parse(receipt.source_end_utc) - Date.parse(receipt.source_start_utc)) / 1000;
-    if (got.some(c => c.e > length + 0.01)) throw editorError('srtExceedsAudio');
+    if ('time_map' in receipt) mapped = restoreTimes(got, receipt.time_map);
+    else if (got.some(c => c.e > length + 0.01)) throw editorError('srtExceedsAudio');
   } else {
     // datetime-local writes an exact minute as YYYY-MM-DDTHH:mm even when
     // step permits milliseconds. Only seconds may be left out; never the date.
@@ -116,8 +190,9 @@ function srtAlignment(got, options) {
     zero = t / 1000 - o.displayTzHours * 3600 - offset;
   }
   const shift = zero - o.t0;
-  if (got.some(c => Math.abs(c.s + shift) > 3155760000 || Math.abs(c.e + shift) > 3155760000)) throw editorError('alignmentOutOfRange');
-  return { shift, zero_utc: isoAt(zero), receipt, start: got.reduce((n, c) => Math.min(n, c.s), Infinity) + shift, end: got.reduce((n, c) => Math.max(n, c.e), -Infinity) + shift };
+  const start = mapped.reduce((n, c) => Math.min(n, c.s), Infinity) + shift, end = mapped.reduce((n, c) => Math.max(n, c.e), -Infinity) + shift;
+  if (Math.abs(start) > 3155760000 || Math.abs(end) > 3155760000) throw editorError('alignmentOutOfRange');
+  return { shift, zero_utc: isoAt(receipt ? audioStart(receipt) : zero), receipt, mapped, start, end };
 }
 /** How many of the subtitles lie over a line that is there already. @param {{ s: number, e: number }[]} got @param {{ start: number, end: number }[]} existing @param {number} shift */
 function countSrtOverlaps(got, existing, shift) {
@@ -145,8 +220,9 @@ function namedSound(file) {
  * @param {object} deps
  * @param {(id: string) => any} deps.$
  * @param {(node: any, say: () => string) => any} deps.write writes a text that follows the language
- * @param {{ id: string, same: any, confirmLayout?: (() => boolean) | null, channels: string[], start: number, zone: number, duration: number | undefined, receipts: () => any }} deps.rec
- *   the recording: start of the period in seconds UTC, zone in seconds, and the records of the sound files exported here
+ * @param {{ id: string, same: any, confirmLayout?: (() => boolean) | null, channels: string[], start: number, zone: number, duration: number | undefined, receipts: () => any, remember?: (receipt: any) => void }} deps.rec
+ *   the recording: start of the period in seconds UTC, zone in seconds, and the records of the sound files exported here.
+ *   remember stores a validated compact JSON after its lines have been added.
  * @param {{ offset: () => number, basis: () => string, date: (time: number, offset: number) => string }} deps.clock the correction of its clock and what it rests on
  * @param {{ channel: () => string, of: (ch: string) => any[], add: (ch: string, lines: any[]) => void }} deps.lines the transcript; `add` changes all or, with an error, nothing
  */
@@ -181,15 +257,20 @@ function create({ $, write, rec, clock, lines }) {
   let pending = null;
   // Records that fit the channel, the newest first, and those chosen as a file. An answer overtaken by another file is left alone.
   let choices = /** @type {any[]} */ ([]), attached = /** @type {any[]} */ ([]), reading = 0, readingReceipt = 0;
-  const choiceText = (/** @type {any} */ r) => tr('receiptOption', { file: r.audio_file, time: isoAt(Date.parse(r.source_start_utc) / 1000 + clock.offset() + rec.zone).replace('T', ' ').slice(0, 23) });
+  const choiceText = (/** @type {any} */ r) => tr('receiptOption', { file: r.audio_file, time: isoAt(audioStart(r) + clock.offset() + rec.zone).replace('T', ' ').slice(0, 23) });
   const chosen = () => { const m = /^receipt:(\d+)$/.exec(origin.value); return m ? choices[+m[1]] || null : null; };
-  const same = (/** @type {any} */ a, /** @type {any} */ b) => a.channel === b.channel && a.audio_sha256 === b.audio_sha256 && a.source_start_utc === b.source_start_utc;
+  const same = (/** @type {any} */ a, /** @type {any} */ b) => a.version === b.version && (a.version === 2 ? a.audio_file === b.audio_file
+    : a.channel === b.channel && a.audio_sha256 === b.audio_sha256 && a.source_start_utc === b.source_start_utc);
   const stem = (/** @type {string} */ name) => String(name).replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').toLowerCase();
+  const compact = () => compactStem(pending?.file || '');
+  const hasCompact = () => choices.some(r => r.version === 2);
+  const otherAudio = () => tr(compact() ? 'srtChooseMap' : hasCompact() ? 'srtUncutAudio' : 'manualOrigin');
   /** The records of sounds of this recording, the newest first. */
   function records() {
     const made = rec.receipts(), all = /** @type {any[]} */ ([]);
     for (const value of [...Array.isArray(made) ? made : [], ...attached]) {
       try {
+        if (!matchesCompact(pending?.file || '', value)) continue;
         const r = validateTranscriptionReceipt(value, rec.id, rec.channels, rec.same);
         if (!all.some(p => same(p, r))) all.push(r);
       } catch (_) { /* Records of another recording or an older kind are never offered. */ }
@@ -205,38 +286,45 @@ function create({ $, write, rec, clock, lines }) {
   const told = () => { const t = pending && namedSound(pending.file); return t && rec.channels.includes(t.channel) ? t : null; };
   function alignment() {
     if (!pending) throw editorError('srtSelectFirst');
+    if (origin.value === 'choose') throw editorError('srtUnknownAudio');
     if (origin.value !== 'manual' && !chosen()) throw editorError('receiptReselect');
-    return srtAlignment(pending.got, { receipt: chosen(), recordingId: rec.id, same: rec.same, channels: rec.channels, channel: channel.value,
+    return srtAlignment(pending.got, { file: pending.file, receipt: chosen(), recordingId: rec.id, same: rec.same, channels: rec.channels, channel: channel.value,
       t0: rec.start, displayTzHours: rec.zone / 3600, offsetSeconds: clock.offset(), localStart: typed.value });
   }
   function refuse(/** @type {() => string} */ say) { write(problem, say); apply.disabled = true; }
   function show() {
     write(problem, () => ''); write(apply, () => tr('srtApply', { channel: channel.value }));
-    start.label.hidden = receipt.label.hidden = typed.disabled = origin.value !== 'manual';
+    receipt.label.hidden = origin.value !== 'manual' && origin.value !== 'choose';
+    start.label.hidden = typed.disabled = origin.value !== 'manual' || !!compact();
     try {
-      const a = alignment(), got = /** @type {NonNullable<typeof pending>} */ (pending).got, ch = channel.value, count = got.length, had = lines.of(ch), present = had.length, overlaps = countSrtOverlaps(got, had, a.shift);
-      const outside = got.filter(c => c.s + a.shift < 0 || c.e + a.shift > (rec.duration || Infinity)).length, zero = got.filter(c => c.e === c.s).length;
+      const a = alignment(), got = /** @type {NonNullable<typeof pending>} */ (pending).got, ch = channel.value, count = got.length, had = lines.of(ch), present = had.length;
+      const overlaps = countSrtOverlaps(a.mapped, had, a.shift), outside = a.mapped.filter(c => c.s + a.shift < 0 || c.e + a.shift > (rec.duration || Infinity)).length;
+      const zero = got.filter(c => c.e === c.s).length, joins = a.mapped.filter(c => c.join).length;
       // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
       const mark = got.map(c => /(?:〔[^〔〕]+〕|\[[^\[\]]+\])\s*$/.exec(c.text)?.[0].trim()).find(Boolean);
       const [from, to] = [a.start, a.end].map(t => clock.date(t, clock.offset()).slice(0, 19));
       write(preview, () => tr('srtPreviewRange', { count, start: from, end: from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to })
         + (present ? tr('srtExisting', { channel: ch, count: present }) : '') + (overlaps ? tr('srtOverlaps', { overlaps }) : '') + (outside ? tr('srtOutside', { count: outside }) : '')
-        + (zero ? tr('srtPreviewZero', { count: zero }) : '') + (mark ? tr('srtMarks', { mark }) : ''));
+        + (joins ? tr('srtPreviewJoin', { count: joins }) : '') + (zero ? tr('srtPreviewZero', { count: zero }) : '') + (mark ? tr('srtMarks', { mark }) : ''));
       apply.disabled = false;
     } catch (e) { write(preview, () => ''); refuse(() => I18N.errorText(e)); }
   }
   /** Lists the sounds of the channel to choose from. @param {any} preferred a record just chosen as a file */
-  function refresh(preferred = null) {
-    choices = records().filter(r => r.channel === channel.value); origin.innerHTML = '';
-    for (const [value, words] of [...choices.map((r, i) => ['receipt:' + i, choiceText(r)]), ['manual', tr('manualOrigin')]]) { const o = make('option', '', null, origin); o.textContent = words; o.value = value; }
+  function refresh(preferred = null, all = records()) {
+    choices = all.filter(r => r.channel === channel.value); origin.innerHTML = '';
     const wanted = preferred || namesake(choices);
     let index = wanted ? choices.findIndex(r => same(r, wanted)) : -1;
-    // Another name: the latest that is long enough for them, or the latest. A name of a sound that is not here belongs to none of these.
-    if (index < 0 && choices.length && pending && told()?.channel !== channel.value) {
+    // A renamed SRT could belong to either kind of WAV. Ask which one instead of guessing by length or date.
+    const ask = index < 0 && hasCompact();
+    const options = choices.map((r, i) => ['receipt:' + i, choiceText(r)]);
+    if (ask) { options.unshift(['choose', tr('srtChooseAudio')]); typed.value = ''; }
+    options.push(['manual', otherAudio()]);
+    for (const [value, words] of options) { const o = make('option', '', null, origin); o.textContent = words; o.value = value; }
+    if (index < 0 && !ask && choices.length && pending && told()?.channel !== channel.value) {
       const end = pending.got.reduce((n, c) => Math.max(n, c.e), 0);
       index = Math.max(0, choices.findIndex(r => (Date.parse(r.source_end_utc) - Date.parse(r.source_start_utc)) / 1000 >= end - 0.01));
     }
-    origin.value = index >= 0 ? 'receipt:' + index : 'manual'; show();
+    origin.value = index >= 0 ? 'receipt:' + index : ask ? 'choose' : 'manual'; show();
   }
 
   channel.onchange = () => refresh(); origin.onchange = typed.oninput = typed.onchange = show;
@@ -249,10 +337,12 @@ function create({ $, write, rec, clock, lines }) {
       const source = await readSrtFile(f);
       if (read !== reading) return;
       const file = String(f.name || tr('srtFilename')).slice(0, 1000);
-      pending = { file, ...source }; write(title, () => tr('srtTitle', { file })); channel.value = namesake(records())?.channel ?? told()?.channel ?? lines.channel();
+      pending = { file, ...source }; write(title, () => tr('srtTitle', { file }));
+      const all = records(), named = namesake(all), channelHint = compact()?.[1].toUpperCase();
+      channel.value = named?.channel ?? (channelHint && rec.channels.includes(channelHint) ? channelHint : told()?.channel ?? lines.channel());
       // The time in a name is the one displayed at the export: with a correction of the clock nobody knows whether it was made before or after.
       typed.value = !clock.offset() && told()?.start || isoAt(rec.start + rec.zone + clock.offset()).slice(0, 23); panel.hidden = false;
-      refresh(); panel.scrollIntoView({ block: 'nearest' });
+      refresh(named, all); panel.scrollIntoView({ block: 'nearest' });
     } catch (error) { if (read === reading) alert(tr('srtNotImported', { message: I18N.errorText(error) })); }
   };
   receiptFile.onchange = async (/** @type {any} */ e) => {
@@ -260,48 +350,65 @@ function create({ $, write, rec, clock, lines }) {
     if (!f || !pending) return;
     const read = reading, readReceipt = ++readingReceipt; apply.disabled = true;
     try {
-      if (f.size > 1000000) throw editorError('receiptTooLarge');
+      if (f.size > 8000000) throw editorError('receiptTooLarge', { size: 8 });
       const text = (await f.text()).replace(/^\uFEFF/, '');
-      let data; try { data = JSON.parse(text); } catch (_) { throw editorError('receiptUnsupported'); }
-      const r = validateTranscriptionReceipt(data, rec.id, rec.channels, rec.same);
       if (read !== reading || readReceipt !== readingReceipt || !pending) return;
+      const size = Math.max(f.size || 0, text.length);
+      if (size > 8000000) throw editorError('receiptTooLarge', { size: 8 });
+      let data; try { data = JSON.parse(text); } catch (_) { throw editorError('receiptUnsupported'); }
+      if (data?.version === 1 && size > 1000000) throw editorError('receiptTooLarge', { size: 1 });
+      const r = validateTranscriptionReceipt(data, rec.id, rec.channels, rec.same);
+      if (!matchesCompact(pending.file, r)) throw editorError('srtMapRequired');
       if (data.content_id_version == null && rec.confirmLayout && !rec.confirmLayout()) { refresh(); return; }
       // The record says of which channel its sound is.
       attached.push(r); channel.value = r.channel; refresh(r);
-    } catch (error) { if (read === reading && readReceipt === readingReceipt) refuse(() => tr('receiptNotUsed', { message: I18N.errorText(error) })); }
+    } catch (error) { if (read === reading && readReceipt === readingReceipt) refuse(() => compact() ? I18N.errorText(error) : tr('receiptNotUsed', { message: I18N.errorText(error) })); }
   };
   apply.onclick = () => {
+    let remember;
     try {
-      const a = alignment(), { file, got, srt_sha256, srt_bytes } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(got, lines.of(ch), a.shift);
+      const a = alignment(), { file, got, srt_sha256, srt_bytes } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(a.mapped, lines.of(ch), a.shift);
       // The same subtitles read in twice, most of the time.
       if (overlaps && !confirm(tr('srtAppendConfirm', { channel: ch, overlaps, count: got.length }))) return;
-      const source = /** @type {any} */ ({ file, srt_sha256, srt_bytes, imported_at_utc: new Date().toISOString(), method: a.receipt ? 'export_receipt' : 'manual_local_time', zero_source_utc: a.zero_utc,
+      const method = a.receipt?.version === 2 ? 'compact_receipt' : a.receipt ? 'export_receipt' : 'manual_local_time';
+      const source = /** @type {any} */ ({ file, srt_sha256, srt_bytes, imported_at_utc: new Date().toISOString(), method, zero_source_utc: a.zero_utc,
         display_tz_hours: rec.zone / 3600, import_time_correction: { offset_s: clock.offset(), basis: clock.basis() } });
       if (a.receipt) { source.audio_file = a.receipt.audio_file; source.audio_sha256 = a.receipt.audio_sha256; }
-      lines.add(ch, got.map(c => {
-        const from = c.s + a.shift, line = { start: from, end: c.e + a.shift, spk: '', text: c.text, orig: c.text, origNo: c.no, st: 0, ovl: false, srt_source: source, srt_range: [c.s, c.e] };
+      lines.add(ch, got.map((c, i) => {
+        const mapped = a.mapped[i], from = mapped.s + a.shift, to = mapped.e + a.shift;
+        const line = { start: from, end: to, spk: '', text: c.text, orig: c.text, origNo: c.no, st: 0, ovl: false, srt_source: source, srt_range: [c.s, c.e] };
+        // A join does not say where to split the words. Keep the whole line and ask for a timing check.
+        if (mapped.join) return { ...line, timing_review: { reason: 'srt_join', original_start: from, original_end: to, origin_t0_utc: isoAt(rec.start) } };
         // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
         return c.e !== c.s ? line : { ...line, end: from + 0.1, timing_review: { reason: 'srt_zero_duration', original_start: from, original_end: from, placeholder_seconds: 0.1, origin_t0_utc: isoAt(rec.start) } };
       }));
+      if (a.receipt?.version === 2 && rec.remember) remember = attached.find(r => same(r, a.receipt));
       pending = null; panel.hidden = true; panel.closest?.('details')?.removeAttribute('open');
-    } catch (error) { refuse(() => tr('srtPending', { message: I18N.errorText(error) })); }
+    } catch (error) { refuse(() => tr('srtPending', { message: I18N.errorText(error) })); return; }
+    if (remember) {
+      rec.remember(remember);
+      attached = attached.filter(r => !same(r, remember));
+    }
   };
+  // Refresh the labels in place. The export history may have changed while this panel was open.
+  function refreshLanguage() {
+    for (const option of origin.children) {
+      const m = /^receipt:(\d+)$/.exec(option.value);
+      if (option.value === 'choose') option.textContent = tr('srtChooseAudio');
+      else if (option.value === 'manual') option.textContent = otherAudio(); else if (m && choices[+m[1]]) option.textContent = choiceText(choices[+m[1]]);
+    }
+  }
   return {
     /** The clock was corrected by so many seconds more: a start written by hand stays the same moment of the recording. @param {number} seconds */
     clockMoved(seconds) {
       if (!pending) return;
-      const before = origin.value, at = Date.parse(typed.value + 'Z');
+      const at = Date.parse(typed.value + 'Z');
       if (Number.isFinite(at)) typed.value = isoAt(at / 1000 + seconds).slice(0, 23);
-      refresh(); origin.value = before; show();
+      refreshLanguage(); show();
     },
-    refreshLanguage() {
-      for (const option of origin.children) {
-        const m = /^receipt:(\d+)$/.exec(option.value);
-        if (option.value === 'manual') option.textContent = tr('manualOrigin'); else if (m && choices[+m[1]]) option.textContent = choiceText(choices[+m[1]]);
-      }
-    },
+    refreshLanguage,
   };
 }
-const api = { create, namedSound, parseSrt, readSrtFile, validateTranscriptionReceipt, srtAlignment, countSrtOverlaps };
+const api = { create, namedSound, compactName, parseSrt, readSrtFile, validateTranscriptionReceipt, srtAlignment, countSrtOverlaps };
 if (inNode) module.exports = api; else root.VDRSrt = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -735,6 +735,25 @@ console.log(JSON.stringify([await read({}),await read({collectEnvelopes:false,ma
     assert all(s["verified"] and s["decoded"] for s in export["sources"])
 
 
+def test_transcription_can_ignore_codec_noise_at_digital_zero_without_changing_pcm():
+    result = run_node("""
+async function check(options) {
+ const decodeG726=async(ch,job)=>{
+   const pcm=new Int16Array(job.total).fill(1);
+   pcm.fill(3,400,800);pcm.fill(4,800,1200);pcm[1200]=16000;
+   const env=new Uint8Array(job.total/400).fill(100);
+   return {pcm:pcm.buffer,env:env.buffer,tones:new Uint8Array(env.length).buffer};
+ };
+ const st=store([record(0)],60,{decodeG726,...options});
+ await st.ensureEnvelopes(['C1'],0,60);
+ const {pcm}=await st.readRange('C1',0,0.2);
+ return [[...st.channels.C1.env.slice(0,4)],[pcm[0],pcm[400],pcm[800],pcm[1200]]];
+}
+console.log(JSON.stringify([await check({}),await check({minEnvelopeRms:4})]));
+""")
+    assert result == [[[100, 100, 100, 100], [1, 3, 4, 16000]], [[0, 0, 100, 100], [1, 3, 4, 16000]]]
+
+
 def test_evicted_pcm_reuses_waveform_but_rechecks_source_on_each_reread():
     result = run_node("""
 let scans=0,reads=0;

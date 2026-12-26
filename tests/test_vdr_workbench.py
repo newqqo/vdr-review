@@ -163,7 +163,7 @@ def test_primary_map_composer_and_save_are_visible_without_modes_or_consent():
     assert "speakerOptions" in markup.nodes["spkbar"]["details"]
     # Every export in one panel; what is read in or cleared in the other.
     assert all(markup.nodes[identity]["details"] == ["exportOptions"] for identity in ["exBundle", "exSheet", "exCopy", "reviewHandoff"])
-    assert all(markup.nodes[identity]["details"] == ["exportOptions", "exportMore"] for identity in ["exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole"])
+    assert all(markup.nodes[identity]["details"] == ["exportOptions", "exportMore"] for identity in ["exCsv", "exSrt", "exportStart", "exportRange", "exportCopy", "exportVideo", "exportWhole", "exportAsr"])
     assert all(markup.nodes[identity]["details"] == ["importOptions"] for identity in ["imSrtBtn", "imSugBtn", "edreset", "edclearcache"])
     assert not {"showAux", "tileConsent", "tips", "tipsok"}.intersection(markup.nodes)
     assert "body:not(.auxiliary)" not in source
@@ -183,27 +183,27 @@ def test_export_opens_with_what_is_handed_in_and_no_two_buttons_have_one_name():
     assert [node["attrs"]["data-i18n"] for node in beside] == ["ui.sheetFor", "ui.copyFor", "ui.bundleFor", "ui.reviewFor"]
     assert all(node["parent"] is button["parent"] for node, button in zip(beside, first))
     # Everything else is one press away: closed, not hidden, and no advanced tool that has to be turned on.
-    assert [node["attrs"]["id"] for node in other] == ["exCsv", "exSrt", "exportRange", "exportCopy", "exportVideo", "exportWhole"]
+    assert [node["attrs"]["id"] for node in other] == ["exCsv", "exSrt", "exportRange", "exportCopy", "exportVideo", "exportWhole", "exportAsr"]
     more = markup.nodes["exportMore"]
     assert more["tag"] == "details" and more["details"] == ["exportOptions"] and "open" not in more["attrs"] and "hidden" not in more["attrs"]
     assert all("adv" not in node["ancestor_classes"] + node["attrs"].get("class", "").split() and "hidden" not in node["attrs"] for node in [more, *buttons])
-    # The times and the channels are in one group, with a name, with the four buttons that go by them.
+    # The times and the channels are in one group, with a name, with the five buttons that go by them.
     part = markup.nodes["exHeadPart"]["parent"][1]
     assert part["role"] == "group" and part["aria-labelledby"] == "exHeadPart"
-    assert [part["class"] in node["ancestor_classes"] for node in other] == [False, False, True, True, True, True]
+    assert [part["class"] in node["ancestor_classes"] for node in other] == [False, False, True, True, True, True, True]
     assert all(part["class"] in markup.nodes[identity]["ancestor_classes"] for identity in ("exportStart", "exportEnd", "exportChannels"))
     # What became of an export stands above the part that scrolls, and in the hand-over check beside its buttons.
     assert markup.nodes["exportSaid"]["details"] == ["exportOptions"] and "sheet-body" not in markup.nodes["exportSaid"]["ancestor_classes"]
     assert markup.nodes["handoffSaid"]["attrs"]["role"] == "status" and "handoffDialog" in markup.nodes["handoffSaid"]["ancestor_ids"]
     texts = in_workbench(r"""
-const keys=['ui.sheet','ui.copyTranscript','action.exportResults','ui.reviewHandoff','ui.csvExport','ui.srtExport','srt.exportSegment','ui.copyPart','ui.exportVideo','srt.exportWhole'];
+const keys=['ui.sheet','ui.copyTranscript','action.exportResults','ui.reviewHandoff','ui.csvExport','ui.srtExport','srt.exportSegment','ui.copyPart','ui.exportVideo','srt.exportWhole','ui.exportAsr'];
 console.log(JSON.stringify({keys,said:['zh-TW','en','ja','zh-CN'].map(locale=>keys.map(key=>VDRI18n.t(key,{},locale))),
  imports:['zh-TW','en','ja','zh-CN'].map(locale=>VDRI18n.t('ui.import',{},locale))}));
 """)
     assert texts["keys"] == [node["attrs"]["data-i18n"] for node in buttons]
     for said in texts["said"]:
         # Each says what comes out: Word for what is pasted, ZIP where it is one.
-        assert len(set(said)) == len(said) and all("Word" in said[i] for i in (1, 7)) and all("ZIP" in said[i] for i in (2, 6, 9))
+        assert len(set(said)) == len(said) and all("Word" in said[i] for i in (1, 7)) and all("ZIP" in said[i] for i in (2, 6, 9, 10))
     assert texts["imports"] == ["匯入", "Import", "読み込み", "导入"] and markup.nodes["edreset"]["attrs"]["data-i18n"] == "ui.clearChannel"
 
 

@@ -124,7 +124,7 @@ function settleTimings(previous,state){
 const isoAt=seconds=>new Date(Math.round(seconds*1000)).toISOString();
 // How far a case that begins at that date is from a period that begins at t0: a line gets the same time whichever way it comes.
 const shiftFrom=(date,t0)=>(Date.parse(date)-Math.round(t0*1000))/1000;
-const timingHelpKey=c=>c.timing_review?.reason==='srt_zero_duration'?'timingHelpSrt':'timingHelp';
+const timingHelpKey=c=>c.timing_review?.reason==='srt_join'?'timingHelpJoin':c.timing_review?.reason==='srt_zero_duration'?'timingHelpSrt':'timingHelp';
 function init(ctx){
 const {au,sel,T0,LT,ENV,KEY}=ctx,CH=ctx.channels,SAME={contentId:ctx.contentId,keptAs:ctx.keptAs},ENVD={rate:ctx.ENVR};
 const ui=VDRI18n.t;
@@ -658,7 +658,7 @@ function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.ge
 function updTool(){const c=find(active);placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
- $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review;
+ $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review&&c.timing_review.reason!=='srt_join';
  const lines=c?linesOn(chOf(c.id)):[],at=lines.indexOf(c);for(const b of joins)b.disabled=!lines[at+(b.dataset.a==='merge'?1:-1)];}
 function playCue(c){finishCompose();if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);au.play()}
 function moveToCue(c){finishCompose();piece.free();au.currentTime=PIECE.before(c);}
@@ -821,9 +821,14 @@ function relink(gone,instead=null){
 function showMark(c){save();updRow(c);updTool();drawStrip();renderComposer();}
 // The person has listened to this line and it is right.
 function confirmCue(c){
- if(c.timing_review){flash(()=>tr('adjustTiming'));return;}
+ // A subtitle crossing a cut can have two correct endpoints. A placeholder cannot.
+ if(c.timing_review){
+  if(c.timing_review.reason!=='srt_join'){flash(()=>tr('adjustTiming'));return;}
+  if(!confirm(tr('confirmJoin')))return;
+ }
  if(!HEARD.open(c))return;
  snapCue(c);
+ if(c.timing_review){c.timing_origin={...c.timing_review,resolution:'time_confirmed_in_editor'};delete c.timing_review;}
  if(c.repetition_review){c.repetition_origin=c.repetition_review;delete c.repetition_review;}
  if(c.st===0)c.st=1;
  showMark(c);
@@ -1597,11 +1602,18 @@ $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug'
 $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return importFile(f);};
 // Subtitles read in (srt.js): all of them enter the channel, or none.
 const srtImport=SRT.create({$,write:ownText,
- rec:{id:ctx.recordingId,same:SAME,confirmLayout:ctx.confirmLayout,channels:CH,start:T0,zone:LT,duration:ctx.dur,receipts:()=>typeof ctx.exports==='function'?ctx.exports():[]},
+ rec:{id:ctx.recordingId,same:SAME,confirmLayout:ctx.confirmLayout,channels:CH,start:T0,zone:LT,duration:ctx.dur,
+  receipts:()=>typeof ctx.exports==='function'?ctx.exports():[],
+  remember(receipt){
+   if(typeof ctx.exports!=='function')return;
+   const history=ctx.exports();
+   if(history.some(r=>r?.audio_file===receipt.audio_file))return;
+   ctx.exports([...history,receipt].slice(-100));save();
+  }},
  clock:{offset:OFS,basis:()=>(ctx.extra.get()||{}).time_offset_basis||'',date:fmtDate},
  lines:{channel:()=>sel.value,of:ch=>state[ch]||[],add(ch,got){
   if(!Number.isSafeInteger(uid+got.length))throw editorError('idOverflow');
-  const arr=state[ch]||[],additions=got.map((c,i)=>({id:uid+i,...c})),zero=additions.filter(c=>c.timing_review).length;
+  const arr=state[ch]||[],additions=got.map((c,i)=>({id:uid+i,...c})),joins=additions.filter(c=>c.timing_review?.reason==='srt_join').length,zero=additions.filter(c=>c.timing_review?.reason==='srt_zero_duration').length;
   // The whole case is checked before the channel changes, an undo point is recorded or an id is given away.
   const combined=arr.concat(additions).sort((x,y)=>x.start-y.start||x.end-y.end);
   VDRProject.serializeProject({...projectPayload(),state:{...state,[ch]:combined},uid:uid+got.length});
@@ -1611,7 +1623,7 @@ const srtImport=SRT.create({$,write:ownText,
   rememberEdit({ch,data:snapshotCues(arr),active:ch===sel.value?active:null,held:{before:held,after:leftAs}});
   state[ch]=combined;uid+=got.length;
   if(sel.value!==ch){sel.value=ch;sel.dispatchEvent(new Event('change'));}active=null;
-  save();render();flash(()=>zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
+  save();render();flash(()=>joins?tr('srtDoneJoin',{count:got.length,channel:ch,joins}):zero?tr('srtDoneZero',{count:got.length,channel:ch,zero}):tr('srtDone',{count:got.length,channel:ch}));
  }}});
 $('imSug').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  let d,n;try{if(f.size>20*1024*1024)throw editorError('suggestionsInvalid',{detail:'size'});d=JSON.parse((await f.text()).replace(/^﻿/,''));

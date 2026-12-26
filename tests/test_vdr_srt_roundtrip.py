@@ -1,5 +1,6 @@
 """Generic SRT round trips use synthetic text and source-bound receipts only."""
 
+import hashlib
 import json
 import shutil
 
@@ -24,10 +25,25 @@ RECEIPT = {
 }
 
 
+def compact_receipt(**changes):
+    # Three retained intervals 1–3, 10–13 and 70–71 seconds become a six-second WAV.
+    value = {**RECEIPT, "version": 2, "source_start_utc": "2026-01-01T00:00:00.000Z",
+             "source_end_utc": "2026-01-01T00:02:00.000Z", "corrected_start_utc": "2026-01-01T00:00:30.000Z",
+             "time_map": {"sample_rate": 8000, "output_samples": 48000,
+                          "intervals": [[8000, 24000], [80000, 104000], [560000, 568000]]}, **changes}
+    timing = value["time_map"]
+    fields = [value[k] for k in ("recording_id", "channel", "source_start_utc", "source_end_utc", "audio_sha256")]
+    fields += [timing[k] for k in ("sample_rate", "output_samples", "intervals")]
+    key = hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()[:16]
+    value["audio_file"] = f"VDR-ASR_{value['channel']}_{key}.wav"
+    return value
+
+
 def pure(code):
     return run_node(
         "const E=require(" + json.dumps(SRC + "/srt.js") + ");"
-        "const receipt=" + json.dumps(RECEIPT) + ";\n" + code
+        "const receipt=" + json.dumps(RECEIPT) + ";\n"
+        "const compact=" + json.dumps(compact_receipt()) + ";\n" + code
     )
 
 
@@ -252,6 +268,120 @@ console.log(JSON.stringify({shift:first.shift,start:first.start,end:first.end,ch
                       "changedShift": 600, "manualShift": 600, "sourceZero": RECEIPT["source_start_utc"]}
 
 
+def test_compact_name_binds_the_map_and_survives_a_renamed_source_folder():
+    result = pure(r"""
+const same={contentId:'c'.repeat(64)},moved='d'.repeat(64);
+const check=r=>E.validateTranscriptionReceipt(r,moved,['A1'],same);
+const bound={...compact,content_id_version:2,content_id:same.contentId},again=check(check(bound));
+const name=E.compactName({...again,time_correction:{offset_s:0,basis:''}});
+const changed=E.compactName({...again,time_map:{...again.time_map,intervals:[[0,16000],[80000,104000],[560000,568000]]}});
+let error;try{check({...bound,content_id:'e'.repeat(64)})}catch(e){error=e.i18nKey}
+console.log(JSON.stringify({name,different:changed!==name,error}));
+""")
+    assert result == {"name": compact_receipt()["audio_file"], "different": True, "error": "editor.receiptForeign"}
+
+
+def test_compact_receipt_rejects_invalid_maps_even_with_matching_names_and_disallows_downgrades():
+    result = pure(r"""
+const fails=r=>{try{E.validateTranscriptionReceipt(r,receipt.recording_id,['A1']);return false;}catch(e){return !!e.i18nKey;}};
+const badMap=extra=>{
+ const r={...compact,time_map:{...compact.time_map,...extra}};
+ r.audio_file=E.compactName(r);return fails(r);
+};
+const malformed=[
+ {sample_rate:0},{sample_rate:7999},{sample_rate:48001},{sample_rate:8000.5},{sample_rate:'8000'},
+ {output_samples:48000.1},{output_samples:47999},{output_samples:'48000'},{output_samples:0},
+ {intervals:[]},{intervals:null},{intervals:{}},{intervals:[null]},{intervals:[[0,48000,9]]},
+ {intervals:[[-1,47999]]},{intervals:[[1.5,48001.5]]},{intervals:[[0,'48000']]},
+ {intervals:[[0,48000],[49000,49000]]},{intervals:[[0,49000],[51000,50000]]},
+ {intervals:[[0,30000],[29000,47000]]},{intervals:[[0,30000],[30000,48000]]},
+ {intervals:[[90000,120000],[30000,48000]]},{intervals:[[912001,960001]]},
+ {intervals:Array.from({length:120001},(_,i)=>[i*2,i*2+1]),output_samples:120001}
+];
+console.log(JSON.stringify({invalid:malformed.map(badMap),badReceipt:[
+ {...compact,version:3},{...compact,version:'2'},{...compact,version:1},{...receipt,audio_file:compact.audio_file},
+ {...receipt,time_map:compact.time_map},{...compact,time_map:null},{...compact,audio_file:receipt.audio_file},
+ {...compact,audio_sha256:'c'.repeat(64)}, {...compact,source_end_utc:'2026-01-01T00:02:01.000Z'},
+ {...compact,time_map:{...compact.time_map,intervals:[[0,48000]]}}
+].map(fails)}));
+""")
+    assert all(result["invalid"]) and all(result["badReceipt"])
+
+
+def test_compact_alignment_restores_unordered_cues_and_assigns_each_side_of_a_cut_once():
+    result = pure(r"""
+const options={recordingId:receipt.recording_id,channels:['A1'],channel:'A1',t0:1767225600-120,displayTzHours:8,receipt:compact};
+const got=[{s:5,e:6},{s:2,e:5},{s:0,e:2},{s:1.5,e:5.5},{s:2,e:2},{s:6,e:6}];
+const a=E.srtAlignment(got,{...options,offsetSeconds:-30});
+const b=E.srtAlignment(got,{...options,offsetSeconds:60});
+console.log(JSON.stringify({start:a.start,end:a.end,zero:a.zero_utc,same:JSON.stringify(a)===JSON.stringify(b),
+ times:a.mapped.map(c=>[c.s+a.shift,c.e+a.shift,c.join]),original:got[3]}));
+""")
+    assert result == {"start": 121, "end": 191, "zero": "2026-01-01T00:00:01.000Z", "same": True,
+                      "times": [[190, 191, False], [130, 133, False], [121, 123, False],
+                                [122.5, 190.5, True], [130, 130, False], [191, 191, False]],
+                      "original": {"s": 1.5, "e": 5.5}}
+
+
+def test_compact_cuts_snap_at_srt_precision_and_keep_exact_source_samples_on_both_sides():
+    result = pure(r"""
+// The first cut rounds up to 1 s, the second rounds down to 2 s.
+compact.time_map={sample_rate:22050,output_samples:66155,intervals:[[0,22046],[44100,66159],[88200,110250]]};
+compact.audio_file=E.compactName(compact);
+const got=[{s:0,e:1},{s:1,e:2},{s:2,e:2},{s:2,e:3.001},{s:0.999,e:1.001},{s:1.999,e:2.001}];
+const a=E.srtAlignment(got,{recordingId:receipt.recording_id,channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,receipt:compact});
+console.log(JSON.stringify({times:a.mapped.map(c=>[c.s*22050,c.e*22050]),joins:a.mapped.map(c=>c.join)}));
+""")
+    assert result["joins"] == [False, False, False, False, True, True]
+    expected = [[0, 22046], [44100, 66159], [88200, 88200], [88200, 110250],
+                [22027.95, 44126.05], [66131.95, 88217.05]]
+    for got, samples in zip(result["times"], expected):
+        assert got == pytest.approx(samples, abs=1e-8)
+
+
+def test_compact_cut_rounding_breaks_half_millisecond_ties_up_and_handles_coincident_cuts():
+    result = pure(r"""
+function run(intervals,got){
+ compact.time_map={sample_rate:8000,output_samples:intervals.reduce((n,[a,b])=>n+b-a,0),intervals};
+ compact.audio_file=E.compactName(compact);
+ const a=E.srtAlignment(got,{recordingId:receipt.recording_id,channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,receipt:compact});
+ return a.mapped.map(c=>[c.s,c.e,c.join]);
+}
+console.log(JSON.stringify({
+ half:run([[0,8004],[16000,24000]],[{s:1,e:1.001},{s:1.001,e:1.002}]),
+ same:run([[0,7999],[16000,16002],[24000,32000]],[{s:0,e:1},{s:1,e:1},{s:1,e:1.001},{s:0.999,e:1.001}])
+}));
+""")
+    assert result["half"] == [[1, 1.0005, False], [2, 2.0015, False]]
+    assert result["same"] == [[0, 0.999875, False], [3, 3, False], [3, 3.000875, False], [0.999, 3.000875, True]]
+
+
+def test_compact_audio_clamps_final_millisecond_rounding_but_rejects_longer_subtitles():
+    result = pure(r"""
+const options={recordingId:receipt.recording_id,channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,receipt:compact};
+const run=e=>{try{return E.srtAlignment([{s:0,e}],options).end;}catch(e){return e.i18nKey;}};
+const exact=[run(6),run(6.001)];
+compact.time_map={sample_rate:22050,output_samples:22047,intervals:[[22050,44097]]};
+compact.audio_file=E.compactName(compact);
+console.log(JSON.stringify({exact,rounded:run(1),tooLong:run(1.001)}));
+""")
+    assert result["exact"] == [71, "editor.srtExceedsAudio"]
+    assert result["rounded"] == pytest.approx(44097 / 22050)
+    assert result["tooLong"] == "editor.srtExceedsAudio"
+
+
+def test_many_compact_intervals_do_not_require_scanning_every_interval_for_every_cue():
+    result = pure(r"""
+const count=120000,intervals=Array.from({length:count},(_,i)=>[i*16,i*16+8]);
+const got=Array.from({length:count},(_,i)=>({s:(count-i-1)/1000,e:(count-i)/1000}));
+compact.time_map={sample_rate:8000,output_samples:8*count,intervals};
+compact.source_end_utc='2026-01-01T00:04:00Z';compact.audio_file=E.compactName(compact);
+const a=E.srtAlignment(got,{recordingId:receipt.recording_id,channels:['A1'],channel:'A1',t0:1767225600,displayTzHours:8,receipt:compact});
+console.log(JSON.stringify([a.start,a.end,a.mapped.every((c,i)=>!c.join&&c.s===(count-i-1)*2/1000)]));
+""")
+    assert result == [0, 239.999, True]
+
+
 @pytest.mark.parametrize("change", [
     "receipt.version=2", "receipt.kind='anything'", "receipt.recording_id='c'.repeat(64)",
     "receipt.channel='C1'", "receipt.source_start_utc='2026-02-30T00:00:00Z'",
@@ -375,6 +505,151 @@ def test_an_export_too_short_for_the_subtitles_is_not_offered_first():
     assert result["short"] == ["receipt:0", False, False] and result["named"] == ["receipt:1", True, False]
 
 
+def test_compact_import_uses_mapped_preview_and_overlap_and_preserves_one_whole_line_across_a_cut():
+    first = compact_receipt()
+    same_wav = compact_receipt(time_map={"sample_rate": 8000, "output_samples": 48000, "intervals": [[0, 48000]]})
+    result = ui(r"""
+(async()=>{
+ editor.state().A1.push({...cue,id:100,start:7,end:8});editor.changed();
+ const text=['1\n00:00:01,000 --> 00:00:02,000\nbefore','2\n00:00:02,000 --> 00:00:02,250\nafter',
+   '3\n00:00:01,500 --> 00:00:02,250\none whole line','4\n00:00:02,000 --> 00:00:02,000\npoint',
+   '5\n00:00:05,000 --> 00:00:06,000\noutside'].join('\n\n');
+ await openSrt(text,'transcript_'+made[0].audio_file.toLowerCase()+'.en.srt');
+ const preview=field('srtImportPreview').textContent,apply=field('srtImportApply');
+ let question;global.confirm=q=>{question=q;return false;};apply.onclick();
+ const declined=editor.state().A1.length;
+ global.confirm=()=>true;apply.onclick();
+ let saved;global.showSaveFilePicker=async()=>({name:'case.json',createWritable:async()=>({
+  write:async b=>{saved=JSON.parse(await b.text());},close:async()=>{}})});
+ await $('saveP').onclick();await load({...saved,extra:{...saved.extra,events:'synthetic'}});
+ const imported=editor.state().A1.filter(c=>c.srt_source).sort((a,b)=>Number(a.origNo)-Number(b.origNo));
+ console.log(JSON.stringify({preview,question,declined,alerts,error:field('srtImportError').textContent,
+  ranges:imported.map(c=>[c.start,c.end,c.timing_review?.reason]),line:imported[2]}));
+})();
+""", "const made=" + json.dumps([first, same_wav, RECEIPT]) + ";ctx.exports=()=>made;")
+    assert result["alerts"] == [] and not result["error"]
+    preview = result["preview"]
+    assert "08:00:02" in preview and "08:01:11" in preview and "1 句在這次核聽的時段之外" in preview
+    assert "1 句跨過剪接點" in preview and "1 句的開始等於結束" in preview
+    assert "1 句和原有的句子時間重疊" in preview and "1 句新字幕和 A1" in result["question"]
+    assert result["declined"] == 1
+    assert result["ranges"] == [[2, 3, None], [10, 10.25, None], [2.5, 10.25, "srt_join"],
+                                [10, 10.1, "srt_zero_duration"], [70, 71, None]]
+    line = result["line"]
+    assert line["st"] == 0 and line["text"] == line["orig"] == "one whole line"
+    assert line["timing_review"] == {"reason": "srt_join", "original_start": 2.5,
+                                     "original_end": 10.25, "origin_t0_utc": "2026-01-01T00:00:00.000Z"}
+    assert line["srt_range"] == [1.5, 2.25]
+    source = line["srt_source"]
+    assert source["audio_file"] == first["audio_file"] and source["audio_sha256"] == first["audio_sha256"]
+    assert source["method"] == "compact_receipt" and source["zero_source_utc"] == "2026-01-01T00:00:01.000Z"
+
+
+def test_compact_name_requires_matching_json_without_a_manual_or_unrelated_audio_fallback():
+    wanted = compact_receipt(channel="C1")
+    wrong = compact_receipt(channel="C1", audio_sha256="d" * 64)
+    result = ui(r"""
+(async()=>{
+ const apply=field('srtImportApply'),origin=field('srtImportOrigin'),channel=field('srtImportChannel');
+ const upload=async data=>field('srtReceiptFile').onchange({target:{files:[{text:async()=>JSON.stringify(data)}]}});
+ const status=()=>[channel.value,origin.value,apply.disabled,field('srtManualRow').hidden,field('srtReceiptRow').hidden];
+ await openSrt(undefined,wanted.audio_file.replace('.wav',' (1).srt'));
+ const missing=status(),message=field('srtImportError').textContent;
+ channel.value='A1';channel.onchange();field('srtLocalStart').oninput();apply.onclick();
+ const switched=status();
+ await upload(made[0]);const other=status();
+ await upload(made[1]);const plain=status();
+ await upload({...wanted,version:1});const invalid=status();
+ await upload(wanted);const matching=status();
+ origin.value='manual';origin.onchange();const manual=status();
+ console.log(JSON.stringify({missing,message,switched,other,plain,invalid,matching,manual,lines:editor.state()}));
+})();
+""", "ctx.channels.push('C1');const wanted=" + json.dumps(wanted)
+                 + ",made=" + json.dumps([wrong, RECEIPT]) + ";ctx.exports=()=>made;")
+    assert result["missing"] == ["C1", "manual", True, True, False] and "JSON" in result["message"]
+    assert result["switched"] == result["other"] == result["plain"] == result["invalid"] == ["A1", "manual", True, True, False]
+    assert result["matching"] == ["C1", "receipt:0", False, True, True]
+    assert result["manual"] == result["missing"] and result["lines"] == {"A1": [], "C1": []}
+
+
+def test_a_renamed_srt_with_compact_history_requires_an_explicit_audio_choice_or_json():
+    result = ui(r"""
+(async()=>{
+ const origin=field('srtImportOrigin'),apply=field('srtImportApply'),date=field('srtLocalStart');
+ const status=()=>[origin.value,apply.disabled,date.value,field('srtManualRow').hidden,field('srtReceiptRow').hidden];
+ await openSrt(undefined,'renamed.srt');const initial=status(),message=field('srtImportError').textContent;
+ apply.onclick();const unchanged=editor.state().A1.length;
+ made.unshift(receipt);await openSrt(undefined,'renamed.srt');const mixed=status();
+ origin.value='manual';origin.onchange();const manual=status();
+ date.value='2026-01-01T08:00';date.oninput();const explicitDate=!apply.disabled;
+ origin.value='receipt:1';origin.onchange();const explicitPlain=!apply.disabled;
+ await openSrt(undefined,'A1_synthetic_excerpt.srt');const named=origin.value;
+ await openSrt(undefined,'renamed.srt');
+ origin.value='receipt:0';origin.onchange();
+ // A new export and a clock correction must not silently change this explicit choice.
+ made.push({...receipt,audio_file:'another.wav',audio_sha256:'d'.repeat(64)});shift=30;editor.clockMoved(30);
+ const label=origin.children.find(o=>o.value===origin.value).textContent;
+ field('srtImportApply').onclick();
+ const c=editor.state().A1[0];
+ console.log(JSON.stringify({initial,message,unchanged,mixed,manual,explicitDate,explicitPlain,named,label,range:[c.start,c.end],method:c.srt_source.method}));
+})();
+""", "const made=[" + json.dumps(compact_receipt()) + "];ctx.exports=()=>made;let shift=0;ctx.ofs=()=>shift;")
+    assert result["initial"] == result["mixed"] == ["choose", True, "", True, False]
+    assert result["unchanged"] == 0 and "JSON" in result["message"]
+    assert result["manual"] == ["manual", True, "", False, False] and result["explicitDate"]
+    assert result["explicitPlain"] and result["named"] == "receipt:1"
+    assert "08:00:31" in result["label"]
+    assert result["range"] == [2.125, 10.25] and result["method"] == "compact_receipt"
+
+
+def test_a_compact_json_is_remembered_only_after_successful_import_of_its_lines():
+    wanted = compact_receipt(content_id_version=2, content_id="d" * 64)
+    result = ui(r"""
+(async()=>{
+ const apply=field('srtImportApply'),name=wanted.audio_file+'.srt';
+ editor.state().A1.push({...cue,id:100,start:7,end:8});editor.changed();
+ await openSrt(undefined,name);
+ const upload=async data=>field('srtReceiptFile').onchange({target:{files:[{text:async()=>JSON.stringify(data)}]}});
+ await upload({...wanted,unrelated:'ignore'});const preview=saved.length;
+ global.confirm=()=>false;apply.onclick();const declined=saved.length;
+ global.confirm=()=>true;apply.onclick();const failed=saved.length;
+ blocked=false;apply.onclick();const imported=saved.length;
+ await openSrt(undefined,name);const automatic=field('srtImportOrigin').value;apply.onclick();
+ await openSrt(undefined,'renamed.srt');await upload(receipt);apply.onclick();
+ console.log(JSON.stringify({preview,declined,failed,imported,automatic,saved}));
+})();
+""", "const wanted=" + json.dumps(wanted) + r""";
+const saved=[],srt=require(SRC+'/srt.js'),create=srt.create;
+let blocked=true;ctx.contentId=wanted.content_id;ctx.exports=()=>saved.map(s=>s.receipt);
+srt.create=deps=>{
+ const add=deps.lines.add;
+ deps.lines.add=(ch,lines)=>{if(blocked)throw Error('synthetic import failure');add(ch,lines);};
+ deps.rec.remember=receipt=>{saved.push({receipt,count:deps.lines.of(receipt.channel).length});};
+ return create(deps);
+};""")
+    assert result == {"preview": 0, "declined": 0, "failed": 0, "imported": 1, "automatic": "receipt:0",
+                      "saved": [{"receipt": wanted, "count": 2}]}
+
+
+def test_compact_receipt_size_limit_allows_large_maps_and_rejects_oversized_files_before_read():
+    result = ui(r"""
+(async()=>{
+ await openSrt();let reads=0;
+ const upload=async(data,size)=>{
+   const text=JSON.stringify(data).padEnd(1000001);
+   await field('srtReceiptFile').onchange({target:{files:[{size,text:async()=>{reads++;return text;}}]}});
+   return [field('srtImportApply').disabled,field('srtImportError').textContent];
+ };
+ const huge=await upload(compact,8000001),plain=await upload(receipt,1000001),ok=await upload(compact,1000001);
+ console.log(JSON.stringify({reads,huge,plain,ok}));
+})();
+""", "const compact=" + json.dumps(compact_receipt()) + ";")
+    assert result["reads"] == 2
+    assert result["huge"][0] and "8 MB" in result["huge"][1]
+    assert result["plain"][0] and "1 MB" in result["plain"][1]
+    assert result["ok"] == [False, ""]
+
+
 def test_inline_cancel_and_malformed_srt_never_mutate_existing_cues():
     result = ui(r"""
 (async()=>{
@@ -416,7 +691,7 @@ def test_uploaded_receipt_rejects_foreign_then_allows_valid_segment_and_save_reo
 })();
 """)
     assert result["foreignRejected"] and result["start"] == 601.125
-    assert result["broken"] == [True, "時間對照未採用：不是支援的 VDR 音檔時間對照（版本 1）。請選另一個檔案，或填音檔起點"] and result["typed"] == [False, ""]
+    assert result["broken"] == [True, "時間對照未採用：不是支援的 VDR 音檔時間對照（版本 1 或 2）。請選另一個檔案，或填音檔起點"] and result["typed"] == [False, ""]
     assert result["provenance"]["method"] == "export_receipt"
     assert result["reopened"] == "synthetic words" and not result["dirty"]
 

@@ -116,6 +116,7 @@ body:not(.editing) .adv{display:none!important}
 #exportSaid{flex:none;margin:0;padding:8px 14px;background:var(--pale);border-bottom:1px solid var(--grid)}#exportSaid:empty{display:none}
 .hand-in{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 12px;align-items:center;font-size:13.5px}.hand-in>span{color:var(--mut)}
 #exportMore,.sheet-part{margin-top:12px;border-top:1px solid var(--grid);padding-top:8px}#exportMore>summary{padding:4px 0;font-size:13.5px}#exportMore[open]>summary{margin-bottom:6px}
+.sheet-part input[size="19"]{width:11.8em}
 .sheet-part>h3{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 7px}
 #importOptions>.sheet>.set+.set{border-top:1px solid var(--grid);padding-top:10px}#srtImportPanel{order:1;flex-basis:100%;width:100%}#srtImportPanel h3{margin:0 0 8px;overflow-wrap:anywhere}#srtImportPanel label{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin:6px 0}#srtImportPanel label>span:first-child{flex:0 0 14em}#srtImportPanel label>span:last-child{flex:1 1 15em;min-width:0}#srtImportPanel :is(select,input){max-width:100%}#srtImportPreview{white-space:pre-line}#srtImportPanel p{margin:8px 0 0}#srtImportPanel p:empty{display:none}
 @container editor (max-width:600px){

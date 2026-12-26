@@ -45,6 +45,7 @@ declare const VDRLines: typeof import('../src/lines.js');
 declare const VDRPiece: typeof import('../src/piece.js');
 declare const VDRTyped: typeof import('../src/typed.js');
 declare const VDRWaves: typeof import('../src/waves.js');
+declare const VDRStretch: typeof import('../src/stretch.js');
 declare const VDRSrt: typeof import('../src/srt.js');
 declare const VDRTextFiles: typeof import('../src/export_text.js');
 declare const VDRHandIn: typeof import('../src/handin.js');

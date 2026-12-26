@@ -1,7 +1,7 @@
 // @ts-check
 // 略過靜音與逐段播放：從目前位置起，下一段聲音在哪裡、播到哪裡為止。
 // Skipping silence and playing stretch by stretch: where the next sound is and how far to play. next() is a pure
-// function over the envelopes; create() drives the player with it. Playback only, nothing here changes the case.
+// function over the envelopes and create() drives the player with it. transcription() plans a compact WAV.
 (function (/** @type {any} */ root) {
 'use strict';
 /** @typedef {{ env: ArrayLike<number>, known?: ArrayLike<number> | null }} Track */
@@ -82,6 +82,51 @@ function estimate({ tracks, rate, t, end }) {
     t = span.to;
   }
   return { until, seconds };
+}
+/**
+ * Source samples to copy for transcription, exclusive ends. Keep one audible bin, a pair of faint bins, and any recorded
+ * sound without a measured level (a file can be shorter than one bin). Confirmed gaps are
+ * in seconds and in source order. Both margins and short pauses stop at a gap.
+ * @param {Track & { rate: number, samples: number, gaps?: number[][] }} channel
+ * @returns {[number, number][]}
+ */
+function transcription({ env, known, rate, samples, gaps = [] }) {
+  const hz = 20, margin = 0.75 * hz, rest = REST * hz;
+  // VDRStream places the bins on the recording's clock. Rounding the step itself drifts at 22.05 kHz.
+  const edge = (/** @type {number} */ k) => Math.round(k * rate / hz);
+  /** @type {[number, number][]} */
+  const out = [];
+  /** One uninterrupted interval of recorded samples. @param {number} a @param {number} b */
+  function covered(a, b) {
+    if (b <= a) return;
+    let first = -1, end = -1;
+    function keep() {
+      if (first < 0) return;
+      // As in next(), play through the end if the closing pause is short.
+      const to = b * hz < (end + rest) * rate ? b : edge(end + margin);
+      out.push([Math.max(a, edge(first - margin)), to]);
+    }
+    const limit = Math.ceil(b * hz / rate);
+    for (let k = Math.floor(a * hz / rate); k < limit; k++) {
+      // Keep faint replies that rise above the background twice within 100 ms.
+      // A single strong 50 ms bin still suffices. A lone faint fluctuation does not.
+      if (k < env.length && (!known || known[k]) && env[k] <= QUIET) {
+        const low = QUIET / 2;
+        if (env[k] <= low || !(env[k - 2] > low || env[k - 1] > low || env[k + 1] > low || env[k + 2] > low)) continue;
+      }
+      if (edge(k) >= b || edge(k + 1) <= a) continue;
+      if (first < 0 || k - end > rest) { keep(); first = k; }
+      end = k + 1;
+    }
+    keep();
+  }
+  let at = 0;
+  for (const [from, to] of gaps) {
+    covered(at, Math.min(samples, Math.round(from * rate)));
+    at = Math.max(at, Math.round(to * rate));
+  }
+  covered(at, samples);
+  return out;
 }
 /**
  * Drives the player: 'all' plays on, 'skip' jumps over silence, 'parts' also stops after each stretch of speech.
@@ -202,7 +247,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   };
 }
 const MODES = ['all', 'skip', 'parts'];
-const api = { next, estimate, create, QUIET, REST };
+const api = { next, estimate, transcription, create, QUIET, REST };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRStretch = api;
 })(typeof self !== 'undefined' ? self : this);

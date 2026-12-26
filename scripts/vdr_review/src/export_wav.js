@@ -168,15 +168,34 @@ function create(deps) {
   /** Whether the sound of these channels goes into one ZIP. */
   const fits = (/** @type {string[]} */ channels, /** @type {number} */ from, /** @type {number} */ to) =>
     channels.reduce((bytes, ch) => bytes + (to - from) / 1000 * CHS[ch].rate * 2, 0) < 0xffffffff;
+  // Read and verify every source before choosing cuts. Keep only the waveform and the store's bounded PCM cache.
+  // The second pass reads just the retained intervals. A WAV header needs their exact sample count up front.
+  /** @param {any} store @param {string} ch @param {number} samples @param {() => void} check @param {(p: number) => void} say */
+  async function transcriptionPlan(store, ch, samples, check, say) {
+    const c = store.channels[ch];
+    for (let i = 0; i < store.duration; i += 60) {
+      const end = Math.min(i + 60, store.duration);
+      check();
+      await store.ensureEnvelopes([ch], i, end);
+      check();
+      if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
+      say(Math.round(60 * end / store.duration));
+    }
+    const intervals = VDRStretch.transcription({ rate: c.rate, samples, env: c.env, known: c.envKnown, gaps: c.qa.gaps });
+    if (!intervals.length) throw uiError('asrQuiet');
+    if (intervals.length > 120000) throw uiError('asrShorter');
+    return intervals;
+  }
   /** Decodes the range of each channel to a WAV with its alignment and manifest, and hands all of them to `deliver` at once.
    * spare: a channel without sound there or with a damaged file is left out and handed over with its error; with none left it is an error as well. */
-  async function audioEntries(channels, startUTC, endUTC, enhanced, deliver, spare = false) {
+  async function audioEntries(channels, startUTC, endUTC, enhanced, deliver, { spare = false, compact = false } = {}) {
     // The button to cancel is there while anything is being exported, the video too.
     if (exportBusy || $('exportCancel').hidden === false) throw uiError('exportBusy');
     if (channels.some(ch => !S.cls.audio[ch]) || !Number.isFinite(startUTC) || !Number.isFinite(endUTC) || endUTC <= startUTC || startUTC < S.cover[0] - 1000 || endUTC > S.cover[1] + 1000) throw uiError('exportInvalidRange');
     if (enhanced && endUTC - startUTC > 120000) throw uiError('exportEnhancedLimit');
     // Several channels share one ZIP: say that it is too much before minutes of decoding.
-    if (channels.length > 1 && !fits(channels, startUTC, endUTC)) throw uiError('exportZipLimit');
+    // A compact export can fit even when a continuous copy would not. ZIP assembly checks the actual sizes.
+    if (!compact && channels.length > 1 && !fits(channels, startUTC, endUTC)) throw uiError('exportZipLimit');
     clearArchive(); exportBusy = true; au.pause();
     const history = exportHistory(), cancel = $('exportCancel');
     // Every channel has a store and a checksum of its own, so up to three are decoded side by side, with one decoder left for playing.
@@ -187,11 +206,11 @@ function create(deps) {
     const progress = (/** @type {any} */ params) => text('exportstatus', 'exportProgress', params);
     cancel.hidden = false;
     cancel.onclick = () => { cancelled = true; for (const job of running) job.wav?.close(); cancel.disabled = true; text('exportstatus', 'exportCancelling'); };
-    const buttons = [$('exportRange'), $('exportWhole'), $('exBundle'), $('packNow'), $('exportVideo')];
+    const buttons = [$('exportRange'), $('exportWhole'), $('exportAsr'), $('exBundle'), $('packNow'), $('exportVideo')];
     buttons.forEach(b => { b.disabled = true; });
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.
-      const offset = ofs(), basis = ofsBasis(), snapshots = channels.map(ch => manifest(ch, startUTC, endUTC)), entries = [], alignments = [], receipts = [], missing = [];
+      const offset = ofs(), basis = ofsBasis(), snapshots = compact ? [] : channels.map(ch => manifest(ch, startUTC, endUTC)), entries = [], alignments = [], receipts = [], missing = [];
       /** The sound file of one channel with its alignment and manifest. */
       const decodeOne = async (/** @type {number} */ index) => {
         const ch = channels[index], job = { store: /** @type {any} */ (null), wav: /** @type {any} */ (null) };
@@ -200,21 +219,25 @@ function create(deps) {
         try {
           const store = job.store = VDRStream.createStore({ audio: { [ch]: S.cls.audio[ch] }, W0: startUTC, W1: endUTC,
             // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
-            decodeAudio: decodeChannel, collectEnvelopes: false,
+            // 4 counts RMS in 16-bit PCM (about −78 dBFS). Codec noise around digital zero
+            // otherwise appears loud on a channel with a nearly silent background.
+            decodeAudio: decodeChannel, collectEnvelopes: compact, minEnvelopeRms: compact ? 4 : 0,
             maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
           const c = store.channels[ch];
           if (!c) throw uiError('exportNoAudio');
-          const rate = c.rate, total = Math.round((endUTC - startUTC) / 1000 * rate);
+          const rate = c.rate, samples = Math.round((endUTC - startUTC) / 1000 * rate);
+          say(0);
+          const intervals = compact ? await transcriptionPlan(store, ch, samples, check, say) : [[0, samples]];
+          const total = intervals.reduce((n, [a, b]) => n + b - a, 0);
           let processing = /** @type {any} */ ({ kind: 'decoded_original', gain: 1 });
           const processingChunks = [];
           if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
           const wav = job.wav = VDRProject.createWavBuilder({ background: total * 2 > 4 * 1024 * 1024 });
           wav.append(DSP.wavHeader(total, rate));
-          let hashing;
-          say(0);
-          for (let i = 0; i < total; i += rate * 60) {
+          let hashing, written = 0, percent = compact ? 60 : 0;
+          for (const [from, to] of intervals) for (let i = from; i < to; i += rate * 60) {
             check();
-            const stop = Math.min(total, i + rate * 60), r = await store.readRange(ch, i / rate, stop / rate);
+            const stop = Math.min(to, i + rate * 60), r = await store.readRange(ch, i / rate, stop / rate);
             check();
             if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
             let pcm = r.pcm;
@@ -227,21 +250,34 @@ function create(deps) {
             // read. Do not queue a growing backlog of decoded minutes.
             if (hashing) { await hashing; check(); }
             hashing = wav.append(pcm);
-            say(Math.round(stop / total * 100));
+            written += pcm.length;
+            const current = compact ? 60 + Math.round(written / total * 40) : Math.round(stop / total * 100);
+            if (!compact || current !== percent) { say(current); percent = current; }
             await VDRProject.yieldTask();
           }
           check();
           if (hashing) { await hashing; check(); }
           const actual = store.exportCoverage(ch);
           if (!actual.covered_samples) throw uiError('exportNoAudio');
-          if (actual.covered_samples + actual.zero_filled_samples !== total) throw uiError('exportSampleMismatch');
+          // No missing source sample may be silently turned into padding in a transcription copy.
+          if (written !== total || (compact ? actual.covered_samples : actual.covered_samples + actual.zero_filled_samples) !== total) throw uiError('exportSampleMismatch');
           if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
           const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
-          const base = clipName(ch, startUTC, endUTC, offset) + suffix;
-          const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, ...VDRProject.contentBinding(S.contents), channel: ch,
+          const source = { kind: 'vdr-transcription-export', version: compact ? 2 : 1, recording_id: S.identity, ...VDRProject.contentBinding(S.contents), channel: ch,
             source_start_utc: new Date(Math.round(startUTC)).toISOString(), source_end_utc: new Date(Math.round(endUTC)).toISOString(),
             corrected_start_utc: new Date(Math.round(startUTC + offset * 1000)).toISOString(), display_tz_hours: tz() / 3600,
-            time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,
+            time_correction: { offset_s: offset, basis } };
+          if (compact) {
+            // Only the WAV is for the transcriber. Keep the local timing file separate from any source manifest.
+            const map = { ...source, audio_sha256: hash, time_map: { sample_rate: rate, output_samples: total, intervals } };
+            const name = VDRSrt.compactName(map);
+            const alignment = { ...map, audio_file: name,
+              subtitle_zero: 'SRT 0 s is the first retained sample. Intervals are [start, end) samples from source_start_utc, in order.',
+              note: 'Transcription copy only. Quiet audio and missing data were omitted. Check every line against the original recording.' };
+            return { alignment, receipt: alignment, files: [{ name, data: blob }, { name: name.slice(0, -4) + tr('fileAlignment'), data: JSON.stringify(alignment) }] };
+          }
+          const base = clipName(ch, startUTC, endUTC, offset) + suffix;
+          const alignment = { ...source, audio_file: base + '.wav', audio_sha256: hash,
             subtitle_zero: 'SRT 0 s = first sample of audio_file = source_start_utc; SRT times are not a clock', processing,
             note: 'Machine transcripts must be checked by ear, line by line. Nothing is uploaded by this tool. Zero-filled gaps are not evidence of silence.' };
           const receipt = { ...snapshots[index], window_utc: [alignment.source_start_utc, alignment.source_end_utc],
@@ -253,7 +289,8 @@ function create(deps) {
           if (running.delete(job)) { job.wav?.close(); job.store?.destroy(); }
         }
       };
-      const leftOut = (/** @type {any} */ e) => spare && (e.uiKey === 'exportNoAudio' || e.uiKey === 'exportReadError');
+      const leftOut = (/** @type {any} */ e) => compact ? e.uiKey === 'asrQuiet' || e.uiKey === 'exportNoAudio' || e.i18nKey === 'core.stream.noAudio'
+        : spare && (e.uiKey === 'exportNoAudio' || e.uiKey === 'exportReadError');
       /** Begins the next channel, and another one when it is done. An error is told below, in its turn; after one that ends the export nothing more begins. */
       const begin = () => {
         if (cancelled || next === channels.length) return;
@@ -280,8 +317,15 @@ function create(deps) {
         check();
       }, receipts, missing);
       // Importing another case during packaging must not append to its history.
-      if (history === exportHistory()) { setExportHistory([...history, ...alignments].slice(-100)); saveExtra(); }
-      text('exportstatus', 'exportReady');
+      if (history === exportHistory()) {
+        const prior = compact ? history.filter(r => !alignments.some(a => a.audio_file === r?.audio_file)) : history;
+        setExportHistory([...prior, ...alignments].slice(-100)); saveExtra();
+      }
+      if (compact) {
+        const seconds = alignments.reduce((sum, a) => sum + a.time_map.output_samples / a.time_map.sample_rate, 0);
+        text('exportstatus', missing.length ? 'asrSkipped' : 'asrReady', {
+          time: VDRViewUtil.duration(seconds, tr), channels: missing.map(m => m.channel).join(', ') });
+      } else text('exportstatus', 'exportReady');
     } finally {
       next = channels.length; // after a failure or a cancel nothing begins, and what still runs is stopped
       for (const { wav, store } of running) { wav?.close(); store?.destroy(); }
@@ -290,17 +334,24 @@ function create(deps) {
       buttons.forEach(b => { b.disabled = false; });
     }
   }
-  async function bundleEntries(channels, deliver) { return downloadAudio(channels, W0, W1, false, deliver); }
-  async function downloadAudio(channels, start, end, enhanced = false, deliver) {
+  async function bundleEntries(channels, deliver) { return downloadAudio(channels, W0, W1, { deliver }); }
+  async function downloadAudio(channels, start, end, { enhanced = false, deliver = null, compact = false } = {}) {
     if (exportBusy) throw uiError('exportBusy');
     const offset = ofs(); // as in the names of the sound files inside
     let name = '';
     try {
-      await audioEntries(channels, start, end, enhanced, deliver || (async (entries, check) => {
+      await audioEntries(channels, start, end, enhanced, deliver || (async (entries, check, receipts) => {
         const zip = await VDRProject.zipEntries(entries);
+        if (!compact) name = clipName(channels.join('-'), start, end, offset) + tr('fileAudioZip');
+        else if (receipts.length === 1) name = receipts[0].audio_file.replace(/\.wav$/, '.zip');
+        else {
+          const tracks = receipts.map(r => r.channel).join('-');
+          const hash = await VDRProject.sha256(new TextEncoder().encode(receipts.map(r => r.audio_file).join('\n')));
+          name = 'VDR-ASR_' + tracks + '_' + hash.slice(0, 16) + '.zip';
+        }
         await check();
-        downloadArchive(name = clipName(channels.join('-'), start, end, offset) + tr('fileAudioZip'), zip);
-      }), !!deliver);
+        downloadArchive(name, zip);
+      }), { spare: !!deliver, compact });
       return name;
     } catch (e) {
       if (e.uiKey === 'exportCancelled') text('exportstatus', 'exportCancelled');
@@ -309,16 +360,18 @@ function create(deps) {
     }
   }
   // Nothing ticked, or a time that cannot be read, is told where the other messages of an export are.
-  const picked = (times) => {
+  const picked = (times, compact = false) => {
     let channels, part;
     try { channels = range.channels(); part = times(); }
     catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); return undefined; }
-    return downloadAudio(channels, part[0], part[1]).then(downloaded, () => {});
+    if (compact) part = part.map(Math.round); // the JSON origin and the decoded window must be identical
+    return downloadAudio(channels, part[0], part[1], { compact }).then(downloaded, () => {});
   };
   $('exportRange').onclick = () => picked(range.times);
+  $('exportAsr').onclick = () => picked(range.times, true);
   $('exportWhole').onclick = () => picked(() => S.cover);
   async function exportClip(ch, start, end, enhanced) {
-    return downloadAudio([ch], W0 + Math.max(0, start) * 1000, W0 + Math.min(DUR, end) * 1000, enhanced);
+    return downloadAudio([ch], W0 + Math.max(0, start) * 1000, W0 + Math.min(DUR, end) * 1000, { enhanced });
   }
   return { downloadArchive, bundleEntries, bundleFits: channels => fits(channels, W0, W1), exportClip };
 }

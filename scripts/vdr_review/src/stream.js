@@ -89,7 +89,7 @@ async function createStoreAsync(options) {
   }
 }
 function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onUpdate = () => {}, maxCacheBytes = DEFAULT_CACHE_BYTES,
-  collectEnvelopes = true, cacheLongRecords = false, decoderLimit = 1 }, pause) {
+  collectEnvelopes = true, minEnvelopeRms = 0, cacheLongRecords = false, decoderLimit = 1 }, pause) {
   const duration = (W1 - W0) / 1000;
   if (!Number.isFinite(duration) || duration <= 0) throw coreError('stream.time');
   if (!Number.isSafeInteger(maxCacheBytes) || maxCacheBytes < 0) throw coreError('stream.cache');
@@ -283,7 +283,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     return true;
   }
   function updateEnvelope(ch, r, decoded, readyEnvelope, readyTones) {
-    // Export stores only need the PCM. A playback store keeps waveform bins
+    // Continuous WAVs only need PCM. Playback and transcription keep waveform bins
     // after PCM eviction, but must recalculate if a lead or boundary changed.
     if (!collectEnvelopes) return;
     const c = channels[ch], lead = leadOf(ch, r);
@@ -309,7 +309,16 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     }
     for (let p = lo; p < hi; p++) if (r.rank >= envOwners[ch][p]) {
       const k = Math.max(0, Math.min(env.length - 1, Math.ceil((p * step - from) / hop - 0.5)));
-      c.env[p] = env[k]; c.tones[p] = tones[k]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
+      // An optional absolute floor for the relative envelope. Stop as soon as this bin has
+      // enough energy. Never alter the decoded samples or the ordinary playback envelope.
+      let level = env[k];
+      if (minEnvelopeRms > 0 && level) {
+        const required = hop * minEnvelopeRms * minEnvelopeRms, stop = lead + (k + 1) * hop;
+        let energy = 0;
+        for (let i = stop - hop; i < stop && energy < required; i++) energy += decoded[i] * decoded[i];
+        if (energy < required) level = 0;
+      }
+      c.env[p] = level; c.tones[p] = tones[k]; c.envKnown[p] = 1; envOwners[ch][p] = r.rank;
     }
   }
   function keep(key, pcm) {

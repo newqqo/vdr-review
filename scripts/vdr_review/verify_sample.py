@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import hashlib
 import io
 import json
 import math
@@ -19,6 +20,7 @@ import re
 import shutil
 import sys
 import tempfile
+import wave
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -1504,6 +1506,98 @@ def check_clip(page) -> dict:
     return {"members": members, "lines": len(cells) - 1}
 
 
+def check_asr(page) -> dict:
+    """#601: the shorter WAV is made of the advertised samples, and its subtitles return to recording time."""
+    def export(button, *channels):
+        compact = button == "exportAsr"
+        with page.expect_download() as download:
+            page.locator("#exportOptions #exportMore #" + button).click()
+        if compact:
+            assert re.fullmatch(r"VDR-ASR_.*\.zip", download.value.suggested_filename), download.value.suggested_filename
+        tracks = {}
+        with zipfile.ZipFile(download.value.path()) as archive:
+            members = archive.namelist()
+            assert len(members) == (2 if compact else 3) * len(channels), members
+            for name in members:
+                if not name.endswith(".json"):
+                    continue
+                receipt = json.loads(archive.read(name))
+                if receipt.get("kind") != "vdr-transcription-export":
+                    continue  # source manifest of a regular WAV
+                ch, audio = receipt["channel"], receipt["audio_file"]
+                assert receipt["version"] == (2 if compact else 1), receipt
+                if compact:
+                    assert re.fullmatch(rf"VDR-ASR_{ch}_[0-9a-f]{{16}}\.wav", audio) and name.startswith(audio[:-4]), members
+                data = archive.read(audio)
+                assert hashlib.sha256(data).hexdigest() == receipt["audio_sha256"], audio
+                with wave.open(io.BytesIO(data), "rb") as wav:
+                    assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, SAMPLE.RATE)
+                    tracks[ch] = receipt, wav.readframes(wav.getnframes())
+        assert sorted(tracks) == sorted(channels), members
+        return tracks
+
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 1093, "height": 614})
+    open_part(page)
+    page.wait_for_function("""() => {
+        const button = document.querySelector('#exportAsr'), r = button.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+    }""")
+    assert ticked_channels(page) == ["M1"]
+    default, _ = export("exportAsr", "M1")["M1"]
+    page.set_viewport_size(viewport)
+    assert default["source_start_utc"] == "2030-01-01T08:00:00.000Z" and default["source_end_utc"] == "2030-01-01T08:02:00.000Z"
+    tick_channels(page, "M1", "V1")
+    page.locator("#exportEnd").fill("2030-01-01 16:00:08")
+    export("exportAsr", "M1")  # V1 is quiet until the tenth second.
+    page.locator("#exportStart").fill("2030-01-01 16:00:20")
+    page.locator("#exportEnd").fill("2030-01-01 16:00:53")
+    compact = export("exportAsr", "M1", "V1")
+    plain = export("exportRange", "M1", "V1")
+    page.locator("#exportOptions > summary").click()
+    for ch, (receipt, pcm) in compact.items():
+        original, source = plain[ch]
+        assert receipt["recording_id"] == original["recording_id"] and receipt["content_id"] == original["content_id"]
+        assert receipt["source_start_utc"] == "2030-01-01T08:00:20.000Z" and receipt["source_end_utc"] == "2030-01-01T08:00:53.000Z"
+        mapping = receipt["time_map"]
+        assert mapping["sample_rate"] == SAMPLE.RATE and 0 < 2 * mapping["output_samples"] == len(pcm) < len(source), mapping
+        assert pcm == b"".join(source[2 * a:2 * b] for a, b in mapping["intervals"]), mapping
+
+    # V1 speaks at 24 and 50 s. The name chooses V1 and its map even though M1 is selected and a newer WAV exists.
+    radio = compact["V1"][0]
+    spans = [(20 + a / SAMPLE.RATE, 20 + b / SAMPLE.RATE) for a, b in radio["time_map"]["intervals"]]
+    (first, cut), (resume, last) = spans
+    assert 20 < first < 24 and 27 < cut < resume < 50 and last == 53, spans
+    second = resume - (cut - first)  # offset after the join
+    srt = (b"1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n"
+           b"2\n00:00:03,000 --> 00:00:06,000\nAcross\n\n"
+           b"3\n00:00:06,500 --> 00:00:07,500\nSecond\n")
+    page.locator("#importOptions > summary").click()
+    page.locator("#imSrt").set_input_files({"name": radio["audio_file"][:-4] + ".srt", "mimeType": "text/plain", "buffer": srt})
+    page.locator("#srtImportPanel").wait_for(state="visible")
+    assert page.locator("#srtImportChannel").input_value() == "V1"
+    assert radio["audio_file"] in page.locator("#srtImportOrigin option:checked").inner_text()
+    page.locator("#srtImportApply").click()
+    page.locator("#srtImportPanel").wait_for(state="hidden")
+    enable_virtual_project_file(page)
+    saved = save_project(page)
+    assert radio in saved["extra"]["transcription_exports"]
+    lines = saved["state"]["V1"]
+    assert [line["text"] for line in lines] == ["First", "Across", "Second"], lines
+    expected = [(first + 1, first + 2), (first + 3, second + 6), (second + 6.5, second + 7.5)]
+    for line, (start, end) in zip(lines, expected):
+        assert abs(line["start"] - start) < 0.001 and abs(line["end"] - end) < 0.001, line
+    assert [line.get("timing_review", {}).get("reason") for line in lines] == [None, "srt_join", None], lines
+    # A review can legitimately keep both endpoints. Confirm explicitly without inventing a timing change.
+    page.locator(f"#edlist .er[data-id='{lines[1]['id']}'] .tx").click()
+    page.locator("#edConfirm").click()
+    confirmed = save_project(page, previous=1)["state"]["V1"][1]
+    assert "timing_review" not in confirmed and confirmed["st"] == 1
+    assert confirmed["timing_origin"]["resolution"] == "time_confirmed_in_editor"
+    assert (confirmed["start"], confirmed["end"]) == (lines[1]["start"], lines[1]["end"])
+    return {"source_seconds": spans, "lines": [[c["start"], c["end"]] for c in lines]}
+
+
 def check_steady(page, t0: int) -> dict:
     """What is redrawn while playing keeps its elements: a press that spans a change is still a click (#217)."""
     seek(page, t0 + 20_000)
@@ -1585,6 +1679,8 @@ def choose_among_two(browser, html: Path, folder: Path, scratch: Path) -> dict:
         assert "Case/SampleA" in summary and "FURUNO" in summary, summary[:400]
         result["channels"] = [c["name"] for c in diagnostic(page)["channels"]]
         assert len(result["channels"]) == 2, result["channels"]
+        result["asr"] = check_asr(page)
+        assert len(evidence["downloads"]) == 4, evidence["downloads"]
         assert not evidence["page_errors"], evidence["page_errors"]
         assert not evidence["console_errors"], evidence["console_errors"]
         assert_map_only_network(evidence)

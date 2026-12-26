@@ -21,6 +21,8 @@ function walk(env, more) {
   for (let t = 0, r; Array.isArray(r = at(env, t, more)) && out.length < 99; t = r[1]) out.push(r.slice(0, 3));
   return out;
 }
+const plan = (env, { rate = 8000, ...more } = {}) =>
+  S.transcription({ env, rate, samples: Math.round(env.length * rate / RATE), ...more });
 
 /** The player: time runs only when run() is called; it reports the position four times a second, as a browser does. */
 function world(tracks, end, known = tracks.map(() => null)) {
@@ -73,6 +75,38 @@ const cases = {
     const time = (tracks, t = 0) => S.estimate({ tracks, rate: RATE, t, end: 60 });
     return round({ before: time([radio, bridge]), gap: time([radio, bridge], 20), after: time([radio, bridge], 22),
       short: time([radio, { env: sound(13) }]), missing: time([radio, {}]), empty: time([]) });
+  },
+  transcription() {
+    const env = sound(90, [0.7, 2], [3.95, 4.25], [27, 27.05], [29, 29.05], [31, 31.05], [45, 85], [87.05, 88.2]);
+    const cuts = plan(env), played = [...walk(env), ...walk(env, { parts: true })];
+    return {
+      quiet: plan(sound(20, [0, 20, S.QUIET / 2])),
+      faint: plan(sound(10, [2, 2.05, 18], [2.1, 2.15, 18], [8, 8.05, 20])),
+      soft: plan(sound(20, [2, 2.1, 33], [6, 6.05, 33], [12, 13])),
+      pauses: plan(sound(16, [0, 1], [3, 4], [6.05, 7], [14, 14.5])),
+      clipped: played.filter(([a, b]) => !cuts.some(([x, y]) => x <= Math.round(a * 8000) && y >= Math.round(b * 8000))),
+    };
+  },
+  transcriptionGaps() {
+    const gaps = [[0, 27], [1234, 1235], [1236, 1237], [70003, 80000]].map(pair => pair.map(i => i / 8000));
+    return {
+      fragments: plan(sound(10, [0, 10]), { gaps }),
+      margins: plan(sound(12, [1, 2], [2.5, 3], [6, 7], [8, 9]), { gaps: [[2.125, 2.45], [6, 7]] }),
+      missing: plan(sound(10, [0, 10]), { gaps: [[0, 10]] }),
+      // At 22.05 kHz the second bin starts at sample 1103. None of it is recorded.
+      rounded: plan(Uint8Array.of(0, 255), { rate: 22050, gaps: [[1103 / 22050, 0.1]] }),
+    };
+  },
+  transcriptionEdges() {
+    const known = new Uint8Array(10 * RATE).fill(1);
+    known.fill(0, 3 * RATE, 3 * RATE + 2);
+    const duration = 36 * 3600;
+    return {
+      unknown: plan(sound(10), { known }),
+      short: plan(new Uint8Array(1), { known: new Uint8Array(1), samples: 123 }),
+      last: plan(sound(8, [7.95, 8]), { samples: 63601 }),
+      long: plan(sound(duration, [59.9, 60], [60, 60.1], [duration - 5, duration - 4.9]), { rate: 22050 }),
+    };
   },
   // The longer someone speaks, the shorter the pause that ends the stretch; without any pause it is parted all the same.
   pauses() {

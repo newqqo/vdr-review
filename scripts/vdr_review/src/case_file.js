@@ -108,13 +108,17 @@ function validateExtra(value) {
 }
 function validateTimingReview(value, cue) {
   const review = record(value, label('label.timingReview'));
-  const fields = ['reason', 'original_start', 'original_end', 'placeholder_seconds', 'origin_t0_utc'];
+  const joined = review.reason === 'srt_join';
+  const fields = ['reason', 'original_start', 'original_end', 'origin_t0_utc'];
+  if (!joined) fields.push('placeholder_seconds');
   if (Object.keys(review).length !== fields.length || fields.some(k => !own(review, k)) ||
-      !['legacy_zero_duration', 'srt_zero_duration'].includes(review.reason) || review.placeholder_seconds !== 0.1)
+      (!joined && (!['legacy_zero_duration', 'srt_zero_duration'].includes(review.reason) || review.placeholder_seconds !== 0.1)))
     fail('project.timingFlag');
   const start = finite(review.original_start, label('label.originalStart')), end = finite(review.original_end, label('label.originalEnd'));
-  if (start !== end || Math.abs(start) > 3155760000 || isoTime(review.origin_t0_utc) !== review.origin_t0_utc ||
-      Math.abs((cue.end - cue.start) - review.placeholder_seconds) > 0.000001)
+  // A subtitle across a join keeps its full mapped range until the operator checks it.
+  const duration = joined ? end - start : review.placeholder_seconds;
+  if ((joined ? end <= start : end !== start) || Math.max(Math.abs(start), Math.abs(end)) > 3155760000 ||
+      isoTime(review.origin_t0_utc) !== review.origin_t0_utc || Math.abs((cue.end - cue.start) - duration) > 0.000001)
     fail('project.timingMismatch');
   if (cue.st !== 0) fail('project.timingUnreviewed');
 }

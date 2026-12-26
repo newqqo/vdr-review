@@ -28,6 +28,31 @@ def test_each_channel_has_its_own_files_in_one_delivery():
     assert case("one")["files"] == r["files"][3:]
 
 
+def test_transcription_omits_quiet_tracks_and_remembers_only_the_wavs_delivered():
+    r = case("transcription")
+    assert r["error"] is None and r["history"] == ["before", "A1", "A2"]
+    assert r["given"] == [[["A1", 64], ["A2", 64]], [["A3", "asrQuiet"]]]
+    # Two one-second bursts, each with a 750 ms margin at both ends. No source manifest for this copy.
+    assert [value for name, value in r["files"]] == [80044, "A1", 160044, "A2"]
+    assert r["files"][0][0].startswith("VDR-ASR_A1_") and r["files"][2][0].startswith("VDR-ASR_A2_")
+    assert r["stores"] == {"made": 3, "closed": 3} and r["times"] == 1 and r["free"]
+
+
+def test_long_quiet_transcription_can_fit_even_when_continuous_wavs_would_exceed_zip_capacity():
+    r = case("longTranscription")
+    assert r["error"] is None and r["times"] == 1 and r["history"] == ["before", "A1", "A2", "A3"]
+    assert [value for name, value in r["files"] if name.endswith(".wav")] == [80044, 160044, 80044]
+
+
+def test_no_transcription_download_or_history_after_silence_a_decode_error_or_cancel():
+    for name, key in (("quiet", "asrQuiet"), ("unreadable", "exportReadError"), ("stopAnalysis", "exportCancelled")):
+        r = case(name)
+        assert r["error"][0] == key and r["times"] == 0 and r["history"] == ["before"]
+        assert r["quiet"] and r["free"] and r["stores"]["made"] == r["stores"]["closed"]
+        if name == "stopAnalysis":
+            assert r["stores"]["made"] == 1
+
+
 def test_the_file_name_has_the_corrected_time_with_milliseconds_where_it_is_no_whole_second():
     assert [name for name, _ in case("corrected")["files"]][0] == "SYNTHETIC_A2_20300101000037250-20300101000040250.wav"
 
