@@ -433,11 +433,13 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-"Handover check", in "Export", first lists what is still to do, one item to a line: how many lines are to be confirmed, have no text or have no speaker, and which lines of the event notes have no clear date or time. When nothing is left, it says "Ready to hand over". Unclear lines have been listened to; they do not count as lines to confirm and may have no text. When you cannot tell who is speaking, choose "Unknown" as the speaker.
+"Handover check" in "Export" checks transcript lines only for the loaded period and channels. It lists how many lines need confirmation, have no text or have no speaker, and which event notes have no clear date or time. Unclear lines have been listened to and may have no text. They do not count as lines to confirm. When you cannot tell who is speaking, choose "Unknown" as the speaker.
+
+**The case file and review CSV in the ZIP keep the entire transcript.** If any lines fall outside the period or belong to unloaded channels, or if event notes fall outside the period or have unclear times, "Export investigation results (ZIP)" opens the handover check first. Review what the ZIP includes, then press "Export investigation results (ZIP)" in the dialog to continue or "Close" to cancel. The check says "Ready to hand over" only when no scope warnings or open items remain.
 
 What stands under "For reference" does not keep you from handing over: the period, the recording time calibration, and a table that lists for each channel the lines in the period, those to confirm, the unclear ones, the gaps (less than 0.1 seconds at either end of the recording is not counted), the sound not read yet and the read errors. A sound file is read when it is played or its waveform is drawn. One that has not been read does not affect the transcript; only its gaps and read errors are not known yet.
 
-"Printable transcript" and "Export investigation results (ZIP)" below do the same as the buttons of the same names in "Export".
+"Printable transcript" and "Export investigation results (ZIP)" in the dialog produce the same files as the corresponding buttons in "Export".
 
 ### Printable transcript
 
@@ -450,13 +452,13 @@ This is the file for a reader: one HTML page that opens in a browser, offline an
 
 ### What each export covers
 
-"Export" below the transcript first lists three, all about the whole period: "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. Before you hand it over, "[Handover check](#handover-check)" shows what is still open. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
+"Export" below the transcript starts with "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. Before you hand it over, "[Handover check](#handover-check)" shows what the package includes and what is still open. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
 
 | Output | What it covers |
 | --- | --- |
 | Printable transcript | Lines of all loaded channels that overlap the range, in time order; lines that cross a boundary keep their full text and times. See [Printable transcript](#printable-transcript) |
 | Copy for Word/Excel | The lines of all channels in the loaded range in time order, as three columns: time, recorded speech, remarks. Nothing is saved; paste it into Word or Excel |
-| Export investigation results (ZIP) | Among others the case file, the review table of all channels, the WAV and the SRT of each channel with lines and the full event sequence; see [Contents of the exports](#contents-of-the-exports) |
+| Export investigation results (ZIP) | The case file and review CSV for the entire case, WAV and SRT for the loaded period and channels, and the full event sequence. See [Contents of the exports](#contents-of-the-exports) |
 | Table (CSV) | The review table of all channels; see [Review CSV](#review-csv) |
 | SRT of this channel | The lines in the loaded range on the channel in the channel list |
 | Audio (WAV in a ZIP) | The chosen range on the channels ticked; see [Exporting part of a recording](#exporting-part-of-a-recording) |
@@ -529,10 +531,10 @@ The ZIP is called `<case>_<channel>_review_handover.zip`, after the channels of 
 
 | File | Contents |
 | --- | --- |
-| `…_review_case.vdr.json` | The case file; "Open case" loads it again |
-| `all_channels_review.csv` | One row per line, with the ship state at the start of the line |
+| `…_review_case.vdr.json` | The entire case, including all transcript lines and event notes. "Open case" loads it again |
+| `all_channels_review.csv` | One row per line, including lines outside the period and on unloaded channels, with the ship state at the start of the line |
 | `<case>_<channel>_<start>-<end>.srt` | Subtitles, one file for each channel with lines, or an empty one of the selected channel when there are none; same start and end as the WAV; a line not listened to yet, unclear or with its timing to confirm has a [mark] at its end |
-| `all_events.csv` | Events of every type, without the screen filter; event notes dated outside the loaded period are left out |
+| `all_events.csv` | All event types without the screen filter, including speech outside the period and on unloaded channels. Only event notes timed within the loaded period appear here |
 | `review_sheet.html` | The [printable transcript](#printable-transcript) |
 | `handover_notes.txt` | Notes for the recipient: the range, the correction and its basis, and the time at second 0 of the subtitles and the WAV |
 | `<case>_<channel>_<start>-<end>.wav` | Audio, one file for each channel with lines, or of the selected channel when there are none; start and end are the displayed time, with the correction, and with three more digits (milliseconds) when not a whole second |

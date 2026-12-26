@@ -106,20 +106,31 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     const said = CH.map(x => [x, texts.srt(x)]).filter(([, text]) => text), all = said.length ? said.map(([x]) => x) : [sel.value];
     return { said, sounds: rec.bundleFits?.(all) === false ? [all.includes(sel.value) ? sel.value : all[0]] : all };
   }
-  function previewHandoff() {
-    $('handoffPreview').innerHTML = REPORT.check(reviewSheet(work.now()), packed().sounds);
+  function previewHandoff(sheet = reviewSheet(work.now()), scope = REPORT.zipScope(sheet)) {
+    $('handoffPreview').innerHTML = REPORT.check(sheet, packed().sounds, scope);
+    if (!dialog.open) { write($('handoffSaid'), ''); dialog.showModal(); dialog.scrollTop = 0; }
   }
   $('reviewHandoff').onclick = () => {
     if (work.composing()) return;
-    au.pause(); work.finish(); previewHandoff(); write($('handoffSaid'), ''); dialog.showModal(); dialog.scrollTop = 0;
+    au.pause(); work.finish(); previewHandoff();
   };
   // Saving and the steps back and forward work here too: the browser has other uses for these keys.
   dialog.onkeydown = (/** @type {any} */ e) => { const command = (e.ctrlKey || e.metaKey) && /^s$/i.test(e.key) || e.altKey && /^Arrow(Left|Right)$/.test(e.key); if (!command) e.stopPropagation(); };
-  dialog.onclose = () => { $('handoffPreview').textContent = ''; };
+  // Keep the export panel open behind the dialog so Close returns focus to the button, just like Esc.
+  dialog.onclick = (/** @type {MouseEvent} */ e) => e.stopPropagation();
+  dialog.onclose = () => { if (!dialog.open) $('handoffPreview').textContent = ''; };
   $('closeHandoff').onclick = () => dialog.close();
-  $('packNow').onclick = () => { if (!$('exBundle').disabled) { dialog.close(); $('exBundle').click(); } };
-  $('exBundle').onclick = async () => {
-    work.finish(true); const button = $('exBundle'); button.disabled = true; answer(() => tr('bundleBusy'));
+  $('packNow').onclick = () => { if (dialog.open && !$('exBundle').disabled) { dialog.close(); return bundle(true); } };
+  $('exBundle').onclick = () => bundle(false);
+  // Confirmation belongs only to the click inside the check. Closing it never approves a later export.
+  async function bundle(/** @type {boolean} */ checked) {
+    if (work.composing()) return;
+    work.finish(true);
+    if (!checked) {
+      const sheet = reviewSheet(work.now()), scope = REPORT.zipScope(sheet);
+      if (scope.length) { au.pause(); previewHandoff(sheet, scope); return; }
+    }
+    const button = $('exBundle'); button.disabled = true; answer(() => tr('bundleBusy'));
     try {
       const d = PROJECT.serializeProject(work.handOver()), csv = texts.csv(true), { said, sounds } = packed();
       // Use the serialized project as a frozen snapshot. Later edits, locale
@@ -144,7 +155,7 @@ function create({ $, rec, write, say, named, sound, time, work }) {
       });
       answer(() => [...left.map(x => ui('report.noWav', { ch: x.channel, reason: errorText(x.error) })), tr('exported', { name })].join(' '));
     } catch (e) { answer(() => e.uiKey === 'exportCancelled' ? errorText(e) : tr('bundleFailed', { message: errorText(e) })); } finally { button.disabled = false; }
-  };
+  }
 
   // ---- The sound of one line ----
   /**

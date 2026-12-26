@@ -135,8 +135,46 @@ def test_the_handover_check_first_says_whether_anything_is_open():
     head = ["For reference", "Period　2026-03-01 12:00:01 – 12:01:01 UTC+08:00", "Recording time calibration　+1 s · Missing clock reference"]
     assert r["below"] == [head, head, head + ["Sound not read yet does not affect the transcript."], head]
     assert [x[2] for x in r["clock"][:2]] == ["Recording time calibration　None", "Recording time calibration　-2.5 s · port log"]
-    assert r["clock"][2][3:] == ["Lines outside this period or on channels not loaded: 1. See the case file."]
+    # Material outside the check belongs at the top, never under "For reference".
+    assert r["clock"][2] == head
     assert r["tags"] == [["p audit-state ready", "div audit-more"], ["ul audit-state", "div audit-more"]]
+
+
+@pytest.mark.parametrize("locale,lines,notes", [
+    ("zh-TW", "另含 3 句", "時段外的 2 筆"),
+    ("en", "3 in total", "2 outside this period"),
+    ("ja", "さらに 3 件", "区間外の 2 件"),
+    ("zh-CN", "另含 3 句", "时段外的 2 条"),
+])
+def test_handover_names_extra_lines_and_notes_before_the_reference_table(locale, lines, notes):
+    result = run_js("I.setLocale(" + json.dumps(locale) + ");" + r"""
+const cue=(id,start,end)=>({id,start,end,text:'synthetic '+id,spk:'A',st:1});
+const project={t0_utc:'2030-01-01T00:00:00Z',tz_hours:8,state:{A1:[cue(1,-1,1),cue(2,59,61)]},
+ extra:{time_offset_s:5,events:'@2030-01-01T00:00:00Z start\n2030-01-01 08:01:05 end'}};
+const inspect=(unresolved=[])=>{
+ const s=R.summarize(project,{channels:['A1'],duration:60,unresolved});
+ const html=R.check(s,['A1']), top=html.split('<div class="audit-more">')[0];
+ return {ready:top.includes(s.text('ready')),top,excluded:s.excluded,rows:s.rows.length};
+};
+// Lines crossing a boundary are on the sheet. Notes at either endpoint, after correction, are on it too.
+const full=inspect();
+project.extra.events+='\n2030-01-01 08:00:04 before\n@2030-01-01T00:01:01Z after\ncontinuation';
+const notes=inspect();
+project.state.A1.push(cue(3,-1,0),{...cue(4,60,61),st:0,origNo:4});
+project.state.C1=[cue(5,1,2)];
+const both=inspect();
+project.extra.events='25:61 invalid';const unknown=inspect([1]);
+const s=R.summarize(project,{channels:['A1'],duration:60,unresolved:[1]});
+console.log(JSON.stringify({full,notes,both,unknown,all:s.text('zipAllNotes'),printable:R.printable(s).includes(s.text('excluded',{n:3}))}));
+""")
+    assert result["full"]["ready"] and result["full"]["rows"] == 2
+    assert not result["notes"]["ready"] and notes in result["notes"]["top"]
+    both = result["both"]
+    assert not both["ready"] and (both["excluded"], both["rows"]) == (3, 2)
+    assert all(label in both["top"] for label in ("ZIP", "WAV", "SRT", "CSV", lines, notes))
+    assert "report." not in both["top"] and "synthetic" not in both["top"]
+    assert result["all"] in result["unknown"]["top"] and notes not in result["unknown"]["top"]
+    assert result["printable"]
 
 
 @pytest.mark.parametrize("locale,word,unknown", [
@@ -301,7 +339,7 @@ def test_what_is_open_about_a_line_is_in_every_file_and_the_notes_name_both_cloc
   const zip=VDRProject.zipEntries,said=[];
   VDRProject.zipEntries=async list=>{const of=end=>list.find(e=>e.name.endsWith(end));
     said.push({name:of('.srt').name,srt:of('.srt').data,notes:of('.txt').data,csv:list[1].data.split('\r\n').map(row=>row.slice(1,-1).split('","'))});return zip(list);};
-  await $('exBundle').onclick();VDRI18n.setLocale('en');await $('exBundle').onclick();$('exSrt').onclick();
+  await confirmScopedBundle();VDRI18n.setLocale('en');await confirmScopedBundle();$('exSrt').onclick();
   console.log(JSON.stringify({said,single:downloads[downloads.length-1]}));
 })();
 """)

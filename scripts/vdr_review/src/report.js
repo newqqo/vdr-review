@@ -28,6 +28,25 @@ const messages = {
   timing: ['起訖待確認','Timing pending','開始・終了要確認','起止待确认'],
   source: ['聲道','Channel','チャンネル','声道'],
   excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','Lines outside this period or on channels not loaded: {n}. See the case file.','区間外または未読込の音声に属する発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主文件。'],
+  zipScope: [
+    '請確認 ZIP 內容。逐字稿檢查、WAV 和 SRT 只涵蓋已載入的時段與聲道。',
+    'Check the ZIP contents. The transcript check, WAV and SRT cover only the loaded period and channels.',
+    'ZIP の内容をご確認ください。発話の確認と WAV・SRT は、読み込んだ区間とチャンネルに限られます。',
+    '请确认 ZIP 内容。逐字稿检查、WAV 和 SRT 只涵盖已加载的时段与声道。'
+  ],
+  zipLines: [
+    '案件主檔與核聽表 CSV 另含 {n} 句時段外或未載入聲道的逐字稿。事件 CSV 也會列出其中的發言。',
+    'The case file and review CSV include extra lines outside the period or on channels not loaded ({n} in total). The event CSV also includes speech from these lines.',
+    '案件ファイルと音声確認表 CSV には、区間外または未読込のチャンネルの発話がさらに {n} 件含まれます。イベント CSV にもその発話が載ります。',
+    '案件主文件与核听表 CSV 另含 {n} 句时段外或未加载声道的逐字稿。事件 CSV 也会列出其中的发言。'
+  ],
+  zipNotes: [
+    '案件主檔保留全部事件筆記，包含時段外的 {n} 筆。',
+    'The case file keeps all event notes, including {n} outside this period.',
+    '案件ファイルには区間外の {n} 件を含むすべてのイベントメモが残ります。',
+    '案件主文件保留全部事件笔记，包含时段外的 {n} 条。'
+  ],
+  zipAllNotes: ['案件主檔保留全部事件筆記，包含時間不明的筆記。','The case file keeps all event notes, including those with unclear times.','案件ファイルには日時が不明なものも含め、すべてのイベントメモが残ります。','案件主文件保留全部事件笔记，包含时间不明的笔记。'],
   boundaries: ['跨界句保留完整原文及起訖，音訊只含所選時段。','Lines that cross the start or end of the period keep their full text and times. The sound covers only the period.','区間をまたぐ発話は全文と元の時刻を表示します。音声は選択区間のみです。','跨界句保留完整原文及起止，音频只含所选时段。'],
   left: ['還有 {n} 句待確認。','Lines still to confirm: {n}.','要確認の発話が {n} 件残っています。','还有 {n} 句待确认。'],
   noText: ['{n} 句沒有內容。','Lines without text: {n}.','内容のない発話が {n} 件あります。','{n} 句没有内容。'],
@@ -192,17 +211,35 @@ function period({ start, duration, shift, zone }) {
   const [from, to] = [0, duration].map(x => second(start + x * 1000 + shift));
   return from + ' – ' + (day(to) === day(from) ? clock(to) : to) + ' ' + zoneName(zone);
 }
+/** Use the sheet's clock for both the notes on it and the ones that go only in the case file. */
+function noteTimes(s) {
+  const { project, duration, correction, zone } = s, from = s.start + correction * 1000, to = from + duration * 1000;
+  const text = project.extra?.events || '', read = eventNotes(text, from, to, zone * 3600, correction * 1000);
+  return { from, to, text, read };
+}
+/** The extra material in the ZIP, checked before recording the case as handed over. */
+function zipScope(s) {
+  const { text: t, excluded } = s, extra = [];
+  if (excluded) extra.push(t('zipLines', { n: excluded }));
+  if (s.project.extra?.events) {
+    const { from, to, read } = noteTimes(s), n = read.rows.filter(r => r.t < from || r.t > to).length;
+    if (n) extra.push(t('zipNotes', { n }));
+    else if (read.unresolved.length) extra.push(t('zipAllNotes'));
+  }
+  return extra;
+}
 /** The check before handing over: what is still to do or, with nothing left, that it is ready; below, what is only good to know. sounds: the channels whose WAV is in the package. */
-function check(s, /** @type {string[]} */ sounds = []) {
+function check(s, /** @type {string[]} */ sounds = [], scope = zipScope(s)) {
   const { text: t, locale, project, rows, counts, correction } = s, count = (/** @type {(c: any) => boolean} */ test) => rows.filter(({ c }) => test(c)).length;
   // A line nobody can make out may have no words.
   const wordless = count(c => !c.text?.trim() && H.mark(c) !== 'unclear'), nameless = count(c => !c.spk);
-  const left = [!rows.length && t('empty'), s.pending && t('left', { n: s.pending }), wordless && t('noText', { n: wordless }), nameless && t('noSpeaker', { n: nameless }), undated(s)].filter(Boolean);
+  const left = [scope.length && t('zipScope'), ...scope, !rows.length && t('empty'), s.pending && t('left', { n: s.pending }),
+    wordless && t('noText', { n: wordless }), nameless && t('noSpeaker', { n: nameless }), undated(s)].filter(Boolean);
   const line = (/** @type {string} */ name, /** @type {string} */ value) => '<p><b>' + esc(name) + '</b>　' + esc(value) + '</p>', note = (/** @type {string} */ text) => '<p>' + esc(text) + '</p>';
   return (left.length ? '<ul class="audit-state">' + left.map(text => '<li>' + esc(text) + '</li>').join('') + '</ul>' : '<p class="audit-state ready">' + esc(t('ready')) + '</p>')
     + '<div class="audit-more"><h3>' + esc(t('reference')) + '</h3>' + line(t('period'), period(s))
     + line(I.t('ui.calibration', {}, locale), correction ? (correction > 0 ? '+' : '') + correction + ' s · ' + (project.extra.time_offset_basis || t('checkClock')) : t('none'))
-    + (s.excluded ? note(t('excluded', { n: s.excluded })) : '') + channelTable(s, sounds) + (counts.some(r => r.decode) ? note(t('unreadFine')) : '') + '</div>';
+    + channelTable(s, sounds) + (counts.some(r => r.decode) ? note(t('unreadFine')) : '') + '</div>';
 }
 /** The last part of the sheet: the figures, the clocks, the channels and what to know about them. sounds: the channels whose WAV is in the same package. */
 function overview(s, /** @type {string[]} */ sounds = []) {
@@ -281,8 +318,7 @@ function table(s) {
 }
 /** What the notes field holds of this period, in order of time. A line without a time goes on with the note above it; one whose time is not clear stands last. */
 function notesIn(s) {
-  const { project, duration, correction, zone } = s, from = s.start + correction * 1000, to = from + duration * 1000;
-  const text = project.extra?.events || '', read = eventNotes(text, from, to, zone * 3600, correction * 1000);
+  const { from, to, text, read } = noteTimes(s);
   const timed = new Map(read.rows.map(r => [r.line, r])), notes = /** @type {{ t: number, words: string }[]} */ ([]);
   for (const [i, line] of text.split(/\r?\n/).entries()) {
     const note = timed.get(i + 1), last = notes.at(-1);
@@ -349,6 +385,6 @@ function printable(s, /** @type {any[]} */ receipts = []) {
     + paragraph(label('exact')) + paragraph(label('reviewNote'))
     + paragraph('VDR　' + esc(build.version) + '　' + esc(build.commit) + '　·　' + label('generated') + ' ' + esc(project.saved_at)) + '</div></body></html>';
 }
-const api = { summarize, facts, check, overview, printable, filled, table, grid, changes, csvCell, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
+const api = { summarize, facts, zipScope, check, overview, printable, filled, table, grid, changes, csvCell, stamps, zoneName, realGaps, gapTest, numbered, readbackOf, flags, marks };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.VDRReport = api;
 })(typeof self !== 'undefined' ? self : this);
