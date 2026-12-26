@@ -19,6 +19,12 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_an_audio_subfolder_says_where_to_find_the_track_without_preventing_playback():
+    (sound, blocked), (other, other_blocked) = case("soundAlone")
+    assert "同時含 Audio 和 Log 的上層資料夾" in sound and not blocked
+    assert "找不到航行資料" in other and "Log" not in other and not other_blocked
+
+
 def test_the_choice_is_handed_over_as_it_was_typed():
     r = case("choice")
     # Start, end and the time of the accident in seconds from the start of the recording, the name of the case, and that it is loading now.

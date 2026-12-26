@@ -17,7 +17,8 @@
 #playbackBar .jump-time{margin-left:auto;display:flex;gap:4px}
 #go{min-width:0;width:175px}
 #playbackBar .step-buttons{gap:0}
-#playbackBar .step-buttons button{padding:4px 10px;background:var(--soft);border-radius:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#playbackBar .step-buttons button{padding:4px 6px;white-space:nowrap;background:var(--soft);border-radius:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#playbackBar .step-buttons button span{font-size:11px;font-weight:400}
 #playbackBar .step-buttons button:hover{background:var(--pale)}
 #playbackBar .step-buttons button+button{border-left:0}
 #playbackBar .step-buttons button:first-child{border-radius:5px 0 0 5px}

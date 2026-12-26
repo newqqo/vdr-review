@@ -36,17 +36,24 @@ async function changedElsewhere(handle, seen) {
 }
 async function saveProject(options) {
   const text = serializeProject(options.data), name = safeDownloadName(options.name);
+  const superseded = () => options.isCurrent && !options.isCurrent();
+  const interrupted = { saved: false, superseded: true, interrupted: true };
   // No awaits before the picker: browser activation belongs to the user's click.
   let handle = options.handle || null;
   if (!handle && typeof root.showSaveFilePicker === 'function') {
     try {
       handle = await root.showSaveFilePicker({ suggestedName: name, types: [{ description: ui('project.fileType'), accept: { 'application/json': ['.json'] } }] });
-    } catch (e) { if (e && e.name === 'AbortError') return { saved: false, cancelled: true }; throw e; }
+    } catch (e) {
+      if (e?.name === 'AbortError') return { saved: false, cancelled: true };
+      // Some browsers expose the picker but disallow its use. Only offer a separate
+      // copy here, never after cancelling or failing to write an existing case file.
+      if (e?.name !== 'NotAllowedError' || !options.askDownload) throw e;
+      if (superseded()) return interrupted;
+      if (!options.askDownload()) return { saved: false, cancelled: true };
+    }
   }
   // A case can be replaced while the user chooses a file or a slow disk
   // stages the write. Only close() commits the staged contents to the file.
-  const superseded = () => options.isCurrent && !options.isCurrent();
-  const interrupted = { saved: false, superseded: true, interrupted: true };
   if (superseded()) return interrupted;
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
   if (handle) {
