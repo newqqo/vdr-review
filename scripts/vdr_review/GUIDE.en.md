@@ -8,21 +8,26 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 
 ## Quick start
 
-1. Open the tool in Chrome or Edge. There is nothing to install. The language follows the browser at first; change it at the top right, and it is remembered.
-2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
-3. Enter the incident time if you know it, otherwise leave it empty, and press "Load recording".
-4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
-5. Press "Save case" (Ctrl+S) to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
-6. For your manager, press "[Printable transcript](#printable-transcript)" in "Export", open the file in a browser, and print it or save it as PDF.
+1. **Load the recording.** Open the tool in Chrome or Edge. Press "Choose VDR folder" and select the [top folder](#which-folder-to-choose) of the extracted export. Enter the incident time if known, then press "Load recording".
+2. **Listen and type.** Choose a channel and press "Play". Type what you hear in the typing box. Enter saves a line. Esc pauses or resumes while you type.
+3. **Save your work.** Press "Save case" or Ctrl+S. Keep the latest `.vdr.json` case file. If your browser downloads a new copy each time, wait for it to finish before closing.
 
-Next time, even on another computer, load the same VDR folder first. If your lines are missing, press "Open case" and choose the latest JSON case file.
+- **[Pick up next time](#picking-up-next-time).** Press "Continue" or choose the same folder. Check the period and press "Load recording". If your lines are missing, press "Open case" and select the latest `.vdr.json`.
+- **[Already have SRT subtitles?](#confirming-imported-lines)** Choose "Import" → "Import SRT". Select the subtitles, check the channel, audio and times, then press "Import into M1" (your channel may differ). "Review by ear" pauses after each line. Check it and press Enter or "Confirm line" to hear the next.
+- **[Need a first draft?](#starting-from-a-transcription-tool)** Choose "Export" → "Other formats" → "Transcription WAV (ZIP)". Wait for the download, press Ctrl+S and keep the time-alignment JSON. Give only the WAV to an authorized transcriber. Import the matching `.srt` and check it by ear.
+- **[Radar](#radar-and-ecdis-screens) and [telegraph](#conning).** Click a radar picture to enlarge it. For a second monitor, press "Pop out" on the radar panel and drag the window across. "Conning" shows orders and responses. "Events" lists changes by time.
+- **[Share results](#what-each-export-covers).** Choose "Export" → "Printable transcript". Open the downloaded HTML file and press Ctrl+P to print or save as PDF. To include audio, choose "Export investigation results (ZIP)".
+
+A browser "upload" prompt asks for read access. The tool reads the files locally. Keep the original VDR export separately.
 
 ### Find it by question
 
 | What you want | What to do | More |
 | --- | --- | --- |
-| Go on tomorrow | Press "Continue: folder name" if shown, or choose the same folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest case file | [Picking up next time](#picking-up-next-time) |
+| Pick up tomorrow | Load the same period. If your progress is missing, choose "Open case" and the latest `.vdr.json` | [Picking up next time](#picking-up-next-time) |
 | Go on with another computer | Load the same recording, press "Open case" and choose the latest case file | [Saving the case](#saving-the-case) |
+| Have a tool make a first draft | Export a transcription WAV, keep the time-alignment JSON and import the matching SRT | [Starting from a transcription tool](#starting-from-a-transcription-tool) |
+| Check the imported lines against the audio | Choose a channel and press "Review by ear". For a silent jump use "Next to confirm" | [Confirming imported lines](#confirming-imported-lines) |
 | The time of a line is wrong | Click the line, play to the right place and press "Start = playhead" or "End = playhead" | [Selecting and editing](#selecting-and-editing) |
 | A line was left out | Click the line after it and press "+ Line above" | [Selecting and editing](#selecting-and-editing) |
 | Something was deleted or changed by mistake | Press "Undo" above the transcript | [Selecting and editing](#selecting-and-editing) |
@@ -100,7 +105,8 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ### Picking up next time
 
-- Load the same recording first. If your lines are missing, press "Open case" and choose the latest JSON case file. Follow the same steps on another computer, in another browser or after clearing the browser copy.
+- Load the same recording and check the period and channel. If your lines are missing, press "Open case" and select the latest `.vdr.json`. Follow the same steps on another computer, in another browser or after clearing the browser copy. Use the time-alignment JSON when [importing an SRT](#starting-from-a-transcription-tool). It cannot open a case.
+- If you stopped at a pending line, the same browser can take you back there if it kept your place. With only the saved case file, press "[Review by ear](#confirming-imported-lines)" to find pending lines from the current position.
 - Chrome and Edge can remember up to 5 folders. If you see "Continue: folder name", press it and choose "Allow" if asked. Otherwise, choose the same folder again or drop it on the window. If the browser still has a local copy, the tool fills in the last incident time, time range, time zone and case name. Check them and press "Load recording" to return to the channel and time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in if the folder now holds another recording. "Remove from list" drops a folder from the list and deletes no files.
 - When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
@@ -230,13 +236,13 @@ When an urgent order is read back before it is finished: type the order, press "
 
 ### Confirming imported lines
 
-Lines you type yourself need no confirming. Lines imported from subtitles are marked "Not listened yet".
+Lines you type yourself need no line-by-line confirmation. Imported subtitles are marked "Not listened yet". "Review by ear" and "Next to confirm" appear only when there are pending lines in the loaded period on the channels you are listening to.
 
 1. Choose a channel and press "Review by ear". Playback starts with the selected pending line or looks for one from the current position. It stops after each line. Press "Replay line" to hear it again.
 2. Edit the line or choose a speaker. Press Enter or "Confirm line" when you are ready to hear the next line. Listening, editing, choosing a speaker or adjusting the times leaves the words pending until you confirm them. After the last confirmation the cursor returns to the typing box.
 3. Press "End review" to stop. Save the case with Ctrl+S before closing. If you close the tool during review and your browser keeps your place, reopening the same period returns to the pending line without playing it. Press "Review by ear" to continue.
 
-For a silent jump, press "Next to confirm". Both buttons look through the channels you are listening to for unheard lines, times to review or readback sources to confirm. They wrap around at the end and disappear when there is nothing left to confirm.
+For a silent jump, press "Next to confirm". Both buttons look for unheard lines, times to review or readback sources to confirm. They wrap around at the end. Outside "Review by ear", editing text or times can clear "Not listened yet". Start "Review by ear" first to keep editing and confirmation separate.
 
 ### Starting from a transcription tool
 
@@ -247,14 +253,14 @@ For a silent jump, press "Next to confirm". Both buttons look through the channe
 
 **Transcription WAV** names start with `VDR-ASR_`. The tool uses sound levels to skip long quiet periods, leaves a short margin around sounds and omits recording gaps. Background noise may keep almost the entire recording. Quiet speech may be missed. The tool lists channels where it detected no sound and omits their WAVs. Check for missed speech against the original recording or a continuous WAV.
 
-Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it.
+When the export is on record, matching names select the channel and audio automatically. If the subtitle file was renamed, choose the matching WAV. If the export is missing, choose its time-alignment JSON in the import dialog. For English exports the suffix `_time_alignment.json` follows the WAV file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it.
 
 **When a subtitle crosses a cut**, the line stays whole and is flagged for timing review. "Review by ear" plays the retained parts in order using the time map. You can also select the line or use "Next to confirm" to reach it.
 
 - Press "Play 2 parts" to hear the two parts of this line retained for transcription. Playback skips ahead in the original recording between parts and stops at the end. The number on the button depends on the line. You can pause, resume or press "Restart" to hear the parts again. The button appears only when the tool can verify the time alignment.
-- Press the time at the start of the line to hear the full recording, including the gap. Playing the parts leaves the text and the review flag unchanged. Check both times and adjust them if needed. If both are right, press "Confirm" and choose to keep them.
+- Press the time at the start of the line to hear the full recording, including the gap. Playing the parts leaves the text and the review flag unchanged. Check both times and adjust them if needed. If both are right, press "Confirm line" ("Confirm" outside review) and choose to keep them. Cancelling leaves the line pending.
 
-Some transcribers give subtitles times past the end of the WAV. Check the name and channel first. For the matching transcription WAV you can tick "Import only the … lines fully inside the WAV" and check the preview. This skips any line crossing or following the end and leaves the original SRT intact. Listen to the end separately. The case records the number of skipped lines in `srt_source.omitted_past_end`.
+Some transcribers give subtitles times past the end of the WAV. Check the name and channel first. For the matching transcription WAV you can tick "Import only the … lines fully inside the WAV" and check the preview. This skips any line crossing or following the end and leaves the original SRT intact. Listen to the end separately. The [subtitle source](#case-file-json) in the case records the number of skipped lines in `omitted_past_end`.
 
 A regular WAV also comes with a source manifest. For regular audio without a time alignment, select "Other audio" and enter the date and time of the start of the audio (second 0 of the SRT). An SRT holds text only. Notes such as [Unclear] stay in the text. Open the case file to keep marks and speakers.
 
@@ -264,9 +270,9 @@ A regular WAV also comes with a source manifest. For regular audio without a tim
 
 ### Saving the case
 
-- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished. If the browser blocks the save dialog, the tool asks whether to download a copy. Cancelling leaves the file unchanged and starts no download.
-- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)". If this browser still has a local copy, loading the original recording restores your transcript. On another computer or browser, or if the transcript is missing, load the original recording, choose "Open case" and select the case file you saved.
-- The case file also notes which audio files were exported, for the import of subtitles. That note alone does not count as unsaved: the button shows no yellow dot, and the next save takes it along.
+- Press "Save case" or Ctrl+S. The default file name ends in `.vdr.json`. A yellow dot means unsaved changes. If the browser allows direct writes, later saves update the same file. Otherwise each save downloads a new copy. Wait for the download to finish and keep the latest copy. If the browser blocks the save dialog, the tool offers a download. Cancelling leaves the file unchanged and starts no download.
+- The case file keeps the transcript and notes. Keep the recording separately. To resume, load the original recording. If your work does not appear, press "Open case" and choose the case file. For readers use the [printable transcript](#printable-transcript). For programs or AI see [Contents of the exports](#contents-of-the-exports).
+- The case file also records audio exports for importing subtitles. This alone does not show a yellow dot. To keep the record, press Ctrl+S after the download finishes.
 - The browser's own copy is for recovery after a crash. It is not a saved case. When nothing was changed since the last save, the next visit says that the lines are the same as in the saved case file, and there is nothing to save; "not saved yet" means there is. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.
 - You can rename or move the recording folder or open it from its parent. The case file checks which audio belongs to each channel. If an older case no longer opens after a move, load the original recording with the folder name and level used when saving, open the case, check the channels and save it again.
@@ -549,7 +555,9 @@ After extracting, use `SHA256SUMS.txt` to check the other files. In the extracte
 
 ## Contents of the exports
 
-For anyone who processes the exports with a program or an AI agent. The tool has no command line or network interface; work on the exported files.
+Before using a program or AI agent, read the [rules for processing](#rules-for-processing). The tool has no command line or network interface. Read only authorized exports and keep them unchanged. Use `state` in the [case file](#case-file-json) for transcript status. Use the [time alignment](#converting-times) to map external subtitles to the recording. CSV headings depend on the interface language.
+
+**Sample instructions for an assistant**  Read only the case file. For each channel, list [pending lines](#identifying-pending-lines) and unclear speech. Give the channel, `id`, start and end in recording UTC, the current `text` verbatim and the reasons. For a comparison with imported subtitles, list `orig` separately. Show corrected times separately with their basis. Leave uncertain words unresolved, keep the original file unchanged and leave confirmation to the reviewer.
 
 ### The files of the results package
 
@@ -574,11 +582,11 @@ File names, CSV headers and types follow the interface language; the names above
 
 ### Converting times
 
-- Regular WAVs and the results package use version 1 of the time alignment. Second 0 of the SRT and WAV is `source_start_utc`. Add the SRT seconds to get recording UTC.
-- A transcription WAV uses version 2. Here `source_start_utc` is the start of the selected range. The WAV contains the samples in `time_map.intervals` in order, including the first sample of each interval and excluding its end. Sample numbers start at zero at the beginning of the selected range. Divide by `time_map.sample_rate` to get seconds.
+- Match the WAV to the time-alignment JSON by `audio_file`, `channel` and `audio_sha256`. Regular WAVs and the results package use version 1. Second 0 of the SRT and WAV is `source_start_utc`. Add the SRT seconds to get recording UTC.
+- A transcription WAV uses version 2. Each WAV comes with its time-alignment JSON, without the source manifest of a regular WAV. Here `source_start_utc` is the start of the selected range. The WAV contains the samples in `time_map.intervals` in order, including the first sample of each interval and excluding its end. Sample numbers start at zero at the beginning of the selected range. Divide by `time_map.sample_rate` to get seconds.
 - For example, if the WAV keeps seconds 10–20 and 50–60, second 12 of that WAV is second 52 of the selected range. At the cut itself a subtitle ends at second 20 or starts at second 50.
 - Corrected UTC = recording UTC + `time_correction.offset_s`. An `offset_s` of 0 means no correction.
-- `start` and `end` in the case file are seconds from `t0_utc`, uncorrected. The correction is in `extra.time_offset_s` and its basis in `extra.time_offset_basis`.
+- In a case file, `start` and `end` are already on the recording timeline in seconds from `t0_utc`. Do not apply `time_map` again. For corrected UTC only, add `extra.time_offset_s` once. The basis is in `extra.time_offset_basis`.
 
 ### Case file (JSON)
 
@@ -592,7 +600,16 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle), `origNo` (its number) and `repOf` (the `id` of the line it reads back). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to, or its text or time changed. 2 and 3: unclear (3 only in older files). A line with `timing_review` still needs its timing checked. A reason of `srt_join` means the subtitle crosses a cut.
+Read each channel's lines under `state`. Each line has `id`, `start`, `end`, `spk` (speaker), `text`, `st` (mark) and `ovl` (overlap). For a readback, `repOf` points to the other line's `id`. For imported subtitles, `orig` is the original text, `origNo` the optional subtitle number and `srt_range` the original start and end in seconds on the audio sent for transcription. If a merged line has `srt_parts`, read the source and original range of each part separately. Use `start` and `end` for the current line.
+
+The source can appear inside the line as `srt_source` or as an index `srt_source_ref` into the top-level `srt_sources` table. Version 5 can contain both forms. The source field `omitted_past_end` counts subtitles skipped on import because they ran past the end of the WAV. `extra.transcription_exports` keeps up to 100 recent audio export records and may omit the WAVs in the current results package. The SRT in a results package already matches the corresponding WAV. Use that WAV’s own time-alignment JSON. Do not reapply an earlier transcription map.
+
+### Identifying pending lines
+
+- **Not yet heard.** First require `st` equal to 0. Then look for a source object in `srt_source`, a non-null `srt_source_ref` or a non-null `origNo`. Any one of these is enough. For example, a line with `st` 0, no subtitle number and `srt_source_ref` 0 refers to the first source and still needs review.
+- **Pending review.** Include the lines above and any line with `timing_review` (timing) or `repetition_review` (readback source), whatever its `st`. A `timing_review.reason` of `srt_join` means the line crosses a cut. Check the original audio.
+- **Unclear.** Flag `st` 2 or 3 separately. Keep both flags if the line also needs review.
+- **Limits.** A typed line can also have `st` 0. In ordinary editing, changing text or timing can set `st` to 1, as can confirmation. This value alone cannot establish that someone listened. During [review by ear](#confirming-imported-lines), editing the words still leaves the line awaiting confirmation.
 
 ### Review CSV
 
@@ -636,7 +653,7 @@ One row per sentence in order of time; those of the same moment follow the order
 ### Rules for processing
 
 - Recordings and transcripts are case data. Do not send them to online services, cloud AI included, without the consent of whoever has authority over them.
-- Imported lines nobody has listened to (`st` is 0 and there is an `origNo`) and unclear lines (`st` is 2 or 3) are not confirmed content. Label machine transcription and rewritten text as such, and have a person check it by listening.
+- Treat [pending lines](#identifying-pending-lines) and unclear speech as unconfirmed. Label machine transcription and rewritten text as such, and have a person check it by listening.
 - A zero-filled stretch means there is no data, not that the scene was silent.
 - When citing, give the channel, the recording UTC, the correction and its basis, and rely on the original audio. Enhanced audio is only a listening aid.
 - Do not modify the original VDR data. Save what you produce separately, and keep `SHA256SUMS.txt`.
@@ -695,8 +712,8 @@ Only the few you use all the time. For everything else, press the buttons on scr
 | Keys | Action |
 | --- | --- |
 | Space | Play/pause (while the typing box is empty, or outside text fields; on a button reached with Tab it presses the button) |
-| Esc | Play/pause, also while typing; with a menu or panel open, closes it first |
-| Enter / Shift+Enter | Record the line / line break |
+| Esc | Play or pause, including while typing. Closes an open menu or panel first. In "Review by ear", replay a line after it stops at the end |
+| Enter / Shift+Enter | Enter finishes a line in the typing box. In the subtitle field during "Review by ear", it confirms the line and plays the next one. Check any timing prompt first. Shift+Enter adds a line break |
 | Alt+← / Alt+→ | Back / forward 3 seconds, also while typing |
 | Ctrl+S | Save the case |
 | Ctrl+Z | Undo (outside text fields, or while the typing box is empty) |

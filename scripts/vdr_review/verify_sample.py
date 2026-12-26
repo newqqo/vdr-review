@@ -419,6 +419,10 @@ def manual_opens_offline(browser, html: Path) -> dict:
             page.locator("#openManual").click()
         manual = opened.value
         assert manual.locator("h1").inner_text() == "操作手冊"
+        manual.get_by_role("link", name="一頁速查", exact=True).click()
+        assert not manual.locator("nav").is_visible() and not manual.locator(".reference").is_visible()
+        manual.locator(".start a", has_text="已有 SRT 字幕").click()
+        assert manual.locator("h3:target").inner_text() == "確認匯入的句子"
         manual.locator("nav a", has_text="校時").first.click()
         assert manual.locator("h2:target").inner_text() == "校時"
         chapters = manual.locator("main h2").count()
@@ -426,6 +430,15 @@ def manual_opens_offline(browser, html: Path) -> dict:
         page.locator("#openManual").click()
         manual.locator("html[lang=en] h1", has_text="User manual").wait_for()
         assert manual.locator("main h2").count() == chapters >= 14, chapters
+        manual.set_viewport_size({"width": 390, "height": 844})
+        assert not manual.locator("nav").is_visible()
+        manual.get_by_role("link", name="Quick guide", exact=True).click()
+        assert manual.locator(".start ol li").count() == 3 and not manual.locator(".reference").is_visible()
+        manual.get_by_role("link", name="Full manual", exact=True).click()
+        assert manual.locator(".reference").is_visible()
+        manual.get_by_role("link", name="Contents", exact=True).click()
+        manual.locator("nav a", has_text="Time correction").first.click()
+        assert manual.locator("h2:target").inner_text() == "Time correction" and not manual.locator("nav").is_visible()
         assert len(context.pages) == 2, "the second click reuses the tab"
         assert not requests and not evidence["page_errors"] and not evidence["console_errors"], (requests, evidence)
     finally:

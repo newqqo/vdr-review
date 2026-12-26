@@ -202,12 +202,14 @@ English, 日本語, 简体中文: see below.
 繁體中文
 1. 將 ZIP 完整解壓縮，不要在壓縮檔內直接執行。
 2. 用 Chrome 或 Edge 開啟「vdr-review.html」。不需安裝、不需 Python。
-3. 選 VDR 匯出的最上層資料夾，按「開始載入」。瀏覽器寫「上傳」只是讀取授權，檔案不會傳到網路。
-4. 關閉前按「儲存案件」，把進度存成 JSON 主檔。若瀏覽器改用下載，每次儲存都會多一份，請確認下載完成。
-5. 下次若看到「繼續：資料夾名稱」就按它，否則重選原資料夾。按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 JSON 主檔。
+3. 按「選擇 VDR 資料夾」，選 VDR 匯出的最上層資料夾，按「開始載入」。瀏覽器寫「上傳」只是讀取授權，檔案不會傳到網路。
+4. 按「播放」，在打字框輸入聽到的內容，按 Enter 記下一句。
+5. 若有字幕，按「匯入」→「匯入 SRT」選字幕。若提示需要時間對照 JSON，選該 WAV 隨附的檔案。核對聲道與時間，按「匯入到 M1」（依聲道而定）。按「逐句核聽」，每句核對好再按 Enter 確認並播放下一句。
+6. 關閉前按「儲存案件」（Ctrl+S），保留案件主檔（.vdr.json）和原錄音。若瀏覽器改用下載，每次儲存都會多一份，請確認下載完成。
+7. 下次若看到「繼續：資料夾名稱」就按它，否則重選原資料夾。核對時段後按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 JSON 主檔（.vdr.json）。
+8. 要列印或交給別人看，按「匯出」→「可列印核聽表」。開啟下載的 HTML，按 Ctrl+P 列印或存成 PDF。
 
-操作手冊在工具右上角的「手冊」，離線可看：各廠牌要選的資料夾、核聽、校時、交接與疑難排解都在裡面。
-
+右上角的「手冊」有一頁速查與完整操作說明，離線可看。
 更新：按右上角「檢查更新」，有新版時按「下載新版」→「儲存檔案」，存到這個資料夾並取代「vdr-review.html」。
 共用電腦用完後，按「關於」裡的「清除此瀏覽器的所有案件暫存」。
 原始 VDR 請另行保管。本工具不是經認證的鑑定結果，正式引用前請獨立校時並核對原廠播放。
@@ -215,10 +217,14 @@ English, 日本語, 简体中文: see below.
 English
 1. Extract the whole ZIP.
 2. Open the HTML file in Chrome or Edge. No installation or Python is needed. Choose English at the top right.
-3. Choose the top folder of the VDR export, then press "Load recording". Files are only read; nothing is uploaded.
-4. Before closing, press "Save case" to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
-5. Next time, press "Continue: folder name" if shown, or choose the same folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest JSON case file.
-The user manual is under "Manual" at the top right and works offline.
+3. Press "Choose VDR folder", select the top folder of the VDR export and press "Load recording". Files stay on this computer.
+4. Press "Play", type what you hear and press Enter to finish each line.
+5. Choose "Import" → "Import SRT" and select your subtitles. If asked for a time-alignment JSON, choose the one that came with the WAV. Check the channel and times. Press "Import into M1" (your channel may differ), then "Review by ear". Check each line and press Enter to confirm it and play the next one.
+6. Before closing, press "Save case" (Ctrl+S). Keep the case file (.vdr.json) and the original recording. If your browser downloads a new copy each time, check that the download has finished.
+7. Next time, press "Continue: folder name" if shown, or choose the same folder again. Check the time range and press "Load recording". If your lines are missing, press "Open case" and choose the latest JSON case file (.vdr.json).
+8. To print or share the transcript, choose "Export" → "Printable transcript". Open the downloaded HTML and press Ctrl+P to print or save as PDF.
+
+"Manual" at the top right opens the Quick guide and full instructions offline.
 To update, press "Check for updates" and save the new version over this HTML file in the same folder.
 On a shared computer, press "Clear all case copies in this browser" in "About" when you are done.
 Keep the original VDR data separately. This tool is not a certified forensic result; verify time alignment and original playback.
@@ -226,10 +232,14 @@ Keep the original VDR data separately. This tool is not a certified forensic res
 日本語
 1. ZIP をすべて展開してください。
 2. HTML ファイルを Chrome または Edge で開きます。インストールや Python は不要です。右上で日本語を選べます。
-3. VDR エクスポートの最上位フォルダーを選んで読み込みます。ファイルは読み取るだけで、アップロードされません。
-4. 閉じる前に「案件を保存」を押して JSON ファイルに保存します。ダウンロードの場合は、保存するたびにファイルが増えます。ダウンロードの完了を確認してください。
-5. 次回は「続ける：フォルダー名」があれば押し、なければ同じフォルダーを選び直します。「読み込み開始」を押します。前回の文が表示されない場合は「案件を開く」で最新の JSON ファイルを選んでください。
-操作マニュアル（英語）は右上の「マニュアル」にあり、オフラインで読めます。
+3. 「VDR フォルダーを選択」で VDR から書き出した最上位フォルダーを選び、「読み込み開始」を押します。ファイルはアップロードされません。
+4. 「再生」を押し、聞き取った内容を入力して、文ごとに Enter を押します。
+5. 字幕がある場合は「読み込み」→「SRT を読み込む」で字幕を選びます。時刻対照 JSON を求められたら、WAV に付属のファイルを選びます。チャンネルと時刻を確認し、「M1 に読み込む」（M1 は選択したチャンネル）を押します。「一文ずつ確認」で音声と字幕を照合し、Enter で確定して次の文に進みます。
+6. 閉じる前に「案件を保存」（Ctrl+S）を押し、案件ファイル（.vdr.json）と元の録音を保管します。保存のたびに新しいファイルがダウンロードされる場合は、完了を確認してください。
+7. 次回は「続ける：フォルダー名」があれば押し、なければ同じフォルダーを選び直します。時間範囲を確認して「読み込み開始」を押します。前回の文が表示されない場合は「案件を開く」で最新の JSON ファイル（.vdr.json）を選んでください。
+8. 印刷や共有には「出力」→「印刷用の記録」を選びます。ダウンロードした HTML を開き、Ctrl+P で印刷または PDF として保存できます。
+
+右上の「マニュアル」から英語の「Quick guide」と詳しい手順をオフラインで読めます。
 更新するときは「更新を確認」を押し、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 共用パソコンでは、終了後に「情報」からこのブラウザーの案件データを消去してください。
 VDR 原本は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
@@ -237,10 +247,14 @@ VDR 原本は別途保管してください。認証済みの鑑定結果では�
 简体中文
 1. 完整解压 ZIP。
 2. 用 Chrome 或 Edge 打开 HTML 文件，无需安装或 Python。右上角可选择简体中文。
-3. 选择 VDR 导出的最上层文件夹后加载。文件只读取，不会上传。
-4. 关闭前按“保存案件”，将进度保存为 JSON 文件。如果浏览器采用下载方式，每次保存都会多一份，请确认下载已完成。
-5. 下次如果看到“继续：文件夹名称”就按它，否则重新选择原文件夹。按“开始加载”。如果没看到上次写的句子，按“打开案件”选择最新的 JSON 文件。
-操作手册（繁体中文）在右上角的“手册”，离线可看。
+3. 按“选择 VDR 文件夹”，选择 VDR 导出的最上层文件夹，再按“开始加载”。文件只读取，不会上传。
+4. 按“播放”，在输入框中输入听到的内容，按 Enter 记下一句。
+5. 如果有字幕，按“导入”→“导入 SRT”选择字幕。如提示需要时间对照 JSON，选择该 WAV 附带的文件。核对声道与时间，按“导入到 M1”（以所选声道为准）。按“逐句核听”，每句核对好再按 Enter 确认并播放下一句。
+6. 关闭前按“保存案件”（Ctrl+S），保留案件文件（.vdr.json）和原录音。如果浏览器采用下载方式，每次保存都会多一份，请确认下载已完成。
+7. 下次如果看到“继续：文件夹名称”就按它，否则重新选择原文件夹。核对时段后按“开始加载”。如果没看到上次写的句子，按“打开案件”选择最新的 JSON 文件（.vdr.json）。
+8. 要打印或交给别人看，按“导出”→“可打印核听表”。打开下载的 HTML，按 Ctrl+P 打印或保存为 PDF。
+
+右上角的“手册”有繁体中文的一页速查与完整操作说明，离线可看。
 更新时按“检查更新”，把新版保存到同一个文件夹并替换这个 HTML 文件。
 共用电脑用完后，在“关于”里清除此浏览器的案件暂存。
 原始 VDR 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。

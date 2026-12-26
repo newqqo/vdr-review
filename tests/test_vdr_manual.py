@@ -58,6 +58,25 @@ def test_the_page_is_self_contained_and_its_links_lead_somewhere(language):
 
 
 @pytest.mark.parametrize("language", MANUAL.LANGUAGES)
+def test_quick_guide_uses_the_manual_opening_and_links_back_to_detail(language):
+    name = MANUAL.GUIDES[language]
+    _, body = MANUAL.source(name)
+    opening = body[body.index("## "):body.index("### ")]
+    expected, _ = MANUAL.render(opening, lambda target: MANUAL.page_link(target, name, REPO))
+    readme = (ROOT / ("README.md" if language == "en" else "README.zh-TW.md")).read_text(encoding="utf-8")
+    assert f"/{MANUAL.PAGES[language]}#quick)" in readme
+    for pictures in (False, True):
+        page = MANUAL.page(language, "1.2.3", REPO, SITE, pictures=pictures)
+        start = page.split('<section class="start">')[1].split("</section>")[0].strip()
+        assert start == expected and page.count(expected) == 1
+        assert all(word in start for word in ("Ctrl+S", ".vdr.json", "SRT", "Ctrl+P"))
+        assert all(f'href="#{anchor}"' in page for anchor in ("quick", "full", "toc"))
+        detail = page.split('<div class="reference">')[1]
+        links = re.findall(r'href="#([^"]+)"', start)
+        assert links and all(f'id="{target}"' in detail for target in links)
+
+
+@pytest.mark.parametrize("language", MANUAL.LANGUAGES)
 def test_every_picture_has_its_place_on_the_site_and_none_inside_the_tool(language):
     text = (HERE / MANUAL.GUIDES[language]).read_text(encoding="utf-8")
     placed = MANUAL.PICTURE.findall(text)
@@ -86,7 +105,7 @@ def test_both_languages_have_the_same_chapters_tables_and_keys():
 def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
     source = "".join((HERE / "src" / name).read_text(encoding="utf-8")
                      for name in ("editor.js", "handin.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "case_file.js", "merge.js", "package.js",
-                                  "project.js", "app.js"))
+                                  "project.js", "app.js", "srt.js", "heard.js", "lines.js"))
     for name, language in (("GUIDE.md", 0), ("GUIDE.en.md", 1)):
         text = (HERE / name).read_text(encoding="utf-8")
         chapter = text[text.index("## 匯出檔的內容" if language == 0 else "## Contents of the exports"):]
@@ -97,6 +116,7 @@ def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
             ending = re.sub(r"^…|<[^>]+>(?:-<[^>]+>)?", "", file).lstrip("_")
             assert ending in source or ending in (".wav", ".srt"), (name, file)
         keys = set(re.findall(r"`([a-z0-9]+(?:_[a-z0-9]+)+)`", chapter))
+        assert {"srt_source", "srt_source_ref", "srt_sources", "timing_review", "repetition_review", "time_map", "srt_range", "srt_parts"} <= keys
         assert len(keys) >= 12 and all(re.search(r"\b" + key + r"\b", source) for key in keys), (name, keys)
         assert "FULL ASTERN" in text or language
 
@@ -136,6 +156,9 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
     published = {path.name for path in site.iterdir()}
     index = (site / "llms.txt").read_text(encoding="utf-8")
     assert re.match(r"# .+\n\n> .+\n", index) and BUILD.read_version() in index
+    assert all(f"{SITE}{file}#quick" in index for file in MANUAL.PAGES.values())
+    assert all("#" + chapter + ")" in index for chapter in ("identifying-pending-lines", "case-file-json", "converting-times", "rules-for-processing"))
+    assert f"https://github.com/{REPO}/blob/main/AGENTS.md" in index
     for name in ("llms.txt", "manual.md", "manual.en.md", "formats.md", "formats.en.md"):
         for target in re.findall(r"\]\(([^)]+)\)", (site / name).read_text(encoding="utf-8")):
             assert target.startswith(("https://", "#")), (name, target)
@@ -146,5 +169,8 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
                     continue
                 assert (file or "index.html") in published, (name, target)
                 if part:
+                    if file in MANUAL.PAGES.values():
+                        assert f'id="{part}"' in (site / file).read_text(encoding="utf-8"), (name, target)
+                        continue
                     headings = re.findall(r"^#+ (.+)$", (site / file).read_text(encoding="utf-8"), re.M)
                     assert part in {MANUAL.slug(heading) for heading in headings}, (name, target)

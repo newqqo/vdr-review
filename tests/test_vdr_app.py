@@ -383,6 +383,9 @@ def test_colleague_package_only_contains_local_html_and_instructions(tmp_path):
         assert zf.read("vdr-review.html") == html.read_bytes()
         guide = zf.read("README.txt").decode("utf-8-sig")
         assert "不需 Python" in guide and "「手冊」" in guide
+        for review, save in zip(("逐句核聽", "Review by ear", "一文ずつ確認", "逐句核听"), ("儲存案件", "Save case", "案件を保存", "保存案件")):
+            assert review in guide and save in guide
+        assert guide.count("Ctrl+S") == guide.count("Ctrl+P") == 4 and guide.count(".vdr.json") >= 4
         # Updating means saving over this same file; a copy under another name stays the old version.
         assert "取代「vdr-review.html」" in guide and guide.count("save the new version over this HTML file") == 1
     text = html.read_text(encoding="utf-8")
