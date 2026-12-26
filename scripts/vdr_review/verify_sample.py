@@ -61,6 +61,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         labels = page.eval_on_selector_all("#ch option", "o => o.map(x => x.textContent)")
         assert len(labels) == 2 and any("Synthetic wheelhouse center" in t for t in labels), labels
         result["channels"] = labels
+        result["listening_time"] = check_listening_time(page)
         d = diagnostic(page)
         assert round(d["duration"]) == SAMPLE.BLOCKS * SAMPLE.BLOCK_S, d["duration"]
         # Speech where the sample puts it, near silence where it does not.
@@ -804,6 +805,22 @@ FULL_WIDTH_JS = r"""() => {
 }"""
 
 
+def check_play_before(page, button, seconds: float) -> None:
+    """#599: record the requested start before playback advances, then wait for the actual audio element."""
+    assert "前 10 秒" in button.get_attribute("aria-label")
+    page.evaluate("""() => {
+      const a = __vdrReview.player;
+      window.__playedAt = null;
+      a.addEventListener('play', () => { window.__playedAt = a.currentTime; }, {once:true});
+    }""")
+    button.click()
+    page.wait_for_function("() => !__vdrReview.player.paused && !document.querySelector('#au').paused")
+    page.evaluate("__vdrReview.player.pause()")
+    start = page.evaluate("window.__playedAt")
+    assert start is not None and abs(start - seconds) < 0.002, (start, seconds)
+    assert page.locator("#playMode").input_value() == "all" and not page.locator("#skipSilence").is_checked()
+
+
 def check_find(page, t0: int) -> list:
     """"Find" in the conning panel: the telegraph order and its answer are one place, and a click goes there (#121)."""
     page.locator("#toolDock [data-tab=conning]").click()
@@ -817,6 +834,9 @@ def check_find(page, t0: int) -> list:
     assert re.fullmatch(r"16:00:45\.\d{3}", page.locator("#moveList .etime").inner_text())
     page.locator("#moveList .etime").click()
     page.wait_for_function("document.querySelector('#clock').innerText.startsWith('16:00:45') && document.querySelector('#moveList li.cur')")
+    assert page.evaluate("__vdrReview.player.paused")
+    page.locator("#playMode").select_option("parts")
+    check_play_before(page, page.locator("#moveList [data-play-before]"), 35.05)
     # A condition of one's own (#179): the value, a number and the side; remembered for the next recording.
     page.locator("#movePick").select_option("own")
     values = page.locator("#ownValue option").all_text_contents()
@@ -903,6 +923,25 @@ def check_fast_playback(page, t0: int) -> dict:
     return {"pace": round(pace, 1)}
 
 
+def check_listening_time(page) -> dict:
+    """#598: the initial estimate covers just the first decoded minute and follows the speed without starting playback."""
+    mode, toggle, time = page.locator("#playMode"), page.locator("#skipSilence"), page.locator("#skipTime")
+    assert mode.input_value() == "all" and not toggle.is_checked()
+    page.wait_for_function("document.querySelector('#skipTime').textContent.includes('接下來 01:00')")
+    assert toggle.is_visible() and time.is_visible()
+    initial = time.inner_text()
+    assert initial.endswith("約聽 00:24"), initial
+    page.locator("#edrate").select_option("2")
+    faster = time.inner_text()
+    assert faster.endswith("約聽 00:12"), faster
+    toggle.check()
+    assert mode.input_value() == "skip" and page.evaluate("__vdrReview.player.paused")
+    mode.select_option("all")
+    assert not toggle.is_checked() and page.evaluate("__vdrReview.player.currentTime") == 0
+    page.locator("#edrate").select_option("1")
+    return {"initial": initial, "double_speed": faster}
+
+
 def check_stretches(page, t0: int) -> dict:
     """#200: silence is skipped, or playing stops after each stretch of speech and goes on from the typing box."""
     now = lambda: page.evaluate("__vdrReview.player.currentTime")
@@ -913,6 +952,7 @@ def check_stretches(page, t0: int) -> dict:
     assert page.locator("#playMode").input_value() == "all"
     seek(page, t0 + 9_000)
     page.locator("#playMode").select_option("skip")
+    assert page.locator("#skipSilence").is_checked()
     # From the silence at 9 s to just before the speech at 18.5 s, then on to the one at 31 s, without stopping.
     seen = page.evaluate("""async () => { const a = __vdrReview.player, at = [], start = performance.now();
       a.addEventListener('seeked', e => { if (!e.repeat) at.push(a.currentTime); });
@@ -1301,6 +1341,12 @@ def check_event_search(page) -> dict:
     assert "指令 尚無紀錄／回應 全速前進" in bell.inner_text()
     draft.fill("SYNTHETIC DRAFT")
     draft.evaluate("e => e.setSelectionRange(1, 5)")
+    # Both the checkbox and its label can switch modes without finishing the line.
+    page.locator("#skipSilence").check()
+    assert page.locator("#playMode").input_value() == "skip"
+    page.locator("#skipTime").click()
+    assert page.locator("#playMode").input_value() == "all"
+    assert draft.evaluate("e => [document.activeElement === e, e.value, e.selectionStart, e.selectionEnd]") == [True, "SYNTHETIC DRAFT", 1, 5]
     # The click must show the current reading before the deferred toggle event can replace a previous one.
     page.evaluate("""() => document.addEventListener('click', () => {
         window.__readingOnOpen = document.querySelector('#conningList [data-k^=telegraph] > :last-child')?.textContent;
@@ -1317,7 +1363,10 @@ def check_event_search(page) -> dict:
     assert draft.evaluate("e => [document.activeElement === e, e.value, e.selectionStart, e.selectionEnd]") == [True, "SYNTHETIC DRAFT", 1, 5]
     assert page.evaluate("__vdrReview.player.currentTime") == 20 and page.locator("#seqSearch").input_value() == "車鐘 半速"
     draft.fill("")
+    check_play_before(page, page.locator("#moveList [data-play-before]").first, 0)
     page.locator("#toolDock [data-tab=event]").click()
+    page.locator("#playMode").select_option("skip")
+    check_play_before(page, page.locator("#eventList [data-play-before]").first, 35.05)
     # A line of the transcript is heard on its own channel (#317).
     page.locator("#seqSearch").fill("SYNTHETIC LINE BEFORE")
     page.wait_for_function("() => document.querySelectorAll('#eventList tbody tr').length === 1")
@@ -1337,7 +1386,9 @@ def check_alarm_table(page) -> dict:
     assert not page.locator("#eventList").is_visible() and row.count() == 1, row.count()
     cells = row.locator("td").all_inner_texts()
     # Received from 34.7 s on (in the first minute, so it may have begun earlier), acknowledged at 41.7 s, cleared at 104.7 s.
-    assert "SYNTHETIC CPA TCPA ALARM" in cells[0] and cells[1:3] == ["1", "1"] and cells[3].startswith("≤") and cells[3].endswith(":34") and cells[4:] == ["", "0:01:10", "0:00:07"], cells
+    first = row.locator("td").nth(3).locator("[data-t]").inner_text()
+    assert "SYNTHETIC CPA TCPA ALARM" in cells[0] and cells[1:3] == ["1", "1"] and cells[3].startswith("≤") and first.endswith(":34") and cells[4:] == ["", "0:01:10", "0:00:07"], cells
+    check_play_before(page, row.locator("[data-play-before]"), 24.7)
     marked = {}
     for second in (20, 110, 60):
         page.evaluate("t => { __vdrReview.player.currentTime = t; }", second)

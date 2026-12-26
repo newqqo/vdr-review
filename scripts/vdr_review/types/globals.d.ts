@@ -228,6 +228,8 @@ interface VDRViewContext {
   queryMs: (t: number) => number;
   /** Seek playback to a corrected UTC ms. */
   seekReport: (ms: number) => void;
+  /** Start continuous playback ten seconds before an event in corrected UTC ms. */
+  playBefore: (ms: number) => void;
   /** The transcript editor, once created (null before). */
   editor: () => any;
   /** Mark the case as changed. */

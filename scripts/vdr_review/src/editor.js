@@ -141,7 +141,7 @@ function elapsed(s,digits){
  if(!Number.isFinite(s))return '';
  const scale=10**digits,ticks=Math.round(Math.abs(s)*scale),minute=60*scale;
  return (s<0&&ticks?'-':'')+String(Math.floor(ticks/minute)).padStart(2,'0')+':'+
-  ((ticks%minute)/scale).toFixed(digits).padStart(3+digits,'0');
+  ((ticks%minute)/scale).toFixed(digits).padStart(digits?3+digits:2,'0');
 }
 const fmtT=s=>elapsed(s,1);
 const fmtDate=(s,offset=0)=>new Date(Math.round((T0+s+LT+offset)*1000)).toISOString().replace('T',' ').slice(0,23)+' UTC'+(LT>=0?'+':'')+(LT/3600);
@@ -211,7 +211,10 @@ function status(){
  // The status line is one line; its tooltip keeps the whole message.
  const s=$('edsave'),help=tr(cacheOff?'cacheOffHelp':cacheOK?'cacheHelp':'cacheFailureHelp');
  $('saveP')?.classList.toggle('dirty',files.dirty());
- if(Date.now()>=flashUntil)s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):!cacheOK?tr('cacheFailed'):shared?tr('cacheShared'):'');
+ if(Date.now()>=flashUntil){
+  delete s.dataset.notice;
+  s.textContent=(files.dirty()?tr('unsavedDot'):fileMessage())+(cacheOff?tr('cacheOff'):!cacheOK?tr('cacheFailed'):shared?tr('cacheShared'):'');
+ }
  s.title=s.textContent+'\n'+help;
 }
 // Retain only fields consulted by settleTimings. Imported evidence
@@ -956,9 +959,31 @@ function finishSteps(c,who){
  }}
 // ---- 略過靜音與逐段播放（stretch.js） ----
 // Its jumps leave the line being typed open, as the step buttons do.
-const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks:()=>heardOn().map(ch=>({env:ENV[ch]||[],known:KNOWN(ch)})),
+const tracks=()=>heardOn().map(ch=>({env:ENV[ch]||[],known:KNOWN(ch)}));
+const steps=STRETCH.create({au,rate:ENVD.rate,end:ctx.dur||au.duration||0,tracks,
  analyse:(a,b,signal)=>ctx.analyse?ctx.analyse(heardOn(),a,b,signal):Promise.resolve(),jump:t=>nudgeTo(t),busy:()=>piece.bounded,
  typing:()=>!!composeEntry,over:()=>flash(()=>tr('nothingMore')),changed:()=>renderComposer()});
+// Use only the sound already read for playback and waveforms. Never scan more than an hour on a long recording.
+let estimateSecond=-1;
+function listeningTime(progress=false){
+ const t=au.currentTime||0,second=Math.floor(t);
+ if(progress&&estimateSecond===second)return;
+ estimateSecond=second;
+ const box=$('skipEstimate'),enabled=steps.mode==='skip',duration=ctx.dur||au.duration||0;
+ $('skipSilence').checked=enabled;
+ if(steps.mode==='parts'||t>=duration){box.hidden=true;return;}
+ let end=Math.min(t+3600,duration);
+ for(const ch of heardOn()){
+  // A lost audio frame can have a waveform bin even though the sound is missing.
+  const gap=nearby(GAPS(ch),t,end).find(([a,b])=>b>t&&a<end);
+  if(gap)end=gap[0];
+ }
+ const plan=STRETCH.estimate({tracks:tracks(),rate:ENVD.rate,t,end});
+ if(!plan||plan.until-t<1||!enabled&&plan.until-t-plan.seconds<STRETCH.REST){box.hidden=true;return;}
+ const span=elapsed(plan.until-t,0),time=elapsed(Math.max(1,plan.seconds/(au.playbackRate||1)),0);
+ $('skipTime').textContent=plan.seconds?tr(plan.until<duration?'skipAhead':'skipRest',{span,time}):tr('skipAll',{span});
+ box.hidden=false;
+}
 // ---- 剛聽到的那段話 ----
 // A new line takes the time of the speech just heard on its channel and not typed yet, not of the first keystroke.
 // Several lines typed for the same stretch share it by the length of their text (typed.js, heard.js).
@@ -1160,7 +1185,8 @@ const {strip:drawStrip,draw:drawWave,reframe,refreshLanguage:relabelWaves}=WAVES
    if(!c)return;touched(c);sortCues();save();updRow(c);takePlace(c);drawStrip();updTool();drawWave();flash(()=>tr('timingAdjusted'));},
  }});
 // ---- 其他 ----
-function flash(m,seconds=6){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+seconds*1000;$('edsave').textContent=$('edsave').title=flashContent();
+function flash(m,seconds=6){flashContent=typeof m==='function'?m:()=>m;flashUntil=Date.now()+seconds*1000;
+ const s=$('edsave');s.dataset.notice='';s.textContent=s.title=flashContent();
  // The hand-over check covers that line while it is open.
  if($('handoffDialog').open)ownText($('handoffSaid'),flashContent);
  setTimeout(status,seconds*1000+100);}
@@ -1174,7 +1200,20 @@ for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
  menu.addEventListener('pointerdown',()=>{mouse=true;});menu.addEventListener('keydown',()=>{mouse=false;});menu.addEventListener('blur',()=>{mouse=false;});
  menu.addEventListener('change',()=>{if(mouse){mouse=false;compose.focus({preventScroll:true});}});}
 $('edrate').onchange=e=>{au.playbackRate=+e.target.value};
-$('playMode').onchange=e=>steps.set(e.target.value);
+function playbackMode(mode){$('playMode').value=mode;steps.set(mode);listeningTime();}
+$('playMode').onchange=e=>playbackMode(e.target.value);
+const skip=$('skipSilence');
+skip.onchange=()=>playbackMode(skip.checked?'skip':'all');
+// A click on either the box or its label keeps the unfinished line and its selection.
+$('skipEstimate').onmousedown=e=>{if(inText(document.activeElement))e.preventDefault();};
+$('skipEstimate').onclick=e=>{if(e.target!==skip&&inText(document.activeElement)){e.preventDefault();skip.click();}};
+// Hearing the lead-in to an event must also play the pauses, even if it starts inside a repeating line.
+function continuous(){
+ piece.free();nudgeAt=null;
+ if(steps.mode!=='all')playbackMode('all');
+}
+for(const event of ['ratechange','mixchange','pause'])au.addEventListener(event,()=>listeningTime());
+sel.addEventListener('change',()=>listeningTime());
 au.addEventListener('loadedmetadata',()=>{au.playbackRate=+$('edrate').value});
 sel.addEventListener('change',()=>{finishCompose();flushTyping();times.hearing();composerSelected=false;picked=null;held=false;
  // A click on the waveform of a channel that was heard already keeps its line, for splitting it there.
@@ -1191,6 +1230,7 @@ au.addEventListener('mixchange',()=>{
 });
 for(const event of ['play','ratechange'])au.addEventListener(event,piece.check);
 au.addEventListener('timeupdate',e=>{const t=au.currentTime;if(e?.reason!=='jump')times.reached(t||0);
+ listeningTime(e?.reason!=='jump');
  const entry=composeEntry;
  // The virtual player emits timeupdate before seeked for an in-chunk seek.
  // Defer only normal playback progress so seeked can commit the pre-seek end.
@@ -1687,14 +1727,15 @@ function refreshLanguage(){
   if(suggestion&&g){suggestion.textContent=tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)});
    suggestion.title=tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')});}
  }
- relabelWaves();
+ relabelWaves();listeningTime();
  projectZeroLabel.title=tr('legacyZeroHelp');
  srtImport.refreshLanguage();
  timingLabel();updProg();renderComposer();playIcons();drawStrip();drawWave();status();
  if(Date.now()<flashUntil&&flashContent)$('edsave').textContent=$('edsave').title=flashContent();
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();handIn.refreshLanguage();});
- return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping(true);leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();},nudge};
+ listeningTime();
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping(true);leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();listeningTime(!au.paused);},nudge,continuous};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

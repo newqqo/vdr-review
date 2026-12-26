@@ -25,7 +25,7 @@ const alf = (second, parts, sequence, state, instance = 1) => rec(second, `ZZALF
 const more = (second, sequence, text) => rec(second, `ZZALF,2,2,${sequence},,,,,,,,,,${text}`);
 const tr = (key, params) => I.t('appui.' + key, params), clock = (ms, digits) => new Date(ms).toISOString().slice(11, digits);
 /** The views on these sentences, for the period of `to` seconds from T0. */
-async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0 } = {}) {
+async function open(records, { to = 600, cues = {}, inputs = null, extras = null, ais = [], layout = null, now = 0, playback = null } = {}) {
   const S = { conning: await V.conningSeries(records, null, null, layout), aisTexts: ais, fixChanges: [], inputs, extras, cls: { audio: {}, furuno: { digital_configs: [], analog_configs: [] } }, streams: { config: null }, screens: null };
   const nodes = {}, shown = {}, saved = {}, W0 = T0, W1 = T0 + to * 1000;
   let offset = 0;
@@ -37,13 +37,14 @@ async function open(records, { to = 600, cues = {}, inputs = null, extras = null
     S, W0, W1, NAME: 'case', tz: () => 0, ofs: () => offset, ofsBasis: () => '', reviewStart: () => W0 + offset * 1000, reviewEnd: () => W1 + offset * 1000, tNow: () => W0 / 1000 + now, queryMs: t => t * 1000, seekReport() {},
     editor: () => ({ state: () => cues }), au: { paused: true }, coded: (group, code) => code === '' || code == null ? '' : tr('conn.' + group + '.' + (/^\d/.test(code) ? 'c' : '') + code),
     pumpText: s => [s.run ? 'Running' : 'Stopped', ...s.alarms].join(' · '), timeLink: (ms, label) => label, clockMs: ms => clock(ms, 19), noteMarkers: () => [], shipAt: () => [] };
+  if (playback) Object.assign(page, load('view_raw.js', 'VDRRawView').create(page), playback);
   const digital = DigitalView.create(page);
   S.refreshDigitalWindow?.(W0, W1);
   const view = EventsView.create({ ...page, digital });
   const rows = id => (shown[id].match(/<tr data-.*?<\/tr>/gs) || []).map(row => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(cell => cell[1].replace(/<[^>]*>/g, '')).filter(Boolean).join(' | '));
   const by = which => node('eventBy').onclick({ target: { closest: () => ({ dataset: { by: which } }) } });
   view.renderSeq();
-  return { correct(seconds) { offset = seconds; view.refreshWindow(); view.renderSeq(); return rows('eventList'); }, list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
+  return { node, shown, correct(seconds) { offset = seconds; view.refreshWindow(); view.renderSeq(); return rows('eventList'); }, list: () => rows('eventList'), alarms: () => { by('alarm'); return rows('alarmList'); }, active: () => { by('alarm'); node('alarmNow').checked = true; node('alarmNow').onchange(); return rows('alarmList'); },
     pressCount(i) { node('alarmList').onclick({ target: { closest: s => s === '[data-find]' ? { closest: () => ({ dataset: { key: String(i) } }) } : null } }); return rows('eventList'); },
     /** The CSV button pressed while the list is drawn anew, and once more when the file cannot be saved. */
     async pressCsv() {
@@ -58,6 +59,31 @@ const traffic = to => Array.from({ length: Math.ceil(to / 50) }, (_, i) => rec(i
 const among = (...records) => [...traffic(600), ...records].sort((a, b) => a.t - b.t);
 
 const cases = {
+  /** A cue already mixed in keeps the selected channel. Both buttons use its exact corrected time. */
+  async playback() {
+    const actions = [], au = { paused: true, mix: { extra: [] } };
+    const playback = { au, seekReport: ms => actions.push(['seek', ms - T0]), playBefore: ms => actions.push(['play', ms - T0]) };
+    const cues = { M2: [-1, 0, 12.125, 600].map((start, id) => ({ id, start, end: start + 1, text: 'Test' })) };
+    const p = await open(among(alr(70.5, '001', 'A', 'TEST')), { cues, playback });
+    const ch = p.node('ch');
+    ch.value = 'M1'; ch.dispatchEvent = e => actions.push([e.type, ch.value]);
+    p.correct(2);
+    const times = id => [...p.shown[id].matchAll(/data-play-before="(\d+)"/g)].map(m => +m[1] - T0);
+    const click = (id, i, key, ms) => {
+      const button = { dataset: { [key]: String(T0 + ms) }, closest: () => ({ dataset: { i } }) };
+      const selector = key === 't' ? '[data-t]' : '[data-play-before]';
+      p.node(id).onclick({ target: { closest: s => s.includes(selector) ? button : null } });
+    };
+    const events = times('eventList');
+    click('eventList', 2, 'playBefore', events[1]);
+    ch.value = 'M1'; au.mix.extra = ['M2'];
+    click('eventList', 2, 'playBefore', events[1]);
+    click('eventList', 2, 't', events[1]);
+    p.alarms();
+    const alarms = times('alarmList');
+    click('alarmList', 0, 'playBefore', alarms[0]);
+    return { events, alarms, actions };
+  },
   /** The CSV button of the event list: one file at a time, and the reason when there is none. */
   async csvButton() { return (await open(among(alr(100, '001', 'A', 'MADE UP')))).pressCsv(); },
   /** Per-stream export of a FURUNO VDR: every acknowledgement has the same words; its number says which alarm it belongs to. */

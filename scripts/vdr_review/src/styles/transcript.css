@@ -40,8 +40,15 @@ body:not(.editing) .adv{display:none!important}
 .ed-actions #saveP.dirty::after{content:'';display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;color:#ffc94d;background:currentColor;box-shadow:0 0 0 1px #fff;vertical-align:1px}
 .ed-actions #saveP:hover,#edcomposeAdd:hover{background:#065c5b;color:white}#edcomposeAdd:disabled{background:#e3ebea;color:var(--mut);opacity:1}
 /* One fixed line for save and status messages, so a message never moves the list. */
-.edstatus{flex-basis:100%;display:flex;align-items:baseline;gap:10px;min-width:0;height:17px;font-size:12px;line-height:17px;white-space:nowrap;overflow:hidden}
+.edstatus{flex-basis:100%;display:flex;align-items:center;gap:10px;min-width:0;height:17px;font-size:12px;line-height:17px;white-space:nowrap;overflow:hidden}
 #edsave{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#skipEstimate{display:inline-flex;flex:none;align-items:center;height:17px;gap:4px;margin-left:auto;color:var(--acc);cursor:pointer}
+#skipSilence{margin:0 0 0 3px;width:14px;height:14px}#skipSilence:focus-visible{outline-offset:-2px}
+#skipTime{margin-left:3px;color:var(--mut);font-variant-numeric:tabular-nums}
+/* The message on resuming a case needs the whole line for the last playback position. */
+#edsave[data-notice]~#skipEstimate{display:none}
+@container editor (max-width:620px){.edstatus:has(button:not([hidden])) #skipEstimate{display:none}}
+@container editor (max-width:410px){#skipEstimate{display:none}}
 .edstatus button{flex:none;border:0;background:none;padding:0;min-height:0;font:inherit;line-height:inherit;color:var(--acc);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 #edprog{font-size:12px;white-space:normal}
 #edOthers{margin-left:auto;max-width:100%;padding:3px 10px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

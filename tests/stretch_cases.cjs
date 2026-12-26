@@ -61,6 +61,19 @@ const cases = {
       open: at(env, 0, { until: 15 }), settled: at(env, 0, { until: 16.5 }), toTheEnd: at(sound(20, [15, 20]), 0),
       two: walk([sound(120, [10, 12]), sound(120, [12.5, 15], [50, 51])]) });
   },
+  estimate() {
+    const radio = { env: sound(60, [10, 15], [25, 25.1]) }, bridge = { env: sound(60, [31, 33, 40]) };
+    const time = (tracks, t = 0, end = 60) => S.estimate({ tracks, rate: RATE, t, end });
+    return round({ radio: time([radio]), both: time([radio, bridge]), within: time([radio], 12.25, 13.87),
+      silent: time([{ env: sound(60) }]), steady: time([{ env: sound(60, [0, 60, 40]) }]) });
+  },
+  knownTime() {
+    const radio = { env: sound(60, [10, 15], [40, 45]) }, bridge = { env: sound(60, [31, 33]), known: new Uint8Array(60 * RATE).fill(1) };
+    bridge.known.fill(0, 20 * RATE, 22 * RATE);
+    const time = (tracks, t = 0) => S.estimate({ tracks, rate: RATE, t, end: 60 });
+    return round({ before: time([radio, bridge]), gap: time([radio, bridge], 20), after: time([radio, bridge], 22),
+      short: time([radio, { env: sound(13) }]), missing: time([radio, {}]), empty: time([]) });
+  },
   // The longer someone speaks, the shorter the pause that ends the stretch; without any pause it is parted all the same.
   pauses() {
     const parts = env => walk(env, { parts: true }).map(r => r[1]);

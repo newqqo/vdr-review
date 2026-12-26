@@ -313,7 +313,7 @@
 
   /**
    * The "Find" menu above the conning panel; tick(t) marks the place at the playhead.
-   * @param {VDRViewContext & { nav: any, conningRows: any[], conningTick: (t: number) => void, lever: (code: string) => string, timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
+   * @param {VDRViewContext & { nav: any, conningRows: any[], conningTick: (t: number) => void, lever: (code: string) => string, timeLink: (ms: number, label: string, withPlayback?: boolean) => string, clockMs: (ms: number) => string,
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
@@ -409,7 +409,7 @@
     function show() {
       current = -1;
       html('moveList', () => { shown = rows(); return shown.map(([t, to, words], i) => '<li data-i="' + i + '"' + (i === current ? ' class="cur"' : '') + ' title="' + esc(fmtDT(t)) + '">'
-        + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : clockMs(t)) + ' <span>' + esc(words) + '</span></li>').join(''); });
+        + timeLink(t, chosen === 'busy' ? at(t) + '–' + at(to) : clockMs(t), true) + ' <span>' + esc(words) + '</span></li>').join(''); });
       html('moveStatus', () => esc(!chosen ? '' : scan ? tr('moves.scanning', { done, count: periods.length }) : chosen === 'own' && limit.value === '' ? '' : !shown.length ? tr('moves.none') + (chosen === 'own' ? furthest() : '') : chosen === 'own' ? tr('moves.places', { count: shown.length }) : ''));
       list.hidden = !shown.length;
       $('movePrev').disabled = $('moveNext').disabled = !shown.length;
@@ -488,7 +488,12 @@
     }
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
-    list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]') || e.target.closest('li')?.querySelector('[data-t]'); if (b) seekReport(+b.dataset.t); };
+    list.onclick = (/** @type {any} */ e) => {
+      const play = e.target.closest('[data-play-before]');
+      if (play) return deps.playBefore(+play.dataset.playBefore);
+      const b = e.target.closest('[data-t]') || e.target.closest('li')?.querySelector('[data-t]');
+      if (b) seekReport(+b.dataset.t);
+    };
     const opened = panel.ontoggle;
     panel.ontoggle = (/** @type {any} */ e) => { opened?.call(panel, e); tick(tNow()); };
     return { tick, showTelegraph };

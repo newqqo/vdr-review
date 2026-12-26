@@ -7,7 +7,7 @@ const VDREventsView = (() => {
 /**
  * Builds the event panel for the review window; refreshWindow() after a clock correction, renderSeq() after edits.
  * @param {VDRViewContext & { au: any, coded: (group: string, code: string) => string, pumpText: (state: any) => string, digital: { rows: () => any[], text: () => any, origin?: (row: any) => string, source?: (row: any) => string },
- *   timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string, noteMarkers: () => any[], shipAt: (ms: number) => { label: string, value: string }[] }} deps
+ *   timeLink: (ms: number, label: string, withPlayback?: boolean) => string, clockMs: (ms: number) => string, noteMarkers: () => any[], shipAt: (ms: number) => { label: string, value: string }[] }} deps
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chInputs, S, W0, NAME, tz, ofs, ofsBasis,
@@ -331,7 +331,7 @@ function create(deps) {
       + esc(tr(g === 'cue' ? 'seq.group.transcript' : 'seq.group.' + g)) + ' <span class="note">' + (found.get(g) || 0) + '</span></label>').join('');
     seqOffset = pageStart(seqOffset, seqShown.length);
     const body = seqShown.slice(seqOffset, seqOffset + PAGE_ROWS).map((r, pos) => { const c = seqCells(r), i = pos + seqOffset, more = r.bell ? bellText(r) : '';
-      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t)) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
+      return '<tr data-i="' + i + '" class="g-' + r.group + '"><td title="' + esc(tr('seq.origin.' + r.origin) + ' · ' + new Date(r.t).toISOString()) + '">' + timeLink(r.t, clockMs(r.t), true) + '</td><td>' + esc(tr(r.group === 'cue' ? 'seq.group.transcript' : 'seq.group.' + r.group))
         + '</td>' + (c[0] && !c[1] ? '<td colspan="2">' + marked(c[0]) : '<td>' + marked(c[0]) + '</td><td>' + marked(c[1])) + '</td><td' + (brief((c[2] || '') + (c[3] || '') + more) ? ' class="brief"' : '') + '>' + (c[2] ? marked(c[2]) : '') + (c[3] ? '<b>' + marked(c[3]) + '</b>' : '') + (more && ' <span class="note">' + esc(more) + '</span>') + '</td></tr>'; }).join('');
     return (S.extras?.alarmSkipped ? '<p class="warn">' + esc(tr('event.alarmSkipped', { count: S.extras.alarmSkipped })) + '</p>' : '')
       + '<div class="bar seqbar">' + chips + '<details class="info"><summary>' + esc(VDRI18n.t('ui.noteToggle')) + '</summary><p class="note">'
@@ -463,11 +463,12 @@ function create(deps) {
       seqOffset = pageStart(seqOffset + +step.dataset.step * PAGE_ROWS, seqShown.length);
       seqUser = Date.now(); drawSeq(); eventTick(tNow()); return;
     }
-    const b = e.target.closest('[data-t]'); if (!b) return;
+    const b = e.target.closest('[data-t], [data-play-before]'); if (!b) return;
     // A line of the transcript is gone to in order to hear it: on its own channel, unless that is already heard.
     const row = seqShown[+b.closest('tr')?.dataset.i], channel = $('ch');
     if (row?.group === 'cue' && channel.value !== row.source && !au.mix?.extra?.includes(row.source)) { channel.value = row.source; channel.dispatchEvent(new Event('change')); }
-    seekReport(+b.dataset.t);
+    if (b.dataset.playBefore != null) deps.playBefore(+b.dataset.playBefore);
+    else seekReport(+b.dataset.t);
   };
   // One file at a time: a long list takes a while, and is drawn anew meanwhile.
   $('seqCsv').onclick = async () => {
