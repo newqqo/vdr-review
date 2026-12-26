@@ -1285,7 +1285,12 @@ def check_event_search(page) -> dict:
     assert "指令 尚無紀錄／回應 全速前進" in bell.inner_text()
     draft.fill("SYNTHETIC DRAFT")
     draft.evaluate("e => e.setSelectionRange(1, 5)")
+    # The click must show the current reading before the deferred toggle event can replace a previous one.
+    page.evaluate("""() => document.addEventListener('click', () => {
+        window.__readingOnOpen = document.querySelector('#conningList [data-k^=telegraph] > :last-child')?.textContent;
+    }, {once: true})""")
     bell.click()
+    assert page.evaluate("window.__readingOnOpen") == bell.locator("b").text_content()
     reading = page.locator("#conningList [data-k^=telegraph] > :last-child")
     reading.wait_for()
     assert reading.inner_text() == bell.locator("b").inner_text()

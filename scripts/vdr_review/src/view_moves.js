@@ -313,7 +313,7 @@
 
   /**
    * The "Find" menu above the conning panel; tick(t) marks the place at the playhead.
-   * @param {VDRViewContext & { nav: any, conningRows: any[], lever: (code: string) => string, timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
+   * @param {VDRViewContext & { nav: any, conningRows: any[], conningTick: (t: number) => void, lever: (code: string) => string, timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
    *   activity: (ch: string) => [number, number][], analyse: (channels: string[], start: number, end: number, signal: AbortSignal) => Promise<any> }} deps
    */
   function create(deps) {
@@ -472,8 +472,10 @@
     $('plotFalls').onclick = () => { reveal('conningDetails'); build(); pick.value = 'slowing'; pick.onchange(); };
     /** From the ship strip, show the steps near the playhead or the particular instrument if there are several. @param {string} key */
     function showTelegraph(key) {
-      const open = panel.open;
-      reveal('conningDetails'); build();
+      reveal('conningDetails');
+      // The toggle event runs later. Replace readings left from the last visit before scrolling to this one.
+      deps.conningTick(tNow());
+      build();
       if (conningRows.filter(r => r.key.startsWith('telegraph')).length === 1 && found.some(c => c.key === 'allSteps')) {
         pick.value = 'allSteps'; pick.onchange();
         const ms = queryMs(tNow()), near = shown.findLastIndex(([t]) => t <= ms);
@@ -481,9 +483,8 @@
         list.children[Math.max(0, near)]?.scrollIntoView({ block: 'nearest' });
         return;
       }
-      // The panel draws the readings on opening. Leave the person's Find choice alone.
-      const reading = () => $('conningList').querySelector('[data-k="' + CSS.escape(key) + '"] > :last-child')?.scrollIntoView({ block: 'nearest' });
-      if (open) reading(); else panel.addEventListener('toggle', reading, { once: true });
+      // Leave the person's Find choice alone.
+      $('conningList').querySelector('[data-k="' + CSS.escape(key) + '"] > :last-child')?.scrollIntoView({ block: 'nearest' });
     }
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
