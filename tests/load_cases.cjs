@@ -618,7 +618,20 @@ const cases = {
   // Lines typed on an earlier visit are announced on the first page: of the recording worked on last, and of the one chosen once it is known.
   // Copies that are damaged, older, empty or of a later format are passed over, and nothing is written before loading.
   async keptLines() {
-    const saved = new Map(), local = remembered(), said = async p => { await wait(20); return p.$('keptLines').hidden ? null : p.$('keptLines').textContent; };
+    const saved = new Map(), local = remembered();
+    const message = p => p.$('keptLines').hidden ? null : p.$('keptLines').textContent;
+    const said = async p => { await wait(0); return message(p); };
+    // The folder summary can be ready before the saved transcript is matched. For the two
+    // indexed recordings below, wait for identification, independently of the message we expect.
+    async function indexedMessage(p, handle) {
+      await p.choose(handle);
+      const deadline = performance.now() + 5000;
+      while (!p.S.identity) {
+        if (performance.now() >= deadline) throw new Error('Recording was not identified');
+        await wait(2);
+      }
+      return message(p);
+    }
     const first = open({ saved, local }), none = [await said(first)]; await first.choose(folder(recorded(3))); none.push(await said(first)); await first.load(); await wait(5);
     const own = first.S.keptAs, other = c => c.repeat(64), later = '2031-01-01T00:00:00.000Z', keep = (...a) => saved.set(...copy(...a));
     keep(own, '2030-01-02T03:04:05.000Z');
@@ -637,7 +650,7 @@ const cases = {
         return run(cls, ...args);
       };
     }
-    await next.choose(); day.push(await said(next)); const continued = next.S.cls;
+    day.push(await indexedMessage(next)); const continued = next.S.cls;
     const same = before === [...saved].join(); next.page.VDRI18n.setLocale('en'); day.push(await said(next)); next.page.VDRI18n.setLocale('zh-TW');
     await next.pick(recorded(2, T + 90 * MIN)); day.push(await said(next)); await next.pick(recorded(3)); const back = [await next.load(), next.$('edsave').textContent];
     const assert = require('node:assert/strict');
@@ -646,7 +659,7 @@ const cases = {
     assert.equal(next.S.contents, first.S.contents);
     // Another folder, loaded before without typing: once it is known, there is nothing to say of it.
     const quiet = folder(recorded(2, T + 90 * MIN)), once = open({ saved, local }); await once.choose(quiet); await once.load(); await wait(5);
-    const again = open({ saved, local }), elsewhere = [await said(again)]; await again.choose(quiet); elsewhere.push(await said(again));
+    const again = open({ saved, local }), elsewhere = [await said(again), await indexedMessage(again, quiet)];
     // A second recording, typed later, whose folder is not remembered.
     keep(other('b'), '2030-02-03T00:00:00.000Z', { t0_utc: new Date(T + 90 * MIN).toISOString(), state: { A1: [line(1)] } });
     const third = open({ saved, local }), both = await said(third); third.$('clearCaches').onclick(); await wait(20); const cleared = [await said(third), saved.size];
