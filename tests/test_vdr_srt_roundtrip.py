@@ -268,14 +268,24 @@ console.log(JSON.stringify({error}));
     assert result["error"]
 
 
+def test_a_receipt_for_another_channel_mapping_does_not_fit_even_with_the_same_file_paths():
+    result = pure(r"""
+const same={contentId:'d'.repeat(64)},current={...receipt,content_id_version:2,content_id:same.contentId};
+const fits=r=>{try{E.validateTranscriptionReceipt(r,'a'.repeat(64),['A1'],same);return true;}catch(_){return false;}};
+console.log(JSON.stringify([fits(receipt),fits(current),fits({...current,content_id:'e'.repeat(64)}),
+ fits({...current,recording_id:'c'.repeat(64)})]));
+""")
+    assert result == [True, True, False, True]
+
+
 def test_a_receipt_of_the_same_files_under_another_folder_name_is_accepted():
     result = pure(r"""
 const foreign={...receipt,recording_id:'c'.repeat(64)},same={contentId:'d'.repeat(64),keptAs:'e'.repeat(64)};
 const ok=(r,known)=>{try{return E.validateTranscriptionReceipt(r,'a'.repeat(64),['A1'],known).recording_id==='a'.repeat(64);}catch(_){return false;}};
-console.log(JSON.stringify([ok({...foreign,content_id:same.contentId},same),ok({...receipt,recording_id:same.keptAs},same),
- ok(foreign,same),ok({...foreign,content_id:same.contentId})]));
+console.log(JSON.stringify([ok({...foreign,content_id:same.contentId,content_id_version:2},same),ok({...receipt,recording_id:same.keptAs},same),
+ ok(foreign,same),ok({...foreign,content_id:same.contentId,content_id_version:2}),ok({...foreign,content_id:same.contentId},same)]));
 """)
-    assert result == [True, True, False, False]
+    assert result == [True, True, False, False, False]
 
 
 def test_receipt_channel_mismatch_and_srt_longer_than_export_are_rejected():

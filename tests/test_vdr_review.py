@@ -76,6 +76,28 @@ console.log(JSON.stringify([key({{}}),key({{[id+'2026-03-01']:at('2026-05-01'),[
 
 
 @needs_node
+def test_a_split_recording_remembers_the_correct_layout_even_with_the_same_file_paths():
+    result = run_node(f"const R=require('{SRC}/review_state.js');" + r"""
+const rows=new Map(),storage=()=>({get length(){return rows.size;},key:i=>[...rows.keys()][i],getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)});
+const files='a'.repeat(64),parent='b'.repeat(64);
+const keep=(id,info)=>rows.set('vdrreview4:'+id+':2030-01-01',JSON.stringify({version:4,recording_id:files,saved_at:'2030-01-01T08:01:00Z',...info}));
+const find=(layout,verify=null,id=files)=>R.splitIdentity(storage,layout,id,verify);
+const ids=[find('one'),find('two')];
+keep(files,{});
+ids.push(find('one'),find('one',()=>true),find('two',()=>false));
+// A remembered folder name alone cannot prove a match. The copy written after confirmation can.
+ids.push(find('one',null,parent));
+keep(files,{content_id_version:2,content_id:'one'});
+keep('two',{content_id_version:2,content_id:'two'});
+ids.push(find('one'),find('two'),find('three'),find('one',null,parent));
+keep(files,{content_id_version:2,content_id:'other'});
+ids.push(find('one',null,parent));
+console.log(JSON.stringify(ids.map(x=>x===files?'files':x)));
+""")
+    assert result == ["one", "two", "files", "files", "two", "one", "files", "two", "three", "files", "one"]
+
+
+@needs_node
 def test_review_dates_and_old_progress_fail_closed():
     result = run_node(f"""
 const R=require('{SRC}/review_state.js');

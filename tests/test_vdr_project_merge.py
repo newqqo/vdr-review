@@ -766,11 +766,27 @@ console.log(JSON.stringify({versions:[shared.version,single.version,plain.versio
     assert result["mergedSources"] == ["captions.srt", "captions.srt"] and result["future"]
 
 
+def test_channel_binding_wins_over_the_same_paths_and_old_marks_upgrade_only_for_the_original_case():
+    result = run_js("""
+const old='b'.repeat(64),now='c'.repeat(64),elsewhere='d'.repeat(64),d=project([cue(1,0,2)],{content_id:old});
+d.extra.transcription_exports=[{recording_id:hash,content_id:old},{recording_id:hash,content_id:elsewhere},{recording_id:elsewhere,content_id:old}];
+const opened=P.validateImport(d,hash,{contentId:now}),reloaded=JSON.parse(P.serializeProject(opened));
+const allows=(data,id,contentId)=>{try{P.validateImport(data,id,{contentId});return true;}catch(_){return false;}};
+const remapped={...reloaded,content_id:elsewhere};
+let merged=false;try{P.mergeProjects(reloaded,remapped);merged=true;}catch(_){}
+console.log(JSON.stringify({version:reloaded.content_id_version,own:reloaded.extra.transcription_exports.map(e=>[e.content_id[0],e.content_id_version||0]),
+ oldUnchanged:d.content_id===old&&d.extra.transcription_exports[0].content_id===old,
+ allowed:[allows(reloaded,elsewhere,now),allows(remapped,hash,now),allows(d,elsewhere,now),merged]}));
+""")
+    assert result == {"version": 2, "own": [["c", 2], ["d", 0], ["b", 0]], "oldUnchanged": True,
+                      "allowed": [True, False, False, False]}
+
+
 def test_a_case_file_opens_for_the_same_files_whatever_their_folder_is_called():
     result = run_js("""
-const content='c'.repeat(64),named='b'.repeat(64),file=project([cue(1,0,2)],{recording_id:named,content_id:content}),{content_id,...older}=file;
+const content='c'.repeat(64),named='b'.repeat(64),file=project([cue(1,0,2)],{recording_id:named,content_id:content,content_id_version:2}),{content_id,content_id_version,...older}=file;
 const open=(data,options)=>{try{const p=P.validateImport(data,hash,options);return [p.recording_id===hash,p.content_id===content];}catch(e){return e.uiKey||e.key||e.message;}};
-const merged=P.mergeProjects(project([cue(1,0,2)],{content_id:content}),file);
+const merged=P.mergeProjects(project([cue(1,0,2)],{content_id:content,content_id_version:2}),file);
 console.log(JSON.stringify({same:open(file,{contentId:content}),other:open(file,{contentId:'d'.repeat(64)}),older:open(older,{contentId:content}),
  byName:open(older,{contentId:content,keptAs:named}),saved:JSON.parse(P.serializeProject(file)).content_id===content,lines:merged.project.state.A1.length}));
 """)
@@ -796,7 +812,7 @@ console.log(JSON.stringify([count({}),count(again),count({...again,srt_sha256:'f
 
 def test_the_sounds_a_case_file_lists_are_of_this_recording_under_another_folder_name():
     result = run_js("""
-const content='c'.repeat(64),d=project([cue(1,1,2,'x')]);d.content_id=content;
+const content='c'.repeat(64),d=project([cue(1,1,2,'x')]);d.content_id=content;d.content_id_version=2;
 d.extra.transcription_exports=[{recording_id:d.recording_id,audio_file:'a.wav'},{recording_id:'d'.repeat(64),audio_file:'b.wav'},{recording_id:'d'.repeat(64),content_id:'e'.repeat(64),audio_file:'c.wav'}];
 const ids=(id,o)=>P.validateImport(d,id,o).extra.transcription_exports.map(e=>e.content_id?.[0]||'');
 console.log(JSON.stringify([ids('b'.repeat(64),{contentId:content}),ids(d.recording_id),d.extra.transcription_exports.map(e=>e.content_id?.[0]||'')]));

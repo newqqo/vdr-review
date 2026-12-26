@@ -238,7 +238,7 @@ function create(deps) {
           if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
           const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
           const base = clipName(ch, startUTC, endUTC, offset) + suffix;
-          const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, content_id: S.contents, channel: ch,
+          const alignment = { kind: 'vdr-transcription-export', version: 1, recording_id: S.identity, ...VDRProject.contentBinding(S.contents), channel: ch,
             source_start_utc: new Date(Math.round(startUTC)).toISOString(), source_end_utc: new Date(Math.round(endUTC)).toISOString(),
             corrected_start_utc: new Date(Math.round(startUTC + offset * 1000)).toISOString(), display_tz_hours: tz() / 3600,
             time_correction: { offset_s: offset, basis }, audio_file: base + '.wav', audio_sha256: hash,

@@ -472,10 +472,16 @@ async function readScreenFile(f, pool) {
   return { r, hash };
 }
 
+const confirmLayout = () => confirm(tr('confirmLayout'));
+function keptUnder(cls, contents, identity, remember) {
+  return cls.furuno?.layout === 'split'
+    ? ReviewState.splitIdentity(() => localStorage, contents, identity, remember ? confirmLayout : null)
+    : ReviewState.earlierIdentity(() => localStorage, contents, identity, remember);
+}
 /** The id of a recording whose files are all hashed, and the one under which work on it is kept. */
 async function knownAs(cls) {
   const identity = S.identity || await VDRLocal.recordingIdentity(cls, sha256);
-  return { identity, recording: ReviewState.earlierIdentity(() => localStorage, await VDRLocal.recordingContents(cls, sha256), identity, false) };
+  return { identity, recording: keptUnder(cls, await VDRLocal.recordingContents(cls, sha256), identity, false) };
 }
 
 $('loadbtn').onclick = async () => {
@@ -485,7 +491,7 @@ $('loadbtn').onclick = async () => {
   try {
     text('loadmsg', 'hashStart');
     if (!S.identity) S.identity = await VDRLocal.recordingIdentity(S.cls, sha256, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
-    if (!S.contents) { S.contents = await VDRLocal.recordingContents(S.cls, sha256); S.keptAs = ReviewState.earlierIdentity(() => localStorage, S.contents, S.identity); }
+    if (!S.contents) { S.contents = await VDRLocal.recordingContents(S.cls, sha256); S.keptAs = keptUnder(S.cls, S.contents, S.identity, true); }
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
@@ -1070,7 +1076,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   activeEditor = editor = Editor.init({ au, sel, channels: Object.keys(CHS), T0, LT: TZ, ENV, ENVR: DSP.ENV_RATE, VHF, KEY, NAME, orderedIntervals: true,
     channelShort: ch => chLabel(ch, 0, false, true), channelKind: chKind,
     investigationEventsCsv, unresolvedNotes: notes.unresolved, incident,
-    recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, bundleEntries, bundleFits, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async () => { for (const id of new Set([S.identity, S.keptAs])) await VDRLocal.forgetRecording(id); await start.renderRecent(); },
+    recordingId: S.identity, contentId: S.contents, keptAs: S.keptAs, confirmLayout: S.cls.furuno?.layout === 'split' ? confirmLayout : null,
+    bundleEntries, bundleFits, downloadArchive, exportClip, exportRange, wav: (ch) => CHS[ch], extra, defaultExtra, exports: (list) => list ? (exportHistory = list) : exportHistory, forgetLocal: async ids => { for (const id of ids) await VDRLocal.forgetRecording(id); await start.renderRecent(); },
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, exporting, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { seek.draw(); queueSeq(); plot.transcriptChanged(); } });

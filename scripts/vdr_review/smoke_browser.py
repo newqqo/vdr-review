@@ -562,11 +562,15 @@ def check_folder_memory(browser, html: Path, folder: Path) -> dict:
     page.reload()
     page.locator("#recentFolders").wait_for(state="visible")
     assert "繼續：" + folder.name in page.locator("#recentFolders").inner_text()
-    # The start page says whose transcript is still here, and once the folder is read that it is of this recording.
+    # After choosing the folder, the start page names the action that verifies the recording and resumes the draft.
     page.wait_for_function("name => document.getElementById('keptLines').textContent.includes('（' + name + '，1 句')", arg=folder.name)
     page.locator("[data-recent='0']").click()
     page.wait_for_function(settled)
-    page.wait_for_function("document.getElementById('keptLines').textContent.startsWith('這份錄音')")
+    page.wait_for_function("""() => {
+        const hint = document.getElementById('keptLines').innerText;
+        return hint.includes('1 句') && hint.includes('按「開始載入」核對錄音並接續');
+    }""")
+    assert page.locator("#keptLines").is_visible()
     summary = page.locator("#dirsum").inner_text()
     assert "沿用" in summary and "3 個錄音與 Log 檔" in summary and "已帶入上次的時段與時區" in summary, summary
     assert page.evaluate("window.__reads") == [] and page.evaluate("window.__picks") == 0
@@ -815,13 +819,16 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚未儲存')", timeout=20000)
         page.locator("#toolDock [data-tab=navigation]").click()
         page.screenshot(path=str(out / "02_review.png"), full_page=True)
-        # Wrong-source import is refused before modifying the current text.
-        main["recording_id"] = "f" * 64
+        # A changed channel assignment is refused even if the same files are still at the same paths.
+        assert main["content_id_version"] == 2 and len(main["content_id"]) == 64
+        main["content_id"] = "f" * 64
         wrong = out / "synthetic-wrong-source.json"
         wrong.write_text(json.dumps(main), encoding="utf-8")
         page.evaluate("window.showOpenFilePicker=undefined")
-        page.locator("#imJson").set_input_files(str(wrong))
-        page.wait_for_timeout(100)
+        with page.expect_event("dialog", timeout=10000) as rejected:
+            page.locator("#imJson").set_input_files(str(wrong))
+        assert rejected.value.type == "alert" and "已停止載入" in rejected.value.message
+        assert page.locator("#projectImportPanel").is_hidden()
         assert page.locator("#edlist .tx").first.input_value() == "SYNTHETIC final"
         result["wrong_source_preserves_current"] = True
         # File origin again, clean browser context: AAC uses actual Chrome decoder.

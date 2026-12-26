@@ -224,7 +224,7 @@ function reviewSnapshot(){
  return snapshot;
 }
 function projectPayload(){return {version:4,tool:'VDR核聽工具',
- tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,...(ctx.contentId?{content_id:ctx.contentId}:{}),
+ tool_build:typeof BUILD_INFO!=='undefined'?BUILD_INFO:null,recording_id:ctx.recordingId,...VDRProject.contentBinding(ctx.contentId),
  t0_utc:isoAt(T0),tz_hours:LT/3600,coverage:ctx.coverage||null,
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
  state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
@@ -1484,6 +1484,7 @@ async function importFile(f,handle=null,generation=null,saving=false){
   if(generation!==projectImportGeneration)return;
   if(raw.version===3){if(!confirm(tr('legacyV3Confirm')))return;allowLegacy=true;}
   const d=raw.version===2?null:VDRProject.validateImport(raw,ctx.recordingId,{allowLegacy,...SAME});
+  if(d&&!allowLegacy&&raw.content_id_version==null&&ctx.confirmLayout&&!ctx.confirmLayout())return;
   if(d?.extra&&ctx.extra.notes)d.extra.events=ctx.extra.notes(d.extra,d);
   // The browser had no room for what was replaced since the file was last opened or saved here: seen from the file itself.
   if(d&&unsure&&mark===opened){filed=leftAs=VDRProject.contents(d);replaced=d.replaced||[];unsure=false;}
@@ -1531,7 +1532,7 @@ $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug'
 $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return importFile(f);};
 // Subtitles read in (srt.js): all of them enter the channel, or none.
 const srtImport=SRT.create({$,write:ownText,
- rec:{id:ctx.recordingId,same:SAME,channels:CH,start:T0,zone:LT,duration:ctx.dur,receipts:()=>typeof ctx.exports==='function'?ctx.exports():[]},
+ rec:{id:ctx.recordingId,same:SAME,confirmLayout:ctx.confirmLayout,channels:CH,start:T0,zone:LT,duration:ctx.dur,receipts:()=>typeof ctx.exports==='function'?ctx.exports():[]},
  clock:{offset:OFS,basis:()=>(ctx.extra.get()||{}).time_offset_basis||'',date:fmtDate},
  lines:{channel:()=>sel.value,of:ch=>state[ch]||[],add(ch,got){
   if(!Number.isSafeInteger(uid+got.length))throw editorError('idOverflow');
@@ -1559,9 +1560,10 @@ function hail(){if(!cacheOff)try{localStorage.setItem(HAIL,String(Date.now()));l
 window.addEventListener('storage',e=>{if(shared||e.newValue===null||e.key!==HAIL&&e.key!==KEY)return;shared=true;hail();status();});
 hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
+function copyIds(){return new Set((ctx.confirmLayout?[ctx.keptAs]:[ctx.recordingId,ctx.keptAs]).filter(Boolean));}
 function caseKeys(){
  const keys=new Set([KEY,REFUSED,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
- const own=[ctx.recordingId,ctx.keptAs].filter(Boolean).map(id=>'vdrreview4:'+id+':');
+ const own=[...copyIds()].map(id=>'vdrreview4:'+id+':');
  if(ctx.contentId)keys.add('vdrreview4:'+ctx.contentId+'_same');
  for(let i=0;i<localStorage.length;i++){
   const key=localStorage.key(i);
@@ -1588,7 +1590,7 @@ $('edclearcache').onclick=async()=>{
  if(!confirm(tr('clearCacheConfirm',{unsaved:files.dirty()?tr('clearCacheUnsaved'):''})))return;
  const cleared=stopCache();
  let local=true;
- try{if(ctx.forgetLocal)await ctx.forgetLocal();}catch(_){local=false;}
+ try{if(ctx.forgetLocal)await ctx.forgetLocal(copyIds());}catch(_){local=false;}
  if(cleared&&local)flash(()=>tr('cacheCleared'));
  else flash(()=>tr('cacheDeleteFailed',{items:[!cleared&&tr('cacheTranscript'),!local&&tr('cacheFolder')].filter(Boolean).join(' / ')}));
 };

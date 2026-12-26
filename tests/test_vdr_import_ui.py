@@ -23,6 +23,24 @@ function selectId(id){$('edlist').events.focusin({target:{closest:()=>({dataset:
     return run_node("const SRC=" + json.dumps(SRC) + ";\n" + harness + helpers + code)
 
 
+def test_old_split_case_waits_for_the_channel_check_and_new_copies_stay_separate():
+    result = ui(r"""
+(async()=>{
+ const before=snapshot();await openImport(front());const kept=before===snapshot();
+ agree=true;await openImport(front());
+ const first=JSON.parse(storage.get('bound-key'));
+ const key=id=>'vdrreview4:'+id+':2026-01-01';
+ storage.set(key(ctx.recordingId),'earlier');storage.set(key(ctx.keptAs),JSON.stringify(first));
+ Object.defineProperty(localStorage,'length',{get:()=>storage.size});localStorage.key=i=>[...storage.keys()][i];
+ const lines=editor.state().A1.map(c=>c.text);
+ await $('edclearcache').onclick();
+ console.log(JSON.stringify({kept,asked,lines,version:first.content_id_version,
+  earlier:storage.get(key(ctx.recordingId)),cleared:!storage.has(key(ctx.keptAs))}));
+})();
+""", "let agree=false,asked=0;ctx.contentId=ctx.keptAs='b'.repeat(64);ctx.confirmLayout=()=>{asked++;return agree;};")
+    assert result == {"kept": True, "asked": 2, "lines": ["前段已核"], "version": 2, "earlier": "earlier", "cleared": True}
+
+
 def test_dynamic_panel_is_real_registered_dom_and_preview_cancel_are_read_only():
     result = ui(r"""
 (async()=>{
