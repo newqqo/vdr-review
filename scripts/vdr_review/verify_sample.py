@@ -985,9 +985,14 @@ def check_sound(page, t0: int) -> dict:
     # What the audio element was given: a stereo file that Chrome decodes, one channel in each ear, at the same position.
     heard = page.evaluate("""async () => { const a = __vdrReview.player; await a.setMix({}); 
       while (a.seeking) await new Promise(done => setTimeout(done, 20));
-      const bytes = await (await fetch(document.querySelector('#au').src)).arrayBuffer(), sound = await new OfflineAudioContext(2, 8, 48000).decodeAudioData(bytes);
+      const bytes = await (await fetch(document.querySelector('#au').src)).arrayBuffer(), header = new DataView(bytes);
+      // Verify the declared lengths before decoding detaches the buffer. Some browsers tolerate zero lengths.
+      const sizes = [bytes.byteLength, header.getUint32(4, true), header.getUint32(40, true)];
+      const sound = await new OfflineAudioContext(2, 8, 48000).decodeAudioData(bytes);
       const level = n => { const x = sound.getChannelData(n); let sum = 0; for (const v of x) sum += v * v; return Math.sqrt(sum / x.length); };
-      return { channels: sound.numberOfChannels, differ: sound.getChannelData(0).some((v, i) => Math.abs(v - sound.getChannelData(1)[i]) > .01), levels: [level(0), level(1)], mix: a.mix, at: a.currentTime }; }""")
+      return { sizes, channels: sound.numberOfChannels, differ: sound.getChannelData(0).some((v, i) => Math.abs(v - sound.getChannelData(1)[i]) > .01), levels: [level(0), level(1)], mix: a.mix, at: a.currentTime }; }""")
+    total, riff, data = heard["sizes"]
+    assert total == riff + 8 == data + 44 and data > 0, heard
     assert heard["channels"] == 2 and heard["differ"] and heard["mix"] == {"extra": [second], "sides": {first: "left", second: "right"}, "enhanced": True}, heard
     assert abs(heard["at"] - 30) < 0.01, heard
     text = state()

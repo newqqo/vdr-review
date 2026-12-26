@@ -19,6 +19,12 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_after_a_jump_back_the_later_picture_does_not_stay_on_show():
+    r = case("jumpBack")
+    assert (r["next"], r["few"], r["back"], r["first"], r["far"], r["paused"]) == (6, 1, None, None, None, None)
+    assert r["large"] == [6, 6, 6, 6, None, None], "in the enlarged view: one on, one back, far away; each paused and playing"
+
+
 def test_the_buttons_go_from_picture_to_picture_to_the_end_and_back():
     r = case("steps")
     # Three pictures have one time and one says "no input": neither holds the buttons. One from before the period shows at its start; one after it is not reached.

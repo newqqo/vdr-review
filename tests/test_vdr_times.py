@@ -80,12 +80,6 @@ def test_a_furuno_radar_with_a_wrong_clock_is_shown_at_the_time_of_receipt():
     assert r["received"] == r["both"] == "core.furuno.radarTime"
 
 
-def test_after_a_jump_back_the_later_picture_does_not_stay_on_show():
-    r = case("jumpBack")
-    assert (r["next"], r["few"], r["back"], r["first"], r["far"], r["paused"]) == (6, 1, None, None, None, None)
-    assert r["large"] == [6, 6, 6, 6, None, None], "in the enlarged view: one on, one back, far away; each paused and playing"
-
-
 def test_lengths_are_rounded_before_they_are_split():
     r = case("lengths")
     assert r["lasted"] == ["0.250 s", "59.9 s", "1 min 0.0 s", "2 min 0.0 s", "4 min 0.0 s", "60 min 0.0 s", "3 d 30.0 s"]

@@ -801,6 +801,32 @@ const crypto=require('crypto'),digest=async buf=>crypto.createHash('sha256').upd
     assert result == {"type": "image/png", "length": 33, "head": [0x89, 0x50, 0x4E, 0x47], "changed": "core.stream.hashMismatch"}
 
 
+def test_reopened_radar_reuses_the_index_but_reads_the_new_file_on_display():
+    result = run_node(SCREEN + "const Sources=require('" + SRC + "/sources.js');\n" + """
+const digest=async buf=>require('node:crypto').createHash('sha256').update(new Uint8Array(buf)).digest('hex');
+const path='Ship/Internal_Storage/visual/202610230900/D1_001500_X.dat',from=Date.UTC(2026,9,23,9);
+let reads=0;
+async function open(bytes,kept) {
+  const file={size:bytes.length,lastModified:from,arrayBuffer:async()=>{reads++;return bytes.slice().buffer}};
+  const files=V.classify([{file,path,size:file.size}]).screens;
+  const {screens,read}=await Sources.screens({files,texts:[],from,to:from+60000,kept,sha256:digest,progress(){}});
+  const frame=screens.frames[0];
+  return {read,frame,stats:[screens.reused,reads,frame.file===file,frame.time,frame.sha256===read[path].sha256]};
+}
+(async()=>{
+  const first=await open(screenFile(),null);
+  const again=await open(screenFile(),structuredClone(first.read));
+  const image=await V.screenImage(again.frame,digest),afterDisplay=reads;
+  // The stored digest must still be checked if an image was replaced with one of the same size and date.
+  const changed=await open(screenFile({ms:'006'}),structuredClone(again.read));
+  let refused;
+  try { await V.screenImage(changed.frame,digest); } catch(e) { refused=e.i18nKey; }
+  console.log(JSON.stringify({first:first.stats,again:again.stats,afterDisplay,type:image.type,refused}));
+})();""")
+    assert result == {"first": [0, 1, True, 1792746000005, True], "again": [1, 1, True, 1792746000005, True],
+                      "afterDisplay": 2, "type": "image/png", "refused": "core.stream.hashMismatch"}
+
+
 def test_screen_units_named_r_and_e_without_description_are_placed_by_receive_time_only():
     result = run_node(SCREEN + """
 const paths=['Ship/Internal_Storage/visual/202610230900/R1_000000_S.dat','Ship/Internal_Storage/visual/202610230900/E1_001500_E.dat'];

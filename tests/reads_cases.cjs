@@ -5,7 +5,7 @@
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
 const SRC = path.resolve(__dirname, '../scripts/vdr_review/src') + path.sep;
 const VDRI18n = require(SRC + 'i18n.js'), VDR = require(SRC + 'vdr.js'), VDRLocal = require(SRC + 'local.js'), VDRFuruno = require(SRC + 'furuno.js'), VDRVee = require(SRC + 'vee.js');
-const app = fs.readFileSync(SRC + 'app.js', 'utf8').replace(/\r\n/g, '\n');
+const Sources = require(SRC + 'sources.js'), Jobs = require(SRC + 'jobs.js'), Workers = require(SRC + 'workers.js');
 const { itu, aac, minutes } = require('./load_cases.cjs');
 const sha256 = async data => createHash('sha256').update(new Uint8Array(data)).digest('hex'), digest = text => createHash('sha256').update(text).digest('hex');
 const failure = work => work.then(() => null, e => e.message), settle = async (n = 50) => { while (n--) await new Promise(done => setImmediate(done)); };
@@ -24,8 +24,6 @@ function tree(d, count, bad = []) {
   const root = dir('EXPORT', [file('top.dat'), ...Array.from({ length: count }, (_, i) => dir('m' + i, [file('a' + i + '.dat'), file('b' + i + '.png'), file('c' + i + '.dat'), ...(i === 2 ? [dir('deep', [file('deep.dat')])] : [])]))]);
   return { opened, walk: report => VDRLocal.walkFolder(root, p => p.endsWith('.dat'), report) };
 }
-/** The part of the page between two texts, as a function of the names it uses. */
-const part = (from, to, names, end = '') => Function(...names, 'return async () => {' + app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from))) + end + '};');
 const CASES = {
   // While the first folder is still awaited, the next ones are asked for; no more than a bounded number.
   async folders() {
@@ -93,15 +91,17 @@ const CASES = {
   },
   // FURUNO: the page reads for its workers. The workers here note what they were given; one kind answers at once, the other dies with the bytes it was given.
   async blockJobs() {
-    const text = app.slice(app.indexOf('function blockJobs()'), app.indexOf('async function readScreenFile(')), MB = 1024 * 1024;
+    const MB = 1024 * 1024;
     const load = async dies => { const given = [], d = disk('any'); let held = 0, most = 0;
       class Sized extends Blob { constructor(size) { super([]); this.bytes = size; this.asked = 0; } get size() { return this.bytes; }
         async arrayBuffer() { this.asked++; held += this.bytes; most = Math.max(most, held); await d.ask(); return { byteLength: this.bytes }; } }
       const taken = file => { held -= file.byteLength; file.byteLength = 0; };
       const pool = { async run({ job: { file, id } }, transfer) { const read = file.byteLength !== undefined; given[id] = [read, transfer.length]; if (read) taken(file); if (dies) throw Object.assign(Error('no worker'), { workerFailure: true }); return { r: id }; }, close() {} };
-      const JOBS = { async indexBlock({ file, id }) { taken(file.byteLength === undefined ? await file.arrayBuffer() : file); return id; } };
-      const jobs = Function('INTEGRITY_WORKER_SRC', 'VDRWorkers', 'workerLimit', 'VDRI18n', 'VDRFuruno', 'sha256', text + ';return blockJobs();')('', { source: x => x, createPool: () => pool }, 4, VDRI18n, { JOBS }, sha256);
+      Workers.createPool = () => pool;
+      VDRFuruno.JOBS.indexBlock = async ({ file, id }) => { taken(file.byteLength === undefined ? await file.arrayBuffer() : file); return id; };
+      const jobs = Jobs.blocks('', 4, sha256);
       const files = Array.from({ length: 40 }, (_, i) => new Sized(i === 5 ? 3 * MB : 2 * MB)), out = await VDR.mapLimit(files, VDR.READ_CONCURRENCY, (file, id) => jobs.run('indexBlock', { file, id }));
+      jobs.close();
       return { order: out.every((x, i) => x === i), peak: d.peak, most: most / MB, large: given[5], others: [given[0], given[39]], asked: [files[0].asked, files[5].asked] }; };
     return { runs: await load(false), dies: await load(true) };
   },
@@ -126,11 +126,18 @@ const CASES = {
   async sections() {
     const section = async (d, name, bad) => { const bytes = new TextEncoder().encode(name); return { path: name, start: 0, sha256: bad === 'changed' ? 'x' : await sha256(bytes), file: { size: bytes.length, async arrayBuffer() { await d.ask(); if (bad === 'gone') throw Error('gone ' + name); return bytes.slice().buffer; } } }; };
     const log = async (own, before) => { const d = disk('last'); return [await failure(VDRVee.readLog({ ...await section(d, 'own', own), prev: await section(d, 'before', before) }, sha256)), d.peak]; };
-    const names = ['S', 'VDR', 'VDRVee', 'sha256', 'inScope', 'screens'], vee = { ...VDRVee, parseText: (bytes, p) => { if (p === 't3') throw Error('damaged'); return p; }, parseDiagnostics: (bytes, at, p) => [p] };
-    const page = async (order, bad = {}) => { const d = disk(order), list = kind => Promise.all(Array.from({ length: 20 }, (_, i) => section(d, kind + i, bad[kind + i]))), S = { cls: { veeDiagnostics: await list('d'), screenTexts: await list('t') } }, screens = { errors: [] };
-      const both = part('    S.veeDiagnostics = [];', '    // JRC 螢幕畫面', names, part.texts)(S, VDR, vee, sha256, f => f.path !== 'd4', screens); let error = null, records; try { records = await both(); } catch (e) { error = e.message; }
-      return { peak: d.peak, error, diagnostics: S.veeDiagnostics, records, errors: screens.errors.map(e => [e.path, e.error.message]) }; };
-    const from = app.indexOf('        const records = [];'); part.texts = app.slice(from, app.indexOf('        screens.veeText =', from)) + 'return records;';
+    VDRVee.parseText = (bytes, path) => { if (path === 't3') throw Error('damaged'); return path; };
+    VDRVee.parseDiagnostics = (bytes, at, path) => [path];
+    const page = async (order, bad = {}) => {
+      const d = disk(order), errors = [], list = kind => Promise.all(Array.from({ length: 20 }, (_, i) => section(d, kind + i, bad[kind + i])));
+      const files = await list('d'), texts = await list('t');
+      let error = null, diagnostics, records;
+      try {
+        diagnostics = await Sources.diagnostics(files.filter(f => f.path !== 'd4'), sha256);
+        records = await Sources.screenTexts(texts, sha256, errors);
+      } catch (e) { error = e.message; }
+      return { peak: d.peak, error, diagnostics, records, errors: errors.map(e => [e.path, e.error.message]) };
+    };
     const first = await page('first'), any = await page('any');
     return { own: await log('changed', 'gone'), before: await log(null, 'gone'), peak: first.peak, same: JSON.stringify(first) === JSON.stringify(any), diagnostics: first.diagnostics, records: first.records, errors: first.errors,
       lost: [(await page('last', { d7: 'gone', d9: 'gone' })).error, (await page('last', { t6: 'gone', t8: 'gone' })).error] };

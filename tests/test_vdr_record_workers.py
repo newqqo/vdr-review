@@ -33,9 +33,8 @@ globalThis.window=globalThis.self=globalThis;
 globalThis.addEventListener=()=>{};
 const html=fs.readFileSync('page.html','utf8');
 const {program}=require(process.argv[2])(html), code=program.slice(0,program.indexOf('// VDR 核聽工具主程式'));
-const support=html.slice(html.indexOf('const WORKER_URL ='),html.indexOf('async function sha256(',html.indexOf('const WORKER_URL =')));
-const make=Function('module',code+'\nreturn ()=>{const uiError=key=>Error(key);\n'+support+
-  '\nreturn {warmAudio,decodeChannel,close:audioPool.close};}')(undefined);
+const make=Function('module',code+
+  '\nreturn ()=>VDRJobs.audio({source:WORKER_SRC,limit:VDRJobs.capacity(),uiError:key=>Error(key),target:window});')(undefined);
 let app;
 const hash=data=>require('node:crypto').createHash('sha256').update(data).digest('hex');
 let count=0,replies=0,reads=0,workers=[];

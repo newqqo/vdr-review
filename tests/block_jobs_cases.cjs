@@ -3,7 +3,7 @@
 // The jobs run in the worker code of the page (integrity_worker.js) and must give what the page's own thread gives.
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto'), { Worker: Thread } = require('node:worker_threads');
 const SRC = path.resolve(__dirname, '../scripts/vdr_review/src') + path.sep;
-const VDRI18n = require(SRC + 'i18n.js'), VDR = require(SRC + 'vdr.js'), VDRFuruno = require(SRC + 'furuno.js'), VDRWorkers = require(SRC + 'workers.js');
+const VDRI18n = require(SRC + 'i18n.js'), VDR = require(SRC + 'vdr.js'), VDRFuruno = require(SRC + 'furuno.js');
 VDRI18n.setLocale('en');
 const [, , name, folder] = process.argv, sha256 = async b => createHash('sha256').update(Buffer.from(b)).digest('hex');
 const modules = /INTEGRITY_WORKER_MODULES = \(([^)]+)\)/.exec(fs.readFileSync(SRC + '../build.py', 'utf8'))[1].match(/[\w.]+\.js/g);
@@ -24,10 +24,8 @@ globalThis.Worker = class {
   postMessage(data) { sent++; this.thread.postMessage(data); }
   terminate() { this.thread.terminate(); }
 };
-// The page's own function, with the names it finds there.
-const app = fs.readFileSync(SRC + 'app.js', 'utf8'), from = app.indexOf('function blockJobs()'), to = app.indexOf('async function readScreenFile(');
-const blockJobs = Function('INTEGRITY_WORKER_SRC', 'VDRWorkers', 'workerLimit', 'VDRI18n', 'VDRFuruno', 'sha256', app.slice(from, to) + ';return blockJobs;')(
-  source, VDRWorkers, 3, VDRI18n, VDRFuruno, sha256);
+const Jobs = require(SRC + 'jobs.js');
+const blockJobs = () => Jobs.blocks(source, 3, sha256);
 // How often each file is read here is counted; one can be gone.
 class Counted extends Blob {
   constructor(parts, gone) { super(parts, { type: gone ? 'lost' : '' }); this.gone = gone; this.reads = 0; }

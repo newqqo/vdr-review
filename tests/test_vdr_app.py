@@ -280,16 +280,12 @@ const VDR={findSources:async()=>[],indexEntries:async files=>files[0]==='read'
 
 
 def test_audio_worker_handles_overlapping_jobs_and_retires_failed_instances():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    js = source[source.index("const WORKER_URL ="):source.index("async function sha256(")]
-    setup = """
-const WORKER_SRC='', VDRWorkers=require('./scripts/vdr_review/src/workers.js');
+    code = """
+const Jobs=require('./scripts/vdr_review/src/jobs.js');
 Object.defineProperty(navigator,'hardwareConcurrency',{value:3});
 let pagehide;
-const window={addEventListener:(type,fn)=>pagehide=fn};
-const uiError=key=>Error(key);
-"""
-    run = subprocess.run([NODE, "-"], cwd=ROOT, input=setup + js + """
+const target={addEventListener:(type,fn)=>pagehide=fn};
+const {decodeChannel,warmAudio}=Jobs.audio({source:'',limit:Jobs.capacity(),uiError:key=>Error(key),target});
 async function exercise(){
  const job={parts:[{payload:new ArrayBuffer(4)}]},progress=[];
  const decode=ch=>decodeChannel(ch,job,n=>progress.push(n));
@@ -317,25 +313,23 @@ async function exercise(){
  pagehide({persisted:true});if(workers[2].closed)throw Error('premature close');
  pagehide({persisted:false});if(!workers[2].closed)throw Error('leaked worker');
 }
-const workers=[],VDRI18n={getLocale:()=>'en'};
+const workers=[];
 global.Worker=class Worker{
  constructor(){workers.push(this)}
  postMessage(data){this.job=data}
  terminate(){this.closed=true}
 }
 exercise().catch(e=>{console.error(e);process.exit(1)});
-""", text=True, encoding="utf-8", capture_output=True, check=True)
+"""
+    run = subprocess.run([NODE, "-"], cwd=ROOT, input=code, text=True, encoding="utf-8", capture_output=True, check=True)
     assert json.loads(run.stdout) == {"failure": "failed", "progress": [0.25], "count": 3,
                                       "closed": [True, True, False], "replies": ["A1", "C1", "C2"]}
 
 
 def test_audio_preparation_includes_playback_slot_without_exceeding_channel_or_cpu_limits():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    body = source[source.index("const WORKER_URL ="):source.index("async function sha256(")]
-    setup = """
+    code = """
 const assert=require('node:assert/strict');
-const Pool=require('./scripts/vdr_review/src/workers.js');
-const create=Function('window','WORKER_SRC','VDRWorkers','VDRI18n','uiError',BODY);
+const Jobs=require('./scripts/vdr_review/src/jobs.js');
 async function exercise(cores,limit){
   Object.defineProperty(navigator,'hardwareConcurrency',{value:cores,configurable:true});
   const workers=[];
@@ -345,8 +339,8 @@ async function exercise(cores,limit){
     terminate(){this.closed=true}
   };
   let close;
-  const app=create({addEventListener:(name,fn)=>{if(name==='pagehide')close=fn}},
-    '',Pool,{getLocale:()=>'en'},key=>Error(key));
+  const target={addEventListener:(name,fn)=>{if(name==='pagehide')close=fn}};
+  const app=Jobs.audio({source:'',limit:Jobs.capacity(),uiError:key=>Error(key),target});
   const files=codec=>[{codec,get file(){throw Error('source read during preparation')}}];
   const audio={A:files('aac'),B:files('vorbis'),C:files('pcm')};
   app.warmAudio(audio);
@@ -368,14 +362,12 @@ async function exercise(cores,limit){
   assert.deepEqual((await Promise.all(requests)).map(r=>r.ch),channels);
   close({persisted:false});
   assert(workers.every(w=>w.closed));
-  URL.revokeObjectURL(app.url);
 }
 (async()=>{
   for(const [n,limit] of [[1,1],[2,1],[3,2],[4,3],[5,4],[12,4]])await exercise(n,limit);
   console.log('ok');
 })().catch(e=>{console.error(e);process.exit(1)});
 """
-    code = setup.replace("BODY", json.dumps(body + "return {warmAudio,decodeChannel,url:WORKER_URL}"))
     result = subprocess.run([NODE, "-"], cwd=ROOT, input=code, text=True, encoding="utf-8", capture_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
@@ -940,16 +932,13 @@ console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen_near_the_window():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    own_start = source.index("  const covered = (fixes, from, to) =>")
-    own_end = source.index(chr(10), source.index("  const byAis =", own_start)) + 1
-    code = "const {validScreenEntry}=" + LOCAL + ";" + """
+    code = "const {validScreenEntry}=" + LOCAL + ",{ownTrack}=require(" + json.dumps(VESSELS) + ");" + """
 const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
 const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...good.frame,image:{offset:44,length:80}}},
  {...good,frame:{...good.frame,recv:'5'}},{...good,frame:{...good.frame,charts:null}},{...good,frame:null}];
-function choose(vdo,gps,limits){const W0=3600000,W1=W0+600000,ais={ownFixes:vdo},nav={fixes:gps};
-""" + source[own_start:own_end] + """
- return limits?[ownGap,ownAge]:ownReports===nav.fixes?'gps':'ais';}
+function choose(vdo,gps,limits){
+ const {ownGap,ownAge,ownReports}=ownTrack({vdo,gps,changes:[],from:3600000,to:4200000});
+ return limits?[ownGap,ownAge]:ownReports===gps?'gps':'ais';}
 const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step})),gps=at(3000000,2000);
 console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenEntry),
  hourBefore:choose(at(0,30,10000),gps),near:choose(at(3300000,30,10000),gps),noGps:choose(at(0,30),[]),
@@ -1049,16 +1038,11 @@ const VDR={findSources:async()=>[]};
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_navigation_prefetch_orders_failures_and_screen_grouping_retains_order():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    groups = source[source.index("function framesByMember("):source.index("\n}", source.index("function framesByMember(")) + 2]
-    reads = source[source.index("    const readLog = async l"):source.index("      if (!result) { extras.unverified++")]
-    code = groups + """
-const VDR={...require('./scripts/vdr_review/src/vdr.js'),parseLog:()=>[]};
-async function* navigationFiles(sources) {
- const extras=null;
-""" + reads + """
-   yield result?.source;
- }
+    code = """
+const {framesByMember,navigationFiles}=require('./scripts/vdr_review/src/sources.js');
+require('./scripts/vdr_review/src/vdr.js').parseLog=()=>[];
+async function* navigation(sources) {
+ for await(const {result} of navigationFiles(sources,{sha256,uiError})) yield result?.source;
 }
 let active=0,peak=0,oversized=false;
 const sha256=async x=>x,uiError=(key,{path})=>Error(key+' '+path);
@@ -1074,14 +1058,14 @@ const item=(path,size=100)=>({path,sha256:path,size,file:{size,async arrayBuffer
 async function test(){
  const got=[];
  const files=[1,2,3,4,5].map(i=>item(i));files[1].file.size=files[1].size=99999999;
- for await(const entry of navigationFiles([...files,{split:true,members:[{file:{size:0}}]},{path:10},item(9)]))
+ for await(const entry of navigation([...files,{split:true,members:[{file:{size:0}}]},{path:10},item(9)]))
    got.push(entry?.sha256??null);
  const mixedPeak=peak;peak=0;
- for await(const entry of navigationFiles(Array.from({length:10},(_,i)=>item(i+20))))
+ for await(const entry of navigation(Array.from({length:10},(_,i)=>item(i+20))))
    if(!entry.sha256)throw Error("missing");
  let message;
  const first=item(1);first.sha256=999;
- try{for await(const entry of navigationFiles([first,item(7)]))throw Error('unexpected')}
+ try{for await(const entry of navigation([first,item(7)]))throw Error('unexpected')}
  catch(e){message=e.message}
  const frames=[3,1,1,3,2,1].map((id,i)=>({member:String(id),time:10-i,i}));
  const groups=[...framesByMember(frames)].map(([id,list])=>[id,list.map(x=>x.i)]);
@@ -1157,28 +1141,28 @@ const VDRLocal={
 
 
 def test_screen_seek_never_waits_on_or_reuses_an_obsolete_read_or_image_callback():
-    source = source_of("view_radar.js")
-    part = source[source.index("// Cache blobs rather than display URLs."):source.index("  function setRadarClock(")]
     code = r"""
-const assert=require('node:assert/strict');
-const reads=[],revoked=[],errors=[],au={paused:false},radarBlobs=new Map(),radarOpen=null,radarClock={value:'time'};
+const assert=require('node:assert/strict'),src='./scripts/vdr_review/src/';
+const reads=[],revoked=[],au={paused:false};
 const frames=[0,1,2,3].map(i=>({vendor:'hldb',path:'only',member:'D',picture:i,time:i*1000}));
 let now=0,pagehide;
 const image={parentElement:{hidden:false},removeAttribute(){this.src=''},decode:async()=>{}};
 const unit={frames,img:image,token:0,key:'',member:'D'};
-const radarUnits=[unit],tNow=()=>now,html=()=>{},htmlBindings=new Map(),$=()=>({open:true});
-const lastAtOrBefore=(fs,ms,field)=>fs.findLastIndex(f=>f[field]<=ms);
-const hlvLane=()=>({pool:{warm(){}}}),hlvDecode=()=>{},sha256=()=>{};
-const window={addEventListener:(key,fn)=>pagehide=fn};
+const window={addEventListener:(key,fn)=>{if(key==='pagehide')pagehide=fn}};
 const URL={createObjectURL:b=>'pic'+b,revokeObjectURL:x=>revoked.push(x)};
 const VDRHldb={screenImage:async(f,digest,decode,signal)=>{
  assert(!signal.aborted);
  const task={...Promise.withResolvers(),i:f.picture,signal};reads.push(task);
  return task.promise; // Neither cancellation nor time settles a pending disk read.
 }};
-""" + part + r"""
+const View=new Function('window','URL','VDRHldb','VDRViewUtil',
+ require('node:fs').readFileSync(src+'view_radar.js','utf8')+'\nreturn VDRRadarView;'
+)(window,URL,VDRHldb,require(src+'view_util.js'));
+const view=View.create({S:{},$:()=>({open:true,value:'time'}),tNow:()=>now,au,html(){},htmlBindings:new Map(),
+ warmDisplay(){},hlvDecode(){},sha256(){}});
+view.units.push(unit);
 const step=()=>new Promise(setImmediate);
-function seek(t){now=t;radarTick(t)}
+function seek(t){now=t;view.tick(t)}
 (async()=>{
  seek(0);au.paused=true;seek(1);
  assert(reads[0].signal.aborted);
@@ -1216,54 +1200,57 @@ function seek(t){now=t;radarTick(t)}
  assert.notEqual(prefetched,reads.at(-1));prefetched.resolve(100);
  reads.at(-1).resolve(3);await step();
  assert.equal(image.src,'pic3');assert(!image.hidden);assert.equal(unit.error,null);
- assert.equal(hlvPending.size,0);
+ const shown=reads.at(-1),before=reads.length;
  pagehide({persisted:true});assert.equal(image.src,'pic3');
+ assert.equal(await view.blob(frames[3]),3);assert.equal(reads.length,before);
  pagehide({persisted:false});assert(!image.src);
  assert.deepEqual(revoked,['pic1','pic0','pic1','pic2','pic3']);
- assert.equal(radarBlobs.size,0);
+ // A completed request has left the pending list. The next read no longer hits the cache.
+ assert(!shown.signal.aborted);
+ const fresh=view.blob(frames[3]);assert.equal(reads.length,before+1);
+ reads.at(-1).resolve(13);assert.equal(await fresh,13);
  console.log('ok');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
-    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True)
+    result = subprocess.run([NODE, "-"], input=code, text=True, encoding="utf-8", capture_output=True, check=True, cwd=ROOT)
     assert result.stdout.strip() == "ok"
 
 
 def test_screen_verification_bounds_the_whole_batch_and_disposes_the_pool_on_errors():
-    source = (ROOT / "scripts/vdr_review/src/app.js").read_text(encoding="utf-8")
-    inventory = source[source.index("    S.screens = null;"):source.index("    S.extras = extras;")]
-    read = source[source.index("async function readScreenFile("):source.index("async function knownAs(")]
     code = r"""
-const assert=require("node:assert/strict"), VDR=require("./scripts/vdr_review/src/vdr.js");
-const VDRI18n={getLocale:()=>"en"}, workerLimit=3, INTEGRITY_WORKER_SRC='test';
-const VDRHldb={HLV_SPAN_MS:300000,parseScreen(bytes,path,md5){
+const assert=require("node:assert/strict"), src="./scripts/vdr_review/src/";
+const Sources=require(src+"sources.js"),Jobs=require(src+"jobs.js"),Hldb=require(src+"hldb.js");
+Hldb.parseScreen=(bytes,path,md5)=>{
  assert.equal(bytes[0],md5);
  return [{time:md5,picture:0}];
-}};
+};
 const sha256=async b=>"verified-"+new Uint8Array(b)[0];
 let opened=0,closed=0,revoked=0,posted=0,failed=false;
-const URL={createObjectURL(){return 'test'},revokeObjectURL(u){assert.equal(u,'test');revoked++}};
-const VDRWorkers={source:text=>text,createPool(url,limit){
+URL.createObjectURL=()=>'test';
+URL.revokeObjectURL=u=>{assert.equal(u,'test');revoked++};
+require(src+"workers.js").createPool=(url,limit)=>{
  assert.equal(limit,3);assert.equal(url,'test');opened++;
  return {async run({buffer,md5,path}){
    posted++;
    if(failed)throw Error("worker unavailable");
    const bytes=new Uint8Array(buffer);
-   return {hash:await sha256(buffer),r:VDRHldb.parseScreen(bytes,path,md5)};
+   return {hash:await sha256(buffer),r:Hldb.parseScreen(bytes,path,md5)};
  },close(){closed++}};
-}};
+};
 async function load(sizes, fatal=false) {
- const guard=0,W0=1000,W1=2000,bar={style:{}},text=()=>{},VDRLocal={validScreenEntry:()=>false};
- const S={cls:{screens:sizes.map((size,i)=>({size,md5:i,hldb:true,path:String(i),start:W0,
+ const files=sizes.map((size,i)=>({size,md5:i,hldb:true,path:String(i),start:1000,
    file:{async arrayBuffer(){
      if(fatal)throw Object.assign(Error("changed"),{i18nKey:"core.stream.hashMismatch"});
      await new Promise(resolve=>setTimeout(resolve,5-i));
      return Uint8Array.of(i).buffer;
    }}
- }))}};
- """ + inventory + """
- return S.screens.frames.map(f=>[f.time,f.path,f.sha256]);
+ }));
+ const progress=[];
+ const {screens}=await Sources.screens({files,texts:[],from:1000,to:2000,sha256,openPool:()=>Jobs.integrity('test',3),
+  progress:(done,total)=>progress.push([done,total])});
+ assert.deepEqual(progress,Array.from({length:files.length+1},(_,done)=>[done,files.length]));
+ return screens.frames.map(f=>[f.time,f.path,f.sha256]);
 }
-""" + read + """
 (async()=>{
  const scale=1024*1024;
  const a=await load([5*scale,5*scale,10*scale]);

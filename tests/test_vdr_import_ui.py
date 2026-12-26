@@ -439,6 +439,26 @@ def test_editor_reports_each_saved_change_to_the_page():
     assert result["after"] > result["before"]
 
 
+def test_other_panels_follow_open_merge_restore_and_notes():
+    result = ui(r"""
+(async()=>{
+ const updates=[];
+ ctx.onChange=()=>updates.push([editor.state().A1.map(c=>c.text),extra.events]);
+ await load(front());
+ await openImport(back());merge();
+ $('edsave').adjacent.onclick();
+ extra.events='核對雷達';editor.changed();
+ console.log(JSON.stringify({updates,dirty:editor.dirty(),alerts}));
+})();
+""")
+    assert result == {"updates": [
+        [["前段已核"], ""],
+        [["前段已核", "公司後段"], ""],
+        [["前段已核"], ""],
+        [["前段已核"], "核對雷達"],
+    ], "dirty": True, "alerts": []}
+
+
 def test_blank_session_opens_the_whole_case_and_merge_says_what_it_keeps():
     result = ui(r"""
 (async()=>{
@@ -983,6 +1003,31 @@ def test_what_the_file_does_not_know_stays_unsaved_when_it_is_opened_again():
 """)
     # A sound exported is no work to save: noted here, and in the file with the next save. The answer to a question about a line is.
     assert result == [False, False, False, 1, False, False, True]
+
+
+def test_reopening_a_newer_case_preserves_unsaved_local_import_history_across_visits():
+    # This browser merged two parts. The new version on disk contains both lines and a third,
+    # but only this browser knows about the earlier merge.
+    first = on_disk(OTHERS + r"""
+(async()=>{
+ const part=(start,end)=>{const d=three();d.state.A1=d.state.A1.slice(start,end);return d;};
+ const d=onDisk(part(0,1));await openDisk(d);await openDisk(onDisk(part(1,2),'next.json'));merge();
+ await $('saveP').onclick();
+ const saved=JSON.parse(d.text);
+ d.text=JSON.stringify(three());await openDisk(d);
+ console.log(JSON.stringify({saved:saved.import_history,lines:texts(),preview:asked(),dirty:editor.dirty(),storage:[...storage]}));
+})();
+""")
+    assert len(first["saved"]) == 1 and len(first["lines"]) == 3 and not first["preview"] and first["dirty"]
+    setup = "for(const [k,v] of " + json.dumps(first["storage"]) + ")storage.set(k,v);"
+    again = on_disk(OTHERS + r"""
+(async()=>{
+ const dirty=editor.dirty(),lines=texts();
+ const d=onDisk(three());await openDisk(d);await $('saveP').onclick();
+ console.log(JSON.stringify({dirty,lines,saved:JSON.parse(d.text).import_history,after:editor.dirty()}));
+})();
+""", setup)
+    assert again == {"dirty": True, "lines": first["lines"], "saved": first["saved"], "after": False}
 
 
 def test_sound_exported_while_a_merge_is_looked_at_stays_in_the_list():

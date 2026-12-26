@@ -255,6 +255,34 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
     }
 
 
+def test_saving_notifies_other_panels_only_for_a_new_edit():
+    result = in_editor(r"""
+(async()=>{
+ const input=$('edcompose'),type=text=>{input.value=text;input.events.input();};
+ const updates=[],written=[];
+ ctx.onChange=()=>updates.push(editor.state().A1.map(c=>c.text));
+ global.showSaveFilePicker=async()=>({name:'my-case.json',createWritable:async()=>({
+  write:async blob=>written.push(JSON.parse(await blob.text()).state.A1.map(c=>c.text)),close:async()=>{}
+ })});
+ async function save(){
+  await $('saveP').onclick();
+  const cached=JSON.parse(storage.get('bound-key'));
+  return {updates:updates.splice(0),dirty:editor.dirty(),saved:cached.as_in_file};
+ }
+ type('第一句');$('edcomposeAdd').onclick();
+ const typed=updates.splice(0),first=await save(),again=await save();
+ au.currentTime=12;type('第二句');
+ const draft=await save();
+ console.log(JSON.stringify({typed,first,again,draft,written}));
+})();
+""")
+    one, both = ["第一句"], ["第一句", "第二句"]
+    assert result["typed"] == [one]
+    assert result["first"] == result["again"] == {"updates": [], "dirty": False, "saved": True}
+    assert result["draft"] == {"updates": [both], "dirty": False, "saved": True}
+    assert result["written"] == [one, one, both]
+
+
 def test_typing_while_saving_keeps_the_written_lines_as_the_file_baseline():
     result = in_editor(r"""
 (async()=>{

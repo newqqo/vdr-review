@@ -62,13 +62,25 @@ const modules=section('const BUILD_INFO=','// VDR 核聽工具主程式');
 const build={version:'1.14.0',commit:'0000000',source_digest:'000000000000',built_at:'2000-01-01T00:00:00Z'};
 vm.runInThisContext(modules.replace(/^const BUILD_INFO=.*?;\n/,'const BUILD_INFO='+JSON.stringify(build)+';\n'),{filename:'page.js'});
 assert.deepEqual(vm.runInThisContext('BUILD_INFO'),build);
-const audioSupport=section('const WORKER_URL =',"\n$('loadbtn').onclick");
 const recordingIdentity=(cls,onProgress)=>VDRLocal.recordingIdentity(cls,VDRProject.sha256,onProgress);
-const {decodeChannel,hlvDecode,hlvLane,warmG726,warmCodec}=Function(
-  "const uiError=(key,params)=>Object.assign(new Error(key),params);\n"+audioSupport+
-  "\nconst warmCodec=typeof warmAudio==='function'?codec=>warmAudio({a:[{codec}]}):null;\n"+
-  "return {decodeChannel,hlvDecode,warmCodec,hlvLane:typeof hlvLane==='function'?hlvLane:null,"+
-  "warmG726:typeof prepareG726==='function'?prepareG726:()=>warmCodec?.('g726')};")();
+function clients(){
+  if(typeof VDRJobs!=='undefined'){
+    const uiError=(key,params)=>Object.assign(new Error(key),params), options={target:window,limit:VDRJobs.capacity(),uiError};
+    const {warmAudio,decodeChannel}=VDRJobs.audio({...options,source:WORKER_SRC});
+    const displays=VDRJobs.displays({...options,source:HLV_WORKER_SRC});
+    const warmCodec=codec=>warmAudio({a:[{codec}]});
+    return {decodeChannel,createCache:units=>VDRRadarView.createCache(units,{...displays,sha256:VDRProject.sha256}).blob,
+      warmCodec,warmG726:()=>warmCodec('g726')};
+  }
+  // Older builds under comparison had these clients in app.js.
+  const audioSupport=section('const WORKER_URL =',"\n$('loadbtn').onclick");
+  return Function(
+    "const uiError=(key,params)=>Object.assign(new Error(key),params);\n"+audioSupport+
+    "\nconst warmCodec=typeof warmAudio==='function'?codec=>warmAudio({a:[{codec}]}):null;\n"+
+    "return {decodeChannel,hlvDecode,warmCodec,hlvLane:typeof hlvLane==='function'?hlvLane:null,"+
+    "warmG726:typeof prepareG726==='function'?prepareG726:()=>warmCodec?.('g726')};")();
+}
+const {decodeChannel,warmG726,warmCodec,...displays}=clients();
 const epoch=Date.UTC(2000,0,1);
 let random=123;
 function rand(){return ((random=Math.imul(random,1664525)+1013904223)|0)>>>24}
@@ -298,14 +310,14 @@ async function main(){
     else if(task==='formats')await require('./formats.cjs')(count||__dirname,{measure,bench,stamp,counts,outputs,times,epoch,recordingIdentity});
     else if(task==='vee')await require('./vee.cjs')(count,{measure,stamp,counts,outputs,times,now,recordingIdentity});
     else if(task==='screenIndex')await screenIndex(+count||10000);
-    else if(task==='largeScreens')await require('./screens.cjs').large({hlvDecode,hlvLane,section,times,counts,outputs,digest,stamp,epoch});
-    else if(task==='scrub')await require('./screens.cjs').scrub({hlvDecode,hlvLane,section,times,counts,outputs,digest,stamp,epoch});
+    else if(task==='largeScreens')await require('./screens.cjs').large({...displays,section,times,counts,outputs,digest,stamp,epoch});
+    else if(task==='scrub')await require('./screens.cjs').scrub({...displays,section,times,counts,outputs,digest,stamp,epoch});
     else if(task==='track')await require('./track.cjs')(+count||24,{times,counts,outputs,epoch,measure,digest,stamp,section,series});
     else if(task==='longWave')await longWave();
     else if(task==='quiet')quietIntervals();
     else if(task==='mixed')await require('./codecs.cjs').mixed(count,{measure,outputs,counts,digest,stamp,epoch,workers:()=>workers,decodeChannel});
     else if(task==='codecs')await require('./codecs.cjs')(count||__dirname,{times,outputs,counts,digest,stamp,epoch,now,workers:()=>workers,decodeChannel});
-    else if(task==='screens')await require('./screens.cjs')(+count||80,{hlvDecode,hlvLane,measure,counts,outputs,section,digest,stamp,epoch,source:vm.runInThisContext('HLV_WORKER_SRC'),fixture:Buffer.from(fs.readFileSync('tests/fixtures/h264_basic.h264.b64','utf8'),'base64')});
+    else if(task==='screens')await require('./screens.cjs')(+count||80,{...displays,measure,counts,outputs,section,digest,stamp,epoch,source:vm.runInThisContext('HLV_WORKER_SRC'),fixture:Buffer.from(fs.readFileSync('tests/fixtures/h264_basic.h264.b64','utf8'),'base64')});
     else if(task==='nav')await require('./navigation.cjs')(+count||6,{measure,now,epoch,outputs,times,counts,series,digest,stamp,section});
     else if(task==='stamped')await require('./stamped.cjs')(+count||6,{measure,series,stamp,outputs,counts});
     else if(task==='csv')await require('./navigation.cjs').csv(+count||100000,{epoch,measure,series,stamp,outputs,counts});

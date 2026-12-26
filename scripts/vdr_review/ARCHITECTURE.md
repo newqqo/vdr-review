@@ -32,6 +32,7 @@ English version below.
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。 |
 | | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
+| | `jobs.js` | 主執行緒從這裡派發音訊、畫面與驗證工作。音訊池與畫面解碼器跟著頁面，驗證用的工作池在每次掃描後關閉。`mix` 將背景工作傳回的音訊緩衝區包成 `Int16Array`，播放器以樣本數計算播放長度和 WAV 檔頭。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、頻譜轉換、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `case_file.js` | 案件檔的內容：讀進來的檔是否有效、舊版怎麼轉換、覆誦連到哪一句，以及寫出去的文字。只處理資料，可在 Node 測試。 |
@@ -42,9 +43,10 @@ English version below.
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB），以及由檔案內容算出的錄音識別碼（`recordingIdentity`）；檢查更新與離線下載。 |
 | 主畫面 | `start.js` | 開始頁，從打開工具到按「開始載入」：選或拖入資料夾、找到哪幾份錄音、資料夾裡有什麼、事故時間與起訖、時區、案件名稱、開過的資料夾，以及瀏覽器裡還留著的逐字稿。`begin()` 交出選好的時段，不能載入時說明原因；載入期間鎖住本頁，失敗時由 `failed()` 帶著原因回來。可在 Node 載入。 |
 | | `app.js` | 載入（AIS 與海圖檔、把選好的檔案變成工作階段），以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
+| | `sources.js` | 依來源順序讀取及核對航行紀錄、.vee 診斷與畫面設定，建立雷達與 ECDIS 畫面清單。回傳可重用的索引項目，由 `app.js` 決定何時存進瀏覽器。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
-| | `editor.js` | 逐字稿編輯面板。 |
+| | `editor.js` | 逐字稿編輯面板。`trackContent` 判斷內容變更，`writeRecovery` 寫入瀏覽器暫存或安排重試。只有內容改變或載入案件時才通知其他面板。單純存檔仍更新狀態與檔案識別。 |
 | | `lines.js` | 句子的編輯：分割、合併、依標點或聲音拆句、抽出、補覆誦、疊話、修剪，覆誦與原句的關係，以及復原時改了什麼。只改句子；按鈕、選取、訊息與存檔在 `editor.js`。純函式，可在 Node 測試。 |
 | | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
 | | `srt.js` | 匯入字幕：讀 SRT 檔、依音檔說明或手動輸入的起點對到錄音的時間，以及加入前確認的面板。句子由 `editor.js` 一次加進逐字稿。可在 Node 載入。 |
@@ -53,13 +55,13 @@ English version below.
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
 | | `piece.js` | 只播放一段：一句、波形上點的一段或剛聽到的聲音，到結尾停下，或按「重複」從頭再播。可在 Node 測試。 |
 | | `view_util.js` | 畫面共用小工具：時間與長度的文字、依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
-| | `view_vessels.js` | AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。對方船某一刻的位置與船體距離只在這裡算，曲線與「AIS 目標」共用。來源規則可在 Node 測試。 |
+| | `view_vessels.js` | `ownTrack` 按時段涵蓋選本船 AIS 或 GPS，提供地圖插值與已收到的船位。船況和逐字稿只用當時已收到的船位。AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。對方船某一刻的位置與船體距離只在這裡算，曲線與「AIS 目標」共用。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
 | | `measure.js` | 量距：地圖上兩點的距離與真方位；放大的雷達／ECDIS 畫面以一段已知距離定比例後量距。計算可在 Node 測試。 |
 | | `view_plot.js` | 速度、艏向與船體距離的時間曲線；下方接操船曲線，共用時間軸、游標與讀值。 |
 | | `view_trend.js` | 操船曲線：舵角與舵令、俥鐘、推進指令與轉速、螺距、側推器、轉向率、水深，以及同一時間軸的逐字稿。可在 Node 測試。 |
 | | `view_moves.js` | 「操船」分頁的「找」：俥鐘各檔位、推進指令的倒俥與停俥、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
-| | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。 |
+| | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。`createCache` 保留近期圖片，切換位置或隱藏畫面時取消不需要的 HLD-B 讀取。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、俥鐘階梯。由 `view_conning.js` 使用。 |
 | | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；句子裡自帶名稱的開關照原名列出；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 輸入訊號（接點與類比輸入）、操船資料、原始句子三張表。操船資料的列與數值（`rowsOf`）不需要頁面，可在 Node 測試。 |
@@ -82,6 +84,8 @@ English version below.
 `startMain` 先組一個 `view` 物件：頁面工具（`$`、`tr`、`esc`、`html` …）、載入時段（`W0`、`W1`、`T0`、`DUR`）、資料（`S`、`CHS`），以及會變動的值。
 會變動的值一律是函式，用到時才讀：`tz()`（時區）、`ofs()`／`ofsBasis()`（錄音時間校正）、`editor()`、`tNow()`。型別寫在 `types/globals.d.ts` 的 `VDRViewContext`。
 
+開始頁的 `S` 是 `VDRFolderState`。`knownAs` 對同一次選取共用檔案清單識別 `identity` 和內容識別 `contents`，每次另查瀏覽器應接續的識別 `keptAs`。三者齊備後，`startMain` 和畫面模組用 `VDRLoadedFolder` 讀取同一個物件。
+
 每個畫面模組有一個 `create(deps)`：`deps` 是 `view` 加上它另外需要的東西（例如 `au` 播放器、其他畫面給的函式），回傳別人會用的函式，通常有 `tick(t)`（播放位置改變時更新）與語言切換後的重繪。
 模組不讀 `app.js` 的區域變數；要什麼都由 `create` 的參數明白傳入。後建立的模組要用先建立的模組時直接傳函式；反方向（例如對方船改變後要重畫地圖）則傳一個呼叫時才取用的箭頭函式。
 建立順序與拆分前相同，所以事件監聽的註冊順序沒變。`startMain` 在最後的 `await au.ready` 之前都是同步執行，所有模組都建好後才會有回呼。
@@ -90,7 +94,7 @@ English version below.
 
 1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
-3. **載入**（`app.js` 第 4 段）：`start.begin()` 交出起訖、事故時間與案件名稱，選好的錄音（`cls`、`cover`、索引）在 `S`；接著讀時段前後的 NMEA（`VDR.parseLog` → `navSeries`、`decodeAis`、`conningSeries`、`sourceIndex`）、畫面清單（必要時由 integrity worker 核對）、各格式的附加資料；建立 `VDRStream.createStoreAsync`，它在需要某段聲音時呼叫 `decodeChannel`，把紀錄送進音訊 Worker 池解碼，並核對雜湊與樣本數。
+3. **載入**（`app.js` 第 4 段）由 `start.begin()` 交出起訖、事故時間與案件名稱。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
 
 ## 建置
@@ -104,7 +108,7 @@ English version below.
 ## 測試
 
 - `python scripts/vdr_review/run_tests.py --root .` 執行 `tests/test_vdr_*.py`（pytest），需要 Node.js 與 FFmpeg，缺少就失敗，不會跳過。全部用合成資料。`--jobs 4` 讓每個測試檔各用一個程序、同時跑四個（CI 用這個），`--only test_vdr_ci.py` 只跑一檔。
-  - 能在 Node 載入的模組直接 `require` 測試；`app.js` 與畫面模組的片段由測試與 `bench/*.cjs` 依標記切出來、配上替身變數在 Node 執行。改名或搬動有標記的程式碼時，要一起改這些測試。
+  - 能在 Node 載入的模組直接用 `require` 測試，例如 `jobs.js` 的工作分派、`sources.js` 的畫面檔核對及 `view_vessels.js` 的本船航跡。部分既有畫面測試及 `bench/*.cjs` 仍靠標記擷取片段。移動這些程式時，優先改測模組介面並保留原本的斷言。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組，和 `vdr-ci.yml` 的測試並行；發版前再跑一次 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
@@ -117,8 +121,8 @@ English version below.
 1. 在 `src/` 新增格式模組（UMD，能在 Node 測試）：辨識路徑、建立索引、讀錄音紀錄、NMEA 與畫面、讀設定檔。依實例實作，格式不符就停止，不猜測。
 2. 在 `vdr.js` 的辨識（`recognizedPath`、`listedPath`、`classify`）接上新格式，並在與其他格式同時出現時停止。
 3. 音訊：新的編碼在 `stream.js` 讀紀錄，解碼器放進 `WORKER_CODECS`（`build.py`）與 `worker.js`。沿用既有編碼就只要紀錄與時間對齊（`alignment.js`）。
-4. `start.js`：資料夾摘要；`local.js`：索引快取（`indexFiles`）；`app.js`：Log 讀取（`readLog`）、畫面讀取（`readScreenFile`）與 `screenLabel`。
-5. 畫面模組：畫面解碼的分派在 `view_radar.js` 的 `radarBlob`；設定說明在 `view_streams.js`。
+4. 在 `start.js` 顯示資料夾摘要，`local.js` 管索引快取（`indexFiles`），`sources.js` 讀航行紀錄（`navigationFiles`）和畫面（`readScreenFile`），`app.js` 的 `screenLabel` 提供畫面名稱。
+5. 在 `view_radar.js` 的 `createCache` 裡加入解碼分派，在 `view_streams.js` 提供設定說明。
 6. `export_wav.js` 的來源清單（`manifest`）加上 `source_format`、時間對齊規則與依據；這段文字是證據說明，要寫明是推定還是原廠文件。
 7. 新模組加進 `MAIN_MODULES`（需要時也加進 Worker 清單），介面文字的鍵在四種語言都加上。
 8. 測試與文件：`<格式>_fixture.py` 產生合成資料、`tests/test_vdr_<格式>.py`、`verify_<格式>.py`（加進 `browser_checks.py`）；更新 FORMATS.md、ACCEPTANCE.md 與 README 的支援表。不要放任何真實錄音或案件資料。
@@ -161,6 +165,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
+| | `jobs.js` | Dispatches work from the main thread. Audio and display decoders live with the page. Each scan closes its own verification pool after reading blocks or screens. `mix` wraps the transferred buffer in an `Int16Array` so the player can count samples for the duration and WAV header. |
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `case_file.js` | What a case file holds: whether a file read in is valid, how older versions are taken over, which line a readback belongs to, and the text that is written. Data only, testable in Node. |
@@ -170,9 +175,10 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `review_state.js`, `report.js`, `local.js`, `update.js` | Time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB, and the ids of a recording made from its files; update check. |
 | Main screen | `start.js` | The first page, from opening the tool to "Load recording": a folder chosen or dropped, the recordings found in it, what they hold, the time of the accident or a period of one's own, the time zone, the name of the case, the folders opened before, and the lines still kept in this browser. `begin()` hands over the period chosen or says why it cannot be loaded; the page is locked while loading, and `failed()` opens it again with the reason. Loads in Node. |
 | | `app.js` | Loading (AIS and chart files, and turning the files chosen into a session), and `startMain`: creates the views, owns playback, and wires the parts together. |
+| | `sources.js` | Verifies and reads logs in source order, .vee diagnostics and display settings. Builds radar and ECDIS inventories and returns reusable entries for `app.js` to save in the browser. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
-| | `editor.js` | The transcript editor. |
+| | `editor.js` | The transcript editor. `trackContent` identifies edits and `writeRecovery` updates the browser copy or schedules a retry. Other panels get a notification on a content change or a case load. A save alone still updates the status and file identity. |
 | | `lines.js` | What an edit does to the lines: splitting, joining, by punctuation or by sound, words taken out, readbacks, two people at once, silence cut off, the link from a readback to its line, and what a step back changed. The buttons, the selection, the messages and saving are in `editor.js`. Pure functions, testable in Node. |
 | | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
 | | `srt.js` | Subtitles read in: the SRT file, its place in the recording (from the record beside an exported sound file, or a start typed by hand), and the panel to check before they are added. `editor.js` puts the lines into the transcript, all at once. Loads in Node. |
@@ -180,8 +186,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
 | | `piece.js` | One piece played by itself: a line, a part picked above the waveforms or what was just heard. It stops at its end or, with "Repeat" on, begins again. Testable in Node. |
-| | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. Both load in Node. |
-| | `view_map.js`, `view_plot.js`, `view_radar.js` | Map; time plot; radar and ECDIS screens. |
+| | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. `ownTrack` selects own AIS or GPS by coverage in the review window. The map can interpolate positions. The ship strip and transcript use only reports already received. Both modules load in Node. |
+| | `view_map.js`, `view_plot.js`, `view_radar.js` | Map, time plot, radar and ECDIS screens. `createCache` keeps recent images and cancels obsolete HLD-B reads when seeking or hiding a screen. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, propulsion order with engine and shaft speed, pitch, thrusters, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
 | | `view_moves.js` | "Find" in the conning panel: telegraph steps, astern and stop among propulsion orders, large rudder angles, reversed shafts, and periods with many orders and much sound. Reads the same lanes as the curves; nothing is exported. Loads in Node. |
@@ -207,6 +213,9 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 used: `tz()`, `ofs()`/`ofsBasis()` (clock correction), `editor()`, `tNow()`. The shape is `VDRViewContext` in
 `types/globals.d.ts`.
 
+The start page uses `VDRFolderState` for `S`. Within one selection, `knownAs` shares the file list id (`identity`) and content id (`contents`).
+It checks storage separately for the key used to resume work (`keptAs`). Once all three are known, `startMain` and the views use the same object as a `VDRLoadedFolder`.
+
 Each view has one `create(deps)`. `deps` is `view` plus whatever else that view needs (the player `au`, functions of
 other views), and it returns what others call, usually `tick(t)` for a new playback position and a language refresh.
 A view never reads `app.js` locals; everything comes through `create`. A view created later gets functions of earlier
@@ -220,11 +229,11 @@ Views are created in the same order as before the split, so event listeners are 
    recognize the format, index audio, logs and screens, and hash every file. Several files are read at once in one way only: `mapLimit` (all results at the end) and `orderedReads` (one after another in order, at most 16 MiB), which `vdr.js` hands to each format; of files that cannot be read both name the first in the list. `local.js` returns the kept index for an
    unchanged folder. The recording identity is computed from the inventory and content hashes.
 2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
-3. **Load** (`app.js`, step 4): `start.begin()` hands over start, end, time of the accident and name of the case; the recording chosen
-   (`cls`, `cover`, its index) is in `S`. Then NMEA around the window (`VDR.parseLog` → `navSeries`, `decodeAis`, `conningSeries`,
-   `sourceIndex`), the screen inventory (checked in the integrity worker where needed) and format extras;
-   `VDRStream.createStoreAsync` calls `decodeChannel` when audio is needed, which decodes records in the audio worker
-   pool and checks hashes and sample counts.
+3. **Load** (`app.js`, step 4). `start.begin()` hands over the start, end, time of the accident and case name.
+   `sources.js` reads the NMEA records and screen inventory around the review window. `app.js` passes the records
+   to `navSeries`, `decodeAis`, `conningSeries` and `sourceIndex`, then builds the audio index with
+   `VDRStream.createStoreAsync`. When a recording is needed, `decodeChannel` in `jobs.js` dispatches it
+   to a decoder.
 4. **Main screen** (`startMain`): creates the views. On playback `tick()` updates the map, plot, screens, digital
    inputs, conning, events, raw sentences and ship state in turn; `S.refresh` reports decoding progress to the data
    status and the editor's waveforms. `editor.js` handles transcripts; `handin.js`, `export_wav.js` and `package.js`
@@ -251,9 +260,9 @@ Views are created in the same order as before the split, so event listeners are 
 
 - `run_tests.py --root .` runs `tests/test_vdr_*.py` with pytest; Node.js and FFmpeg are required (missing tools fail,
   never skip). All data is synthetic. `--jobs 4` runs each file in a process of its own, four at a time (as CI does);
-  `--only test_vdr_ci.py` runs one file. Node-loadable modules are `require`d directly; parts of `app.js` and the views are
-  cut out by markers (in the tests and in `bench/*.cjs`) and run in Node with stand-ins, so moving marked code means
-  updating them.
+  `--only test_vdr_ci.py` runs one file. Use `require` for Node-loadable modules such as `jobs.js` (dispatch),
+  `sources.js` (screen verification) and `view_vessels.js` (own track). Some view tests and benchmarks still extract
+  snippets by markers. When moving those parts, prefer testing the module interface and keep the same assertions.
   `test_vdr_benchmark.py` runs the built page in a minimal Node DOM, so check that a browser API exists before using it.
 - `verify_*.py` and `smoke_browser.py` are Playwright checks in Chrome/Edge on synthetic folders from the
   `*_fixture.py` scripts. `browser_checks.py` runs them in groups, side by side for every pull request
@@ -276,8 +285,8 @@ Views are created in the same order as before the split, so event listeners are 
 2. Recognition in `vdr.js` (`recognizedPath`, `listedPath`, `classify`), stopping when it appears together with another format.
 3. Audio: records in `stream.js`; a new codec also goes into `WORKER_CODECS` in `build.py` and `worker.js`. Existing
    codecs only need records and their alignment (`alignment.js`).
-4. `start.js`: the folder summary; `local.js`: the index cache (`indexFiles`); `app.js`: `readLog`, `readScreenFile` and `screenLabel`.
-5. Views: screen decoding is dispatched in `radarBlob` in `view_radar.js`; settings notes in `view_streams.js`.
+4. Add the folder summary to `start.js`, the index cache to `local.js` (`indexFiles`), log and screen reading to `sources.js` (`navigationFiles` and `readScreenFile`), and the display name to `screenLabel` in `app.js`.
+5. Add screen decoding to `createCache` in `view_radar.js` and describe the settings in `view_streams.js`.
 6. The receipt in `export_wav.js` (`manifest`): `source_format`, the alignment rule and its basis. This text is
    evidence; say whether it is inferred or from vendor documentation.
 7. Register the module in `MAIN_MODULES` (and a worker list if needed) and add UI keys in all four locales.

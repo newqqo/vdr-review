@@ -1,10 +1,11 @@
 // @ts-check
-// 對方船與船體模擬：AIS 來源規則、候選對方船清單、兩船尺寸，逐秒算兩船船體的最近距離。
-// Other vessel and hull model. The AIS selection rules at the top are pure and load in Node for tests;
+// 本船航跡、對方船與船體模擬：AIS 來源規則、候選對方船清單、兩船尺寸，逐秒算兩船船體的最近距離。
+// Own track, other vessel and hull model. The position rules at the top load in Node for tests;
 // create() wires them to the page (target list, dimensions, settings summary) for one loaded window.
 (function (/** @type {any} */ root) {
 'use strict';
-const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP, { UNDER_WAY, upTo } = node ? require('./view_util.js') : root.VDRViewUtil;
+const node = typeof module !== 'undefined' && module.exports, DSP = node ? require('./dsp.js') : root.DSP;
+const VDR = node ? require('./vdr.js') : root.VDR, { UNDER_WAY, upTo, lastT } = node ? require('./view_util.js') : root.VDRViewUtil;
 /** @typedef {{ A: number, B: number, C: number, D: number }} Size metres from the antenna to bow, stern, port and starboard side */
 /** @typedef {{ t: number, range: number, bearing: number, hull: number | null }} Moment */
 /** @typedef {Moment & { row: any[], gap: number, edge: number }} Pass `row`: the vessel's last report by then; `hull` in metres; `gap`: ms without a known place just before or after;
@@ -58,6 +59,51 @@ function placeAt(track, ms) {
   const [, lat, lon] = between(a, b, ms);
   return [lat, lon, pointingAt(a, b, ms)];
 }
+
+/** Count one millisecond per fix and the time between fixes no more than a minute apart.
+ * @param {{ t: number }[]} fixes @param {number} from @param {number} to */
+function fixCoverage(fixes, from, to) {
+  let ms = 0, last = -Infinity;
+  for (const { t } of fixes) {
+    if (t >= from && t <= to) ms++;
+    if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from));
+    last = t;
+  }
+  return ms;
+}
+
+/** 本船採用本船 AIS（VDO）的天線位置，若 GPS 涵蓋明顯較久則採 GPS，例如錨泊時每三分鐘才一筆 VDO。
+ * Mark loss of fix on the chosen reports. The strip and transcript use those reports as received.
+ * Only the map interpolates with ownAt. Times are UTC milliseconds.
+ * @param {{ vdo: any[], gps: any[], changes: any[], from: number, to: number }} data */
+function ownTrack({ vdo, gps, changes, from, to }) {
+  let aisMs = fixCoverage(vdo, from, to), gpsMs = fixCoverage(gps, from, to);
+  // The reader includes data outside the window. Look ten minutes beyond the window only if neither source covers it.
+  if (!aisMs && !gpsMs) {
+    aisMs = fixCoverage(vdo, from - 600000, to + 600000);
+    gpsMs = fixCoverage(gps, from - 600000, to + 600000);
+  }
+  const ownReports = aisMs < 0.9 * gpsMs ? gps : vdo;
+  // AIS at moderate speed: a 10 s interval, up to a second either way (ITU-R M.1371), plus half a second for the recorder.
+  // ownAge limits how long a received fix holds. ownGap limits how far apart two fixes can be to interpolate.
+  const byAis = ownReports === vdo, ownGap = byAis ? 60000 : 10000, ownAge = byAis ? 12500 : 10000;
+  VDR.markLost(ownReports, changes);
+  const own = ownReports.map(r => {
+    const point = /** @type {number[] & { lost?: number }} */ ([r.t, r.lat, r.lon]);
+    if (r.lost) point.lost = r.lost;
+    return point;
+  });
+  /** @param {number} ms */
+  function ownAt(ms) {
+    const k = lastT(ownReports, ms), here = own[k], next = own[k + 1];
+    if (here?.lost <= ms) return null;
+    // For an impossible jump, hold the last fix while it is current.
+    if (here && next && !reachable(here, next)) return ms - here[0] <= ownAge ? [here[1], here[2], null] : null;
+    return DSP.interp(own, ms, ownGap);
+  }
+  return { ownReports, ownGap, ownAge, own, ownAt };
+}
+
 // One number can hold the reports of two ships, and wrong positions. They are sorted into ways that a ship can have made: at 60 kn, or a fifth more
 // than both reports say themselves. PLACE, in miles, is one place: position noise, and times a few seconds late.
 const PLACE = 0.05, FASTEST = 60, CHECKED = 200, SHIP = 3;
@@ -532,7 +578,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, whereAt, hullsAt, reachable, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
+const api = { create, AIS_MODES, aisTrack, ownTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, whereAt, hullsAt, reachable, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -257,9 +257,8 @@ const run=(bytes,expected,locale='en')=>{
  return answer;
 };
 const changed=Buffer.from(data); changed[25]^=1;
-const fn=html.slice(html.lastIndexOf('async function readScreenFile('),html.lastIndexOf('async function knownAs('));
-const readFile=Function('sha256','VDRHldb','VDRI18n',fn+';return readScreenFile;')(
- bytes=>createHash('sha256').update(new Uint8Array(bytes)).digest('hex'),H,i18n);
+const Sources=require(src+'sources.js');
+const readFile=(f,pool)=>Sources.readScreenFile(f,pool,bytes=>createHash('sha256').update(new Uint8Array(bytes)).digest('hex'));
 const broken=Pool.createPool("throw Error('worker failure')",1,m=>new Error(m));
 let reads=0;
 function fileOf(input){
@@ -336,10 +335,37 @@ assert.equal(sends>1,usePorts);
 """, stream=ROOT / "tests" / "fixtures" / "h264_tools.h264.b64")
 
 
+def test_playback_mix_uses_the_audio_pool_for_enhancement_and_can_retry_locally():
+    run_worker(r"""
+const Jobs=require(src+'jobs.js'),Listen=require(src+'listen.js');
+const source=page.worker('WORKER_SRC');
+URL.createObjectURL=()=>source;
+URL.revokeObjectURL=()=>{};
+let leave;
+const target={addEventListener:(name,fn)=>{assert.equal(name,'pagehide');leave=fn}};
+const make=()=>Jobs.audio({source,limit:1,uiError:key=>Error(key),target});
+const parts=['left','right'].map((side,i)=>({side,rate:8000,pcm:Int16Array.from({length:2400},(_,k)=>(i+1)*(k%90)*60)}));
+const plain={seconds:0.3},enhanced={...plain,enhanced:true};
+const client=make(),expected=Listen.mix(parts,enhanced);
+assert.deepEqual(await client.mix(parts,plain),Listen.mix(parts,plain));
+assert.equal(opened,0);
+assert.deepEqual(await client.mix(parts,enhanced),expected);
+leave({persisted:true});
+assert.deepEqual(await client.mix(parts,enhanced),expected);
+assert.equal(opened,1);
+leave({persisted:false});
+let attempts=0;
+global.Worker=class {constructor(){attempts++;throw Error('Worker unavailable')}};
+const local=make();
+assert.deepEqual(await local.mix(parts,enhanced),expected);
+assert.equal(attempts,1);
+local.close();
+""")
+
+
 def test_screen_workers_keep_each_display_on_its_lane_and_share_four_file_sessions():
     run_worker(r"""
-const code=html.slice(html.lastIndexOf("const HLV_WORKER_URL ="),html.lastIndexOf("function framesByMember("));
-const VDRWorkers=Pool;
+const Jobs=require(src+'jobs.js');
 for(const cores of [1,2,3,4,16])for(const displays of [1,2,3,4,7]){
  const workers=[],jobs=[];
  global.Worker=class{
@@ -354,9 +380,10 @@ for(const cores of [1,2,3,4,16])for(const displays of [1,2,3,4,7]){
  let close;
  const window={addEventListener:(name,fn)=>{assert.equal(name,"pagehide");close=fn}};
  const workerLimit=Math.max(1,Math.min(4,cores-1));
- const decode=Function('workerLimit','window','uiError','VDRWorkers','HLV_WORKER_SRC',code+';return hlvDecode;')(
-   workerLimit,window,()=>Error('worker'),VDRWorkers,'');
+ const {hlvDecode:decode,warmDisplay}=Jobs.displays({source:page.worker("HLV_WORKER_SRC"),limit:workerLimit,uiError:()=>Error('worker'),target:window});
  const n=Math.min(displays,workerLimit),owners=new Map();
+ for(let i=0;i<displays;i++)warmDisplay(i,displays);
+ assert.equal(workers.length,n);assert.equal(jobs.length,0);
  for(let r=0;r<3;r++){
   const order=Array.from({length:displays},(_,j)=>(j+2*r)%displays);
   const got=await Promise.all(order.map(i=>decode({buffer:new ArrayBuffer(2),picture:i},()=>false,i,displays)));

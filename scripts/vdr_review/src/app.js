@@ -72,7 +72,7 @@ document.addEventListener('click', e => {
 });
 $('buildinfo').textContent = `v${BUILD_INFO.version} · git ${BUILD_INFO.commit} · ${BUILD_INFO.built_at.slice(0, 16).replace('T', ' ')} UTC`;
 let TZ = 8 * 3600; // 當地時區（秒）
-/** @type {any} */
+/** @type {VDRFolderState} */
 const S = { cls: null, csv: null, csvNames: [], csvSources: [], charts: [] };
 let activeEditor = null, activeLanguageRefresh = null;
 VDRUpdate.init({ $, version: BUILD_INFO.version, isDirty: () => !!activeEditor?.dirty() });
@@ -161,6 +161,9 @@ const codecName = (c) => ({ g7221: 'G.722.1', g726: 'G.726' })[c] || String(c).t
 const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles, uiError, infoNote, fmtDT, fmtDTAt, fmtClock, sourceLabel, screenLabel, confText, chLabel, chInputs, tz: () => TZ };
 
 // ---------- 1. 選資料夾、2. 事故時間 → 載入時段（start.js） ----------
+const workerLimit = VDRJobs.capacity();
+const { warmAudio, decodeChannel, mix } = VDRJobs.audio({ source: WORKER_SRC, limit: workerLimit, uiError, target: window });
+const blockJobs = () => VDRJobs.blocks(INTEGRITY_WORKER_SRC, workerLimit, sha256);
 const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs });
 languageRefresh.add(start.lock);
 
@@ -374,105 +377,14 @@ $('fcsv').onchange = async (e) => {
 };
 
 // ---------- 4. 載入 ----------
-const WORKER_URL = URL.createObjectURL(new Blob([VDRWorkers.source(WORKER_SRC)], { type: 'text/javascript' }));
-const workerLimit = Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency || 2) - 1));
-const audioPool = VDRWorkers.createPool(WORKER_URL, workerLimit,
-  message => message ? new Error(message) : uiError('decodeFailed'), { tagged: true });
-window.addEventListener('pagehide', e => { if (!e.persisted) audioPool.close(); });
-function warmAudio(audio) {
-  // Compile the offline workers while the reviewer chooses the window.
-  // The native AAC and FURUNO readers never use these workers.
-  const count = Object.values(audio).filter(files => !['aac', 'vorbis', 'pcm'].includes(files[0]?.codec)).length;
-  // The pool enforces the hardware limit, including the slot for playback
-  // while up to three independent records feed the waveform.
-  audioPool.warm(count);
-}
-function decodeChannel(ch, job, onProg) {
-  // A short .vee period costs less than starting a cold worker. The picker
-  // normally has one ready before the first request.
-  if (job.codec === 'mp3' && !audioPool.size && job.samples <= 16 * job.rate)
-    return VDRMp3.decode(job.bytes, job.path, job.prime);
-  // The relatively small compressed inputs stay available for a local retry.
-  // Transfer the large Web Audio samples and the G.726 worker's private copy.
-  const transfer = job.parts ? job.parts.map(p => p.payload) : job.pcm ? [job.pcm.buffer] : [];
-  return audioPool.run({ ...job, ch, locale: VDRI18n.getLocale() }, transfer, onProg);
-}
 async function sha256(buf) {
   return VDRProject.sha256(buf);
 }
-// Keep each display on one decoder, sharing at most four file sessions
-// across the whole case. Small machines and single displays use fewer lanes.
-const HLV_WORKER_URL = URL.createObjectURL(new Blob([VDRWorkers.source(HLV_WORKER_SRC)], { type: 'text/javascript' }));
-const hlvLanes = [];
-let hlvJobId = 0;
-function hlvLane(unit, displays) {
-  const count = Math.max(1, Math.min(workerLimit, displays));
-  const lane = Math.max(0, unit) % count;
-  return hlvLanes[lane] ||= {
-    pool: VDRWorkers.createPool(HLV_WORKER_URL, 1,
-      detail => uiError('radar.decodeDetail', { detail: detail || 'worker' }), { sharedSession: true }),
-    sessionLimit: Math.ceil((4 - lane) / count)
-  };
-}
-function hlvDecode(job, visible, unit = 0, displays = 1, signal) {
-  const { pool, sessionLimit } = hlvLane(unit, displays);
-  const request = { ...job, id: ++hlvJobId, sessionLimit };
-  return pool.run(request, [job.buffer], null, signal, visible).then(data => data.bmp);
-}
-window.addEventListener('pagehide', e => { if (!e.persisted) hlvLanes.forEach(({ pool }) => pool.close()); });
 
-function framesByMember(frames) {
-  const by = new Map();
-  for (const frame of frames) {
-    if (!by.has(frame.member)) by.set(frame.member, []);
-    by.get(frame.member).push(frame);
-  }
-  return by;
-}
-
-// FURUNO blocks are unpacked, checked and read by background workers, started with the
-// first job. A worker that cannot run leaves its job to this thread, with the same result.
-// The files are read here, eight at a time as in the other formats, and handed over: a worker would read one at a time, and
-// there are at most four. Files over 2 MiB stay with the workers, so that never more than 16 MiB are held here.
-function blockJobs() {
-  const HANDED_OVER = 2 * 1024 * 1024;
-  let url, pool;
-  return {
-    async run(name, job) {
-      url ||= URL.createObjectURL(new Blob([VDRWorkers.source(INTEGRITY_WORKER_SRC)], { type: 'text/javascript' }));
-      pool ||= VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
-      const file = job.file instanceof Blob && job.file.size <= HANDED_OVER ? await job.file.arrayBuffer() : null;
-      if (job.file instanceof Blob) try { return (await pool.run({ furuno: name, job: file ? { ...job, file } : job, locale: VDRI18n.getLocale() }, file?.byteLength ? [file] : [])).r; }
-      catch (e) { if (!e.workerFailure) throw e; }
-      // Without a worker it is done here, with what has been read, unless a worker took that along.
-      return VDRFuruno.JOBS[name](file && file.byteLength === job.file.size ? { ...job, file } : job, sha256);
-    },
-    close() { pool?.close(); if (url) URL.revokeObjectURL(url); }
-  };
-}
-async function readScreenFile(f, pool) {
-  let buffer;
-  if (f.hldb && pool) {
-    // File objects are immutable snapshots. Send the handle to the worker
-    // and retain a local retry path for unsupported workers or Web Crypto.
-    if (!(f.file instanceof Blob)) buffer = await f.file.arrayBuffer();
-    try {
-      return await pool.run({ buffer: buffer || f.file, path: f.path, md5: f.md5, locale: VDRI18n.getLocale() });
-    } catch (e) {
-      if (e.i18nKey?.startsWith('core.hldb.')) throw e;
-    }
-  }
-  if (f.vee) {
-    const bytes = await VDRVee.verifiedBytes(f, sha256);
-    return { r: VDRVee.parseScreen(bytes, f.path, f.start), hash: f.sha256 };
-  }
-  const buf = buffer || await f.file.arrayBuffer();
-  const hash = await sha256(buf), bytes = new Uint8Array(buf);
-  const r = f.hldb ? VDRHldb.parseScreen(bytes, f.path, f.md5) : f.dm100 ? VDRDm100.parseScreen(bytes, f.path) : f.legacy ? VDR.parseOldScreen(bytes, f.path, f.start) : VDR.parseScreen(bytes, f.path, f.unit);
-  return { r, hash };
-}
+const { warmDisplay, hlvDecode } = VDRJobs.displays({ source: HLV_WORKER_SRC, limit: workerLimit, uiError, target: window });
 
 const confirmLayout = () => confirm(tr('confirmLayout'));
+/** @param {VDRRecordingFiles} cls @param {string} contents @param {string} identity @param {boolean} remember */
 function keptUnder(cls, contents, identity, remember) {
   return cls.furuno?.layout === 'split'
     ? ReviewState.splitIdentity(() => localStorage, contents, identity, remember ? confirmLayout : null)
@@ -480,7 +392,10 @@ function keptUnder(cls, contents, identity, remember) {
 }
 // Preview and load can overlap. Share the two inventories only for this selection,
 // never the storage lookup or the confirmation of a split recording's layout.
+/** @type {WeakMap<VDRRecordingFiles, Promise<VDRRecordingIds>>} */
 const recordingIds = new WeakMap();
+/** @param {VDRRecordingFiles} cls @param {boolean} [remember]
+ * @param {(done: number, total: number) => void} [onProgress] @returns {Promise<VDRKnownRecording>} */
 async function knownAs(cls, remember = false, onProgress) {
   let ids = recordingIds.get(cls);
   if (!ids) {
@@ -500,7 +415,7 @@ $('loadbtn').onclick = async () => {
   try {
     text('loadmsg', 'hashStart');
     const ids = await knownAs(S.cls, true, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
-    S.identity = ids.identity; S.contents = ids.contents; S.keptAs = ids.recording;
+    const identified = Object.assign(S, { identity: ids.identity, contents: ids.contents, keptAs: ids.recording });
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
@@ -527,36 +442,7 @@ $('loadbtn').onclick = async () => {
       extras.serialSkipped += r.serialSkipped || 0;
       for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
     };
-    const readLog = async l => {
-      // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
-      if (l.split) {
-        if (l.members.some(m => !m.sha256)) return null;
-        const r = await VDRFuruno.readSplitBlock(l, sha256);
-        const s = r.sources.find(x => x.member === 'serial');
-        return { r, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
-      }
-      if (l.format === 'vee') return VDRVee.readLog(l, sha256);
-      const sha = l.block ? l.block.sha256 : l.sha256;
-      if (!sha) return null;
-      if (l.block) {
-        // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
-        const { hash, bytes, r } = await blocks.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
-        if (!r) throw uiError('sourceChanged', { path: l.path });
-        return { r, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
-          skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
-      } else {
-        const buf = await l.file.arrayBuffer(), hash = await sha256(buf);
-        if (hash !== sha) throw uiError('sourceChanged', { path: l.path });
-        let r;
-        try { r = VDR.parseLog(new Uint8Array(buf), l.start, { format: l.format, path: l.path }); }
-        catch (error) { if (!error.i18nKey) throw error; return { r: [], unread: { path: l.path, start: l.start, until: l.start + 60000, error, sentences: true } }; } // cut short: named below, the sound is not affected
-        return { r, source: { file: l.path, bytes: buf.byteLength, sha256: hash, ...(l.format === 'hldb' ? { md5: l.md5, skipped_lines: r.skipped } : l.format === 'dm100' ? { skipped_lines: r.skipped } : {}) } };
-      }
-    };
-    const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
-      : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
-    // Each pending log may also hold a parsed record list or a previous section.
-    for await (const { item, result } of VDR.orderedReads(sources, readLog, readSize)) {
+    for await (const { item, result } of VDRSources.navigationFiles(sources, { sha256, blocks, uiError })) {
       if (!result) { extras.unverified++; continue; }
       if (extras) addFuruno(result.r, item);
       else for (const x of result.r) recs.push(x);
@@ -566,66 +452,22 @@ $('loadbtn').onclick = async () => {
     // What could not be read, each file once: an empty log is known since the folder was read. The sentences of a period are those of the corrected time (`offset` s), the sound is not.
     const unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()];
     S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
-    S.veeDiagnostics = [];
-    const verified = f => VDRVee.verifiedBytes(f, sha256), sectionSize = f => f.file?.size;
-    for await (const { item: f, result: bytes } of VDR.orderedReads((S.cls.veeDiagnostics || []).filter(inScope), verified, sectionSize)) {
-      for (const row of VDRVee.parseDiagnostics(bytes, f.start, f.path)) S.veeDiagnostics.push(row);
-    }
-    // JRC 螢幕畫面（JCY-1900 雷達、ECDIS；JCY-1800／1850 雷達）：每 15 秒一個檔。校時範圍內各讀一次，記下時間、來源、海圖與圖的位置並算 SHA-256；
-    // 圖本身播放到才再讀並核對。讀不出來的檔只記下，不影響錄音。
+    S.veeDiagnostics = await VDRSources.diagnostics((S.cls.veeDiagnostics || []).filter(inScope), sha256);
     S.screens = null;
     if (!S.cls.furuno && (S.cls.screens?.length || S.cls.screenTexts?.length)) {
-      // An HLD-B screen file holds about 5 minutes of pictures, so it is read when any part of that span is in scope.
-      const list = (S.cls.screens || []).filter(f => f.hldb ? f.start < W1 + guard && f.start + VDRHldb.HLV_SPAN_MS > W0 - guard : inScope(f)), screens = /** @type {any} */ ({ frames: [], errors: [], files: list.length, reused: 0 });
-      // An unchanged screen file (same path, size and modified time, same tool version through the index key) reuses
-      // what was read last time. Showing a frame still reads the file again and checks this SHA-256.
-      const kept = S.indexScreens, read = {};
-      // A few small screens verify faster locally than a new pool can
-      // start. Bound the total, so a folder of small files still yields.
-      let screenBytes = 0;
-      for (const f of list) if (f.hldb) screenBytes += f.size ?? f.file?.size ?? Infinity;
-      const url = screenBytes > 20 * 1024 * 1024
-        ? URL.createObjectURL(new Blob([VDRWorkers.source(INTEGRITY_WORKER_SRC)], { type: 'text/javascript' })) : null;
-      const screenPool = url && VDRWorkers.createPool(url, workerLimit, message => new Error(message), { tagged: true });
-      text('loadmsg', 'readScreens', { done: 0, total: list.length });
-      const results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
-        const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
-        if (!f.vee && VDRLocal.validScreenEntry(hit) && hit.size === size && hit.modified === modified) { screens.reused++; return { r: hit.frame, hash: hit.sha256, size, modified }; }
-        try {
-          return { ...await readScreenFile(f, screenPool), size, modified };
-        } catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; return { error: e }; }
-      }, (done, total) => {
-        if (done % 25 && done !== total) return;
-        text('loadmsg', 'readScreens', { done, total }); bar.style.width = (done / total * 100).toFixed(1) + '%';
-      }).finally(() => { if (url) { screenPool.close(); URL.revokeObjectURL(url); } });
-      for (let k = 0; k < list.length; k++) {
-        const f = list[k], x = results[k];
-        if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
-        // An HLD-B file gives one frame per picture; those are not kept in the folder index.
-        for (const r of Array.isArray(x.r) ? x.r : [x.r]) {
-          const vendor = f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc';
-          // The clock of a radar or an ECDIS can be wrong by minutes or a zone: then the picture has the time of its receipt, as in the other formats.
-          const time = vendor === 'jrc' && r.time != null && Math.abs(r.time - r.recv) > 60000 ? null : r.time;
-          screens.frames.push({ ...r, vendor, member: f.unit, band: f.band, legacy: !!f.legacy, time: time ?? r.recv, noTime: time == null, ...(time !== r.time ? { ownTime: r.time } : {}), path: f.path, file: f.file, sha256: x.hash });
+      const { screens, read } = await VDRSources.screens({
+        files: S.cls.screens || [], texts: S.cls.screenTexts || [], from: W0 - guard, to: W1 + guard,
+        kept: S.indexScreens, sha256, openPool: () => VDRJobs.integrity(INTEGRITY_WORKER_SRC, workerLimit),
+        progress(done, total) {
+          if (done % 25 && done !== total) return;
+          text('loadmsg', 'readScreens', { done, total });
+          if (done) bar.style.width = (done / total * 100).toFixed(1) + '%';
         }
-        if (!f.vee && !Array.isArray(x.r) && Number.isFinite(x.size) && Number.isFinite(x.modified)) read[f.path] = { size: x.size, modified: x.modified, sha256: x.hash, frame: x.r };
-      }
-      // VEE image sources, including radar, can send chart and display settings.
-      // Include records preceding this window, never apply later settings to earlier images.
-      if (S.cls.screenTexts?.length) {
-        const records = [];
-        for await (const { item: f, result: bytes } of VDR.orderedReads(S.cls.screenTexts, verified, sectionSize)) {
-          try { records.push(VDRVee.parseText(bytes, f.path, f.start)); }
-          catch (e) { screens.errors.push({ kind: 'radar', error: e, path: f.path }); }
-        }
-        screens.veeText = records.filter(r => r.charts);
-        const chartsAt = VDRVee.chartsAt(screens.veeText);
-        for (const fr of screens.frames) if (fr.vendor === 'vee' && fr.source) fr.charts = chartsAt(fr.source, fr.time);
-      }
+      });
       S.screens = screens;
       if (S.indexKey) {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
-        const merged = { ...(kept || {}), ...read };
+        const merged = { ...S.indexScreens, ...read };
         S.indexScreens = Object.keys(merged).length <= VDRLocal.MAX_INDEXED_SCREENS ? merged : read;
         VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
       }
@@ -732,7 +574,7 @@ $('loadbtn').onclick = async () => {
       onUpdate: (ch, c, range) => S.refresh?.(ch, range) });
     if (!Object.keys(store.channels).length) throw uiError('noReadableAudio');
     S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
-    await startMain({ ...chosen, nav, ais, CHS: store.channels, store });
+    await startMain({ ...chosen, nav, ais, CHS: store.channels, store }, identified);
     start.loaded(); S.csvTexts = null;
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
@@ -742,8 +584,9 @@ $('loadbtn').onclick = async () => {
 };
 
 // ---------- 主畫面 ----------
-/** @param {any} loaded the period (W0, W1) and the time of the accident (incident, null when not given) in UTC ms, the name of the case as typed, and what was read of it */
-async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
+/** @param {any} loaded the period (W0, W1) and the time of the accident (incident, null when not given) in UTC ms, the name of the case as typed, and what was read of it
+ * @param {VDRLoadedFolder} S the same folder as on the start page, now identified */
+async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   $('loadpane').hidden = true; $('mainpane').hidden = false;
   document.body.classList.add('reviewing');
   const T0 = W0 / 1000, DUR = (W1 - W0) / 1000;
@@ -799,22 +642,9 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   document.body.classList.toggle('editing', em.checked);
   em.onchange = () => { document.body.classList.toggle('editing', em.checked); try { localStorage.setItem('vdrreview:editmode', em.checked ? '1' : '0'); } catch (e) { /* ignore */ } };
 
-  // 本船位置：VDR 所錄本船 AIS（VDO，天線位置）；時段內 GPS（GGA/RMC）明顯涵蓋較久時改用 GPS，例如錨泊時每 3 分鐘才一筆 VDO。相隔 1 分鐘以內的船位算連續，單獨一筆算 1 ms。
-  // The navigation read range is about an hour wider than the window; VDO from that hour alone must not decide. Ten minutes around it count only where the window has neither.
-  const covered = (fixes, from, to) => { let ms = 0, last = -Infinity; for (const { t } of fixes) { if (t >= from && t <= to) ms++; if (t - last <= 60000) ms += Math.max(0, Math.min(t, to) - Math.max(last, from)); last = t; } return ms; };
-  const around = covered(ais.ownFixes, W0, W1) || covered(nav.fixes, W0, W1) ? 0 : 600000;
-  const ownReports = covered(ais.ownFixes, W0 - around, W1 + around) < 0.9 * covered(nav.fixes, W0 - around, W1 + around) ? nav.fixes : ais.ownFixes;
-  // Own AIS comes every 10 s at a moderate speed, each report up to a second before or after its turn (ITU-R M.1371): two are up to 12 s apart, and half a second is for the recorder.
-  // `ownGap`: how far apart two positions may be for the map to place the ship between them; `ownAge`: how long the last one received holds.
-  const byAis = ownReports === ais.ownFixes, ownGap = byAis ? 60000 : 10000, ownAge = byAis ? 12500 : 10000;
-  VDR.markLost(ownReports, S.fixChanges);
-  const own = ownReports.map(r => r.lost ? Object.assign([r.t, r.lat, r.lon], { lost: r.lost }) : [r.t, r.lat, r.lon]);
-  /** Where the ship is at a moment, also between two reports: nowhere from the time her own device says that it has no fix, and before a position she cannot have come to the last one received, while it holds. @param {number} ms */
-  const ownAt = ms => {
-    const k = VDRViewUtil.lastT(ownReports, ms), here = own[k], next = own[k + 1];
-    if (here?.lost <= ms) return null;
-    return here && next && !VDRVesselsView.reachable(here, next) ? ms - here[0] <= ownAge ? [here[1], here[2], null] : null : DSP.interp(own, ms, ownGap);
-  };
+  const { ownReports, ownAge, own, ownAt } = VDRVesselsView.ownTrack({
+    vdo: ais.ownFixes, gps: nav.fixes, changes: S.fixChanges, from: W0, to: W1,
+  });
   // The hull model interpolates positions on both sides of a second, so its heading may come from the nearest
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
   const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
@@ -890,12 +720,6 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   // Several channels at once are chosen elsewhere: the last row of the menu, which cannot be chosen, says where.
   const together = document.createElement('optgroup'), togetherText = () => { together.label = tr('hearTogether'); };
   if (Object.keys(CHS).length > 1) { togetherText(); sel.appendChild(together); }
-  // The enhancement is worked out in the background, so that typing never waits for it.
-  const mix = async (parts, options) => {
-    if (options.enhanced) try { return await audioPool.run({ codec: 'mix', parts, options, envelope: false }); }
-    catch (e) { if (!e.workerFailure) throw e; }
-    return VDRListen.mix(parts, options);
-  };
   const au = VDRPlayer.create({ element: $('au'), store, channel: sel.value, mix, status: (value, meta) => {
     if (meta?.key && meta.paramKeys) html('playstatus', () => esc(VDRI18n.errorText({ i18nKey: meta.key, i18nParams: meta.params, i18nParamKeys: meta.paramKeys })));
     else if (meta?.key) text('playstatus', meta.key, meta.params, true); else rawText('playstatus', value);
@@ -974,7 +798,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
     rawText('dist', tr('hullDistance', { distance: s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—' }));
   }
   // ---- 雷達與 ECDIS 畫面（view_radar.js）----
-  const radar = VDRRadarView.create({ ...view, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256 });
+  const radar = VDRRadarView.create({ ...view, au, htmlBindings, framesByMember: VDRSources.framesByMember, warmDisplay, hlvDecode, sha256 });
   const { tick: radarTick, setClock: setRadarClock } = radar;
 
   // ---- 數位與類比輸入（view_digital.js）----

@@ -90,11 +90,8 @@ console.log(JSON.stringify(results));
 
 
 def test_visible_screen_goes_first_without_dropping_other_results_or_errors():
-    app = (Path(SRC) / "app.js").read_text(encoding="utf-8")
-    script = app[app.index("const HLV_WORKER_URL ="):app.index("async function knownAs(")]
     result = node("""
-const HLV_WORKER_SRC='',calls=[],workers=[],workerLimit=2;
-const window={addEventListener(){}},VDRWorkers=require(POOL);
+const calls=[],workers=[],target={addEventListener(){}};
 class Worker {
  constructor(){workers.push(this)}
  postMessage(job,transfers){
@@ -110,7 +107,7 @@ class Worker {
 }
 globalThis.Worker=Worker;
 const uiError=(name,{detail})=>new Error(name+'/'+detail);
-""" + script + """
+const {hlvDecode}=require(JOBS).displays({source:'',limit:2,uiError,target});
 let current=2;
 const show=(picture,u=0)=>hlvDecode({key:'k',sha256:'same',picture,buffer:new ArrayBuffer(1)},()=>current===picture,u,3)
   .catch(e=>e.message);
@@ -133,7 +130,7 @@ const show=(picture,u=0)=>hlvDecode({key:'k',sha256:'same',picture,buffer:new Ar
  console.log(JSON.stringify({order,done,failed,allPaired:calls.every(j=>j.sessionLimit===2),
    n:workers.length,others:await Promise.all([secondary,third]),stopped:first.stopped,again:await Promise.all([retry,bad,after])}));
 })().catch(e=>{console.error(e);process.exitCode=1});
-""", POOL=SRC + "/workers.js")
+""", JOBS=SRC + "/jobs.js")
     assert result["order"][:3] == [0, 4, 3]
     assert result["done"] == [0, 2, 1, "radar.decodeDetail/bad 4", 3]
     assert result["stopped"] and result["failed"] == ["radar.decodeDetail/stopped"] * 3

@@ -64,6 +64,23 @@ function hlv(mark) {
 const every = (member, step, more) => Array.from({ length: Math.floor(60 / step) }, (_, i) => picture(member, 2 + i * step, more));
 
 const cases = {
+  // Observe which image is still visible while the next is being read, both at normal size and enlarged.
+  async jumpBack() {
+    const run = async (from, to, paused = false, large = false) => {
+      const frames = Array.from({ length: 40 }, (_, i) => picture('R1', i, { path: 'x/' + i, i }));
+      const p = open(frames), u = p.unit('R1');
+      await p.at(from);
+      if (large) await p.enlarge('R1');
+      p.au.paused = paused;
+      const ready = p.at(to), visible = u.img.hidden ? null : u.shown.i;
+      await ready;
+      if (u.img.hidden || u.shown.i !== to) throw Error('wrong image after seek');
+      return visible;
+    };
+    const large = [];
+    for (const [from, to] of [[6, 7], [6, 5], [3, 30]]) for (const paused of [true, false]) large.push(await run(from, to, paused, true));
+    return { next: await run(6, 7), few: await run(1, 8), back: await run(6, 2), first: await run(30, 0), far: await run(3, 30), paused: await run(6, 7, true), large };
+  },
   /** Previous and next picture, to the end and back: some have one time, one says "no input", one is from before the period and one from after it. */
   async steps() {
     const frames = [picture('R1', -10), picture('R1', 5), picture('R1', 20), picture('R1', 20), picture('R1', 20), picture('R1', 35, { placeholder: true }), picture('R1', 50), picture('R1', 70)];

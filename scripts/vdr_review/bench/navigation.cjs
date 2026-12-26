@@ -51,7 +51,7 @@ module.exports=async function navigation(hours,{measure,now,epoch,outputs,times,
   const log=makeLogs({series,epoch,digest});
   const logs=series(hours*60,log),S={cls:{logs}};
   const load=Function('S','W0','W1','time',[
-    'return (async()=>{const sha256=VDRProject.sha256,uiError=key=>Error(key);',
+    'return (async()=>{const sha256=VDRProject.sha256,uiError=key=>Error(key),blocks=null;',
     section('const recs = []; S.logSources = [];','S.screens = null;'),
     "time('logs');",
     section('S.extras = extras; S.digitalMarks = [];','S.jrcConfig = null;'),
