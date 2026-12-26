@@ -6,7 +6,7 @@
 
 **錄音與案件檔只留在你的電腦，不會上傳。**
 
-**[開啟線上版](https://newqqo.github.io/vdr-review/)** · **[下載離線版](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [能開我的錄音嗎？](#支援的-vdr-資料) · [操作手冊](scripts/vdr_review/GUIDE.md)
+**[開啟線上版](https://newqqo.github.io/vdr-review/)** · **[下載離線版](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [能開我的錄音嗎？](#支援的-vdr-資料) · [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) · [完整手冊](scripts/vdr_review/GUIDE.md)
 
 ![工具開啟合成範例：地圖上的本船與對方船、雷達與 ECDIS 畫面、兩個聲道的波形與逐字稿編輯區](docs/vdr-review.png)
 
@@ -17,7 +17,7 @@
 - **[聽](scripts/vdr_review/GUIDE.md#播放與時間軸)**：隨時切到同一時刻的另一個聲道，也可以幾個聲道一起聽，各自放左耳或右耳。可略過靜音，或每說完一段就停；聽不清楚的那段，按一下就一直重播。「加強音」壓低主機聲與風聲，並放大小聲的話。
 - **看本船與周圍的船**：[地圖](scripts/vdr_review/GUIDE.md#地圖與-ais)上的本船與 AIS 目標、[雷達／電子海圖（ECDIS）](scripts/vdr_review/GUIDE.md#雷達電子海圖ecdis)跟著播放位置走，同時列出艏向、航速、舵角、俥鐘、轉速、風、水深與作動中警報。[AIS 目標表](scripts/vdr_review/GUIDE.md#ais-目標)列出距離、方位、CPA、TCPA，以及每艘船最接近的時刻。
 - **找關鍵時刻**：[逐字稿、俥鐘變化、警報與開關](scripts/vdr_review/GUIDE.md#事件)依時間排在同一份清單，也可改成每種警報一列，看響過幾次、持續多久、多久才確認；定位中斷與推算船位會標明；各廠共用的警報代碼與 JRC 錄音機自己的事件紀錄附上意義；[曲線](scripts/vdr_review/GUIDE.md#航行曲線)涵蓋整段錄音；可[搜尋](scripts/vdr_review/GUIDE.md#操船)倒俥、大舵角與航速驟降。
-- **[寫逐字稿](scripts/vdr_review/GUIDE.md#逐字稿)**：每句的起訖取自剛聽到的聲音；幾個聲道一起聽時，記在有人說話的那個。可標記講者、覆誦、疊話與聽不清楚。也可以匯出 WAV 給支援 SRT 的轉錄工具，再把 SRT 匯入。
+- **[寫逐字稿](scripts/vdr_review/GUIDE.md#逐字稿)**：每句的起訖取自剛聽到的聲音；幾個聲道一起聽時，記在有人說話的那個。可標記講者、覆誦、疊話與聽不清楚。想[用轉錄工具產生初稿](scripts/vdr_review/GUIDE.md#用轉錄工具產生初稿)，可匯出「轉錄用 WAV（ZIP）」略過長靜音。下載後按 Ctrl+S 儲存案件，並保留每個 WAV 隨附的時間對照 JSON，匯入字幕時可用它把每句對回原錄音。
 - **[校時](scripts/vdr_review/GUIDE.md#校時)**：用 AIS 岸台廣播的時間（船外來源）和 GPS 句子核對 VDR 時鐘，列出時鐘跳動與 GPS 週數翻轉。校正量由你填，工具不會自己改時間。
 - **[交接](scripts/vdr_review/GUIDE.md#交接與匯出)**：案件存成一個 JSON 主檔，同事可以合併進自己的案件；成果包含各聲道的聲音、逐字稿、事件與 SHA-256 清單；任一段時間可勾選聲道存成 WAV；逐字稿與事件清單可複製成表格貼到 Word 或 Excel；船況與原始 NMEA 句子可存成 CSV，雷達／ECDIS 畫面可存成 PNG；也可把一段時間（最長 10 分鐘）做成 MP4 影片。
 - **[排版面](scripts/vdr_review/GUIDE.md#版面與快捷鍵)**：有聽打、雷達畫面、操船與總覽四種版面，也可以自己排；有兩個螢幕時可開第二個視窗。
@@ -52,10 +52,11 @@
 
 1. 按「選擇 VDR 資料夾」，選上表所列的資料夾，也可以直接拖進來。瀏覽器寫「上傳」只是授權工具讀取檔案。
 2. 知道事故時間就填上（不填就是整份錄音），按「開始載入」。船上時鐘和這台電腦的時區不同時，先展開「指定起訖／時區／案件名稱」，改「顯示時區」。
-3. 按「播放」，在打字框輸入聽到的內容，Enter 記下一句。
-4. 按「儲存案件」存成 JSON 主檔。若瀏覽器改用下載，每次儲存都會多一份，請確認下載完成。
-5. 下次接著做時，若看到「繼續：資料夾名稱」就按它，否則重選原來的 VDR 資料夾。按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 JSON 主檔。
-6. 要交出去時按「匯出」：「可列印核聽表」給人看或列印，「複製到 Word／Excel」貼進報告，「匯出調查成果（ZIP）」連錄音一起交。JSON 主檔只有這個工具打得開。
+3. 按「播放」，在打字框輸入聽到的內容，按 Enter 記下一句。
+4. 已有字幕可直接按「匯入」→「匯入 SRT」選字幕，核對聲道、音檔和時間後按「匯入到 M1」（依聲道而定）。按「[逐句核聽](scripts/vdr_review/GUIDE.md#確認匯入的句子)」，每句播完會停。核對好再按 Enter 確認本句並播放下一句。
+5. 關閉前按「儲存案件」（Ctrl+S），保留案件主檔 `.vdr.json` 和原錄音。若瀏覽器改用下載，每次儲存都會多一份，請確認下載完成。
+6. 下次看到「繼續：資料夾名稱」就按它，否則重選原來的 VDR 資料夾。核對時段後按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 `.vdr.json`。要接著核對字幕，再按「逐句核聽」。
+7. 交付時按「匯出」，選「可列印核聽表」給人看或列印、「複製到 Word／Excel」貼進報告，或「匯出調查成果（ZIP）」連同有逐字稿的聲道錄音一起交。
 
 [操作手冊](scripts/vdr_review/GUIDE.md)說明每個畫面、匯出檔與[疑難排解](scripts/vdr_review/GUIDE.md#疑難排解)。工具右上角的「手冊」是同一份內容，離線可看。
 

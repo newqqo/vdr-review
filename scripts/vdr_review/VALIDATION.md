@@ -2,7 +2,7 @@
 
 這份報告說明本工具「驗到什麼程度」：每種格式與解碼器跟什麼比過、用了多少資料、結果如何，以及還沒驗的部分。
 
-- 對應版本：1.17.0（commit `ebb8e4f`）。解碼、讀取或時間處理的程式改動後，要重跑並更新這份報告。
+- 解碼器重跑的基準版本為 1.17.0（commit `ebb8e4f`）。後續比對範圍見各節。解碼、讀取或時間處理的程式改動後，要重跑並更新這份報告。
 - 實際案件資料不放進 repo。實檔結果只列統計數字，不列檔名、船名、日期或路徑。
 - 這不是驗收報告。各機型在指定電腦與瀏覽器上的驗收見[驗收清單](ACCEPTANCE.md)，目前沒有任何機型完成驗收。
 - 濾波放大只是聽辨輔助，不在本報告的比對範圍內；比對一律用未加工的解碼輸出。
@@ -11,7 +11,7 @@
 
 | 層級 | 意思 | 在哪裡做 |
 | --- | --- | --- |
-| A 合成測試 | 程式產生的資料；每次推送由 CI 執行 | `tests/`、`verify_*.py` |
+| A 合成測試 | 程式產生的資料，由 CI 在 PR 或推送至 `main` 時執行 | `tests/`、`verify_*.py` |
 | B 實檔讀取 | 用實際匯出確認讀得出來，結構與推定一致 | 本機，只記統計 |
 | C 參考比對 | 同一份輸入，與 FFmpeg、ITU-T 參考程式、JM 參考解碼器或原廠轉出的 WAV 逐樣本比對 | 本機，只記統計 |
 | D 原廠播放軟體比對 | 同一時刻的船況、事件時間與畫面，與原廠播放軟體顯示的一致 | 本機，只記統計 |
@@ -84,7 +84,9 @@ AIS 岸台會廣播自己的 UTC，錄音裡留有這些訊息，可以用船外
 
 ## 4. 船況、事件與畫面
 
-與原廠播放軟體比對過（D 層）的有四種。JRC JCY-1900（一份匯出，JCY-1900 VDR Playback 1.00.0008）：
+六種格式曾與原廠播放軟體比對（D 層）。本節列出四種，FURUNO 分檔匯出與 HLD-B 的結果見第 5 節。
+
+JRC JCY-1900 使用一份匯出與 JCY-1900 VDR Playback 1.00.0008 比對。
 
 - 五個時刻的船況列（船位、艏向、對水航速、舵角、俥鐘、轉速、風、水深）一致；原廠數值比原始句子晚約 1 秒。
 - AIS 目標清單：艏向、SOG、COG 相同；方位差 0.2° 以內、距離差 0.5% 以內（原廠用麥卡托航法計算）。
@@ -152,7 +154,7 @@ Danelec `.vee`（第三份下載檔、約 3 小時，同一版 VDR Explorer，�
 - 另外四份的船位、航速、航向與艏向和改動前逐列相同。七份的其他既有欄位數值也都相同。
 - 推進指令與側推器的新欄（#169）在四份裡有內容。和原廠的比對見上面的 VR-7000 與 `.vee`。
 
-其他格式的船況、事件與畫面只做到 B 層（讀得出來、結構一致），還沒有與原廠播放軟體比對。
+採 DM100 命名的兩種格式及每分鐘一個資料夾的格式，船況、事件與畫面只做到 B 層（讀得出來、結構一致）。各格式尚未比對的項目見第 6 節。
 
 ## 5. 完整性
 
@@ -194,14 +196,14 @@ HLD-B（三份匯出，HLD-B2 Playback）：
 
 ## 7. 怎麼重跑
 
-- 合成測試：見[驗收清單](ACCEPTANCE.md)的「Synthetic regression checks」；CI 每次推送執行完整的 pytest 與 Chrome 檢查。
+- 合成測試見[驗收清單](ACCEPTANCE.md#synthetic-regression-checks)。CI 在 PR 或推送至 `main` 時執行完整的 pytest 與 Chrome 檢查，也可以手動執行。
 - 實檔比對：本機程式把實檔的解碼結果與上表的參考逐樣本比對，記錄檔數、樣本數、最大差與相關係數。輸入是實際匯出，所以程式與結果不放進 repo。1.17.0 的重跑在 2026-12-17 進行，使用 Node 24.22.1、FFmpeg 8.1.2、JM 9.2 與 Chrome 158，同時解碼 1.13.0 以確認加速前後輸出相同。實檔只讀不寫，解碼結果比對後即刪除。
 
 ---
 
 # Validation report (English)
 
-What this tool has been checked against, how much data was used, the results and what has not been checked. It applies to 1.17.0 (`ebb8e4f`) and must be re-run when decoding, reading or timing code changes. Real case data never enters the repository; real-file results are aggregates only. This is not an acceptance report: no model has passed the [acceptance checklist](ACCEPTANCE.md).
+The decoder rerun used 1.17.0 (`ebb8e4f`). The individual sections describe the scope of subsequent checks. Repeat the checks when decoding, reading or timing code changes. Real case data stays out of the repository. Only aggregate results are reported. No model has passed the [acceptance checklist](ACCEPTANCE.md).
 
 **Levels.** A: synthetic tests in CI. B: real exports read and found consistent with the inferred layout. C: the same input compared sample by sample with FFmpeg, the ITU-T reference, the JM reference decoder or the vendor's own WAV export. D: the same moments compared with the vendor's playback software. E: model acceptance on a named computer and browser (not done for any model).
 

@@ -27,8 +27,10 @@ PICTURE_FOLDER = "manual"
 PICTURE_SITE = "https://newqqo.github.io/vdr-review/"  # written in the source files, so GitHub shows the pictures too
 SITE_FILES = {*PAGES.values(), *MARKDOWN.values(), INDEX}
 WORDS = {
-    "zh": {"lang": "zh-Hant", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：", "other": "English", "pictures": "線上附圖版"},
-    "en": {"lang": "en", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ", "other": "繁體中文", "pictures": "Online, with pictures"},
+    "zh": {"lang": "zh-Hant", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：", "other": "English", "pictures": "線上附圖版",
+           "quick": "一頁速查", "full": "完整手冊", "product": "VDR 核聽工具"},
+    "en": {"lang": "en", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ", "other": "繁體中文", "pictures": "Online, with pictures",
+           "quick": "Quick guide", "full": "Full manual", "product": "VDR Audio Review"},
 }
 INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\[\]]+)\]\(([^()\s]+)\)|<(https?://[^\s<>]+)>")
 PICTURE = re.compile(r"!\[([^\[\]]+)\]\(" + re.escape(f"{PICTURE_SITE}{PICTURE_FOLDER}/") + r"([a-z]+)\.(zh|en)\.png\)")
@@ -50,6 +52,19 @@ nav a{display:block;padding:3px 0;text-decoration:none}
 nav a:hover{text-decoration:underline}
 nav ul ul a{color:var(--dim)}
 main{padding:20px 32px 80px;min-width:0;overflow-wrap:break-word}
+header,.actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.actions a{padding:6px 14px;border:1px solid var(--acc);border-radius:6px;font-weight:600;text-decoration:none}
+.actions a:hover,.actions a:focus-visible{background:var(--soft);text-decoration:underline}
+.toc,.quick-only,.paper{display:none}
+.page:target{display:block;max-width:880px}
+.page:target :is(nav,.intro,.reference,.full-only,.toc,.edition span){display:none}
+.page:target .quick-only{display:inline-block}
+.start h2{margin-top:20px;border-color:var(--acc)}
+.start ol{padding-left:1.6em}
+.start ol li::marker{font-weight:700;color:var(--acc)}
+.start ul{list-style:none;padding:0;margin:18px 0}
+.start ul li{border-top:1px solid var(--line);padding-top:9px;margin:9px 0}
+.start p{background:var(--soft);padding:10px 14px;border-left:3px solid var(--acc)}
 .edition{color:var(--dim);font-size:14px}
 figure{margin:16px 0}
 figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
@@ -65,8 +80,21 @@ code{font:0.9em Consolas,ui-monospace,monospace;background:var(--soft);padding:1
 table{border-collapse:collapse;min-width:min(100%,480px)}
 th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
 th{background:var(--soft)}
-@media (max-width:820px){.page{display:block}nav{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:16px 20px}main{padding:16px 20px 60px}}
-@media print{nav{display:none}.page{display:block}h2,h3,h4{break-after:avoid}tr,li{break-inside:avoid}body{font-size:11pt}}
+@media (max-width:820px){
+  .page{display:block}.toc{display:block}nav:not(:target){display:none}
+  nav{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:16px 20px}
+  main{padding:16px 20px 60px}h1{font-size:24px}
+}
+@media print{
+  :root{color-scheme:light;--bg:white;--fg:black;--acc:#06465b;--dim:#333;--line:#bbb;--soft:#f5f5f5}
+  nav,.actions,.edition span{display:none}.page{display:block}main{padding:0}
+  h2,h3,h4{break-after:avoid}tr,li{break-inside:avoid}body{font-size:11pt;line-height:1.45}
+  .page:target .start{font-size:11.5pt;line-height:1.5}
+  html:lang(zh-Hant) .page:target .start{font-size:12pt;line-height:1.65}
+  .page:target .start li{margin-block:9pt}
+  .page:target .start a{color:inherit;text-decoration:none}
+  .page:target .edition .paper{display:inline;color:inherit;text-decoration:none}
+}
 """
 
 
@@ -217,11 +245,18 @@ def page(language: str, version: str, repo: str | None, site: str | None, pictur
     guide, formats = GUIDES[language], FORMATS[language]
     title, body = source(guide)
     text, headings = render(body, lambda target: page_link(target, guide, repo_name), pictures=pictures)
+    # The first section doubles as the printable quick guide. A chapter link leaves #quick and shows the full text.
+    if [level for level, _, _ in headings[:2]] != [2, 3]:
+        raise ValueError(f"{guide}: start with a quick guide (##) followed by the question index (###)")
+    start, end = text.index("<h2 "), text.index("<h3 ")
+    intro, quick, rest = text[:start], text[start:end], text[end:]
     appendix, notes = source(formats)
     more, extra = render(f"# {words['appendix']}{appendix}\n\n{notes}", lambda target: page_link(target, formats, repo_name), "formats-", 1)
     anchors = {anchor for _, anchor, _ in headings + extra}
     if len(anchors) != len(headings) + len(extra):
         raise ValueError("the guide and the format notes share an anchor")
+    if anchors & {"quick", "full", "toc"}:
+        raise ValueError(f"{guide}: heading conflicts with manual navigation")
     for target in re.findall(r'href="#([^"]*)"', text + more):
         if html.unescape(target) not in anchors:
             raise ValueError(f"{guide}: no heading for the link #{html.unescape(target)}")
@@ -229,16 +264,22 @@ def page(language: str, version: str, repo: str | None, site: str | None, pictur
     if site:
         other = next(key for key in LANGUAGES if key != language)
         away = 'target="_blank" rel="noopener noreferrer"'
+        edition += f'<a class="paper" href="{site}{PAGES[language]}#full" {away}> · {words["full"]} · {site}{PAGES[language]}</a><span>'
         if not pictures:
             edition += f' · <a href="{site}{PAGES[language]}" {away}>{words["pictures"]}</a>'
         edition += (f' · <a href="{site}{PAGES[other]}" {away}>{words["other"]}</a>'
-                    f' · <a href="{site}{MARKDOWN[guide]}" {away}>Markdown</a> · <a href="{site}{INDEX}" {away}>{INDEX}</a>')
+                    f' · <a href="{site}{MARKDOWN[guide]}" {away}>Markdown</a> · <a href="{site}{INDEX}" {away}>{INDEX}</a></span>')
     return (f'<!DOCTYPE html>\n<html lang="{words["lang"]}"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' + ("img-src 'self'; " if pictures else "") + 'style-src \'unsafe-inline\'">\n'
-            f'<title>{html.escape(words["title"])}</title>\n<style>{STYLE}</style></head><body><div class="page">\n'
-            f'<nav aria-label="{words["contents"]}">{contents(headings + extra)}</nav>\n'
-            f'<main><h1>{html.escape(title)}</h1>\n<p class="edition">{edition}</p>\n{text}\n{more}\n</main></div></body></html>\n')
+            f'<title>{html.escape(words["title"])}</title>\n<style>{STYLE}</style></head><body id="full"><div class="page" id="quick">\n'
+            f'<nav id="toc" aria-label="{words["contents"]}">{contents(headings + extra)}</nav>\n'
+            f'<main><header><h1><span class="full-only">{html.escape(title)}</span>'
+            f'<span class="quick-only">{words["product"]} · {words["quick"]}</span></h1>'
+            f'<div class="actions"><a class="toc" href="#toc">{words["contents"]}</a>'
+            f'<a class="full-only" href="#quick">{words["quick"]}</a><a class="quick-only" href="#full">{words["full"]}</a></div></header>\n'
+            f'<p class="edition">{edition}</p>\n<div class="intro">{intro}</div>\n<section class="start">{quick}</section>\n'
+            f'<div class="reference">{rest}\n{more}\n</div></main></div></body></html>\n')
 
 
 def markdown_file(name: str, version: str, repo: str, site: str) -> str:
@@ -270,12 +311,20 @@ def index(version: str, repo: str, site: str) -> str:
 
 It runs only in Chrome or Edge, needs no installation, and uploads nothing. It has no command line, API or server: a person opens a recording in the browser, and programs work on the files the person exports. Recordings and transcripts are case data, so ask whoever has authority over them before sending any of them to an online service.
 
-## Manual
+## Reviewing exported files
 
-- [User manual]({site}{MARKDOWN['GUIDE.en.md']}): every screen, in English
-- [操作手冊]({site}{MARKDOWN['GUIDE.md']}): the same manual in Traditional Chinese
-- [Contents of the exports]({anchor('contents-of-the-exports')}): files, columns, JSON keys and how to convert times; start here to process an export
-- [Rules for processing]({anchor('rules-for-processing')}): what may and may not be concluded from an export
+Read authorized files only. Use the .vdr.json case file for line status. A subtitle can lack a number and srt_source_ref 0 is a valid source. Check pending timing and readback flags separately. An edit alone does not establish that a person listened. Keep uncertain content marked for human review.
+
+- [Contents of the exports]({anchor('contents-of-the-exports')}) and [匯出檔的內容]({site}{MARKDOWN['GUIDE.md']}#匯出檔的內容) cover file scope and include sample instructions.
+- [Case file]({anchor('case-file-json')}) and [Identifying pending lines]({anchor('identifying-pending-lines')}) explain state, source references and review flags.
+- [Converting times]({anchor('converting-times')}) explains how to map subtitles from a transcription WAV. Case start and end seconds already refer to the recording. Do not apply time_map again.
+- [Rules for processing]({anchor('rules-for-processing')}) cover permissions, uncertainty and attribution.
+
+## Helping an operator
+
+- [Quick guide]({site}{PAGES['en']}#quick) and [一頁速查]({site}{PAGES['zh']}#quick) are the printable first steps.
+- [User manual]({site}{MARKDOWN['GUIDE.en.md']}) and [操作手冊]({site}{MARKDOWN['GUIDE.md']}) cover every screen.
+- [Resume work]({anchor('picking-up-next-time')}), [prepare a transcription WAV]({anchor('starting-from-a-transcription-tool')}) or [review imported lines by ear]({anchor('confirming-imported-lines')}).
 
 ## Formats
 
@@ -292,6 +341,7 @@ It runs only in Chrome or Edge, needs no installation, and uploads nothing. It h
 
 ## Optional
 
+- [AGENTS.md]({code}AGENTS.md) contains instructions for contributors changing the software.
 - [Source code](https://github.com/{repo}): MIT License
 - [Architecture]({code}{FOLDER}/ARCHITECTURE.md): how the page is built and where a new format plugs in
 """

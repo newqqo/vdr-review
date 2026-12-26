@@ -50,7 +50,7 @@ English version below.
 | | `lines.js` | 句子的編輯：分割、合併、依標點或聲音拆句、抽出、補覆誦、疊話、修剪，覆誦與原句的關係，以及復原時改了什麼。只改句子；按鈕、選取、訊息與存檔在 `editor.js`。純函式，可在 Node 測試。 |
 | | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
 | | `srt.js` | 讀 SRT 檔，依音檔說明、手動起點或轉錄用 WAV 的樣本區間對回錄音時間。匯入前先預覽，再由 `editor.js` 一次加進逐字稿。連聽跨段字幕時以相同規則核對案件的匯出紀錄與句子起訖。可在 Node 載入。 |
-| | `heard.js` | 一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
+| | `heard.js` | 判斷哪些句子待確認、一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
 | | `typed.js` | 聽打的時間：記住每個聲道播過哪些、打了哪幾句，決定每句的起訖；倒回、換聲道、同時說話、改聲道與復原也在這裡。不碰畫面，可在 Node 測試。 |
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
 | | `piece.js` | 播放一句、波形上點的一段或剛聽到的聲音。跨段字幕可依 `srt.js` 給的原音區間連聽，播完停下或按「重複」從頭再播。連聽段次只留在記憶體。可在 Node 測試。 |
@@ -97,10 +97,20 @@ English version below.
 3. **載入**（`app.js` 第 4 段）由 `start.begin()` 交出起訖、事故時間與案件名稱。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
 
+### 轉錄時間與逐句核聽
+
+- 一般 WAV 的時間對照（第 1 版）從 `source_start_utc` 連續計時。轉錄用 WAV（第 2 版）的第 0 秒是第一個保留的樣本。`time_map.intervals` 從 `source_start_utc` 起算，以樣本數記錄各段 `[起點, 終點)`。各段長度總和為 `output_samples`，除以 `sample_rate` 得到 WAV 秒數。
+- `srt.js` 把字幕在音檔中的原始秒數保留在 `srt_range`，再換算成相對案件 `t0_utc` 的錄音秒數 `start`、`end`。跨段的句子標記 `timing_review.reason = "srt_join"`。核對匯出紀錄與句子起訖後，才交給 `piece.js` 連聽各段原音。匯出後儲存案件，`extra.transcription_exports` 最多保留最近 100 筆時間對照。
+- `case_file.js` 可把重複的 `srt_source` 存入第 5 版案件的 `srt_sources`。句子用從 0 開始的 `srt_source_ref` 指向該表，單筆來源仍可直接寫在句子裡。讀取時會還原成 `srt_source`。
+- `heard.js` 的 `draft` 判斷文字是否待確認。`st === 0` 且有 `srt_source`、`srt_source_ref` 或 `origNo` 其中一項就算，無序號的字幕也可能符合。`open` 另外納入起訖待確認（`timing_review`）與覆誦來源待確認（`repetition_review`）。
+- `editor.js` 的 `goReview` 依 `open` 找出目前時段、正在聽的聲道中待確認的句子。「下一句待確認」只定位。「逐句核聽」每句播完即停，改字、選講者或調整起訖後，仍須確認文字才會接著播。一般編輯也可能把 `st` 改成 1，單靠這個值無法證明已聽過原音。
+- `keepPlace` 把時段、聲道、播放位置與核聽中的句子記在瀏覽器的 `localStorage`。同一時段重開時，`goBack` 會核對句子識別碼和起點，回到仍待確認的那句，保持暫停。
+
 ## 建置
 
 - `python scripts/vdr_review/build.py` 產出 `output/vdr-review.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
-- 操作手冊只有一份來源：`GUIDE*.md`，以 `FORMATS*.md` 為附錄。`manual.py` 把它轉成不含程式碼、不載入外部資源的單頁 HTML，`build.py` 以 `MANUAL` 常數內嵌，右上角「手冊」用 Blob URL 開啟；`--site` 另外寫出同一頁、改好連結的 Markdown 版與 `llms.txt`。
+- 一頁速查與完整手冊共用同一份來源，中文改 `GUIDE.md`，英文改 `GUIDE.en.md`。`manual.py` 加上對應的 `FORMATS*.md` 附錄，各產生一頁 HTML。網站的一頁速查在 `manual.html#quick` 和 `manual.en.html#quick`。
+- `build.py` 以 `MANUAL` 常數內嵌離線手冊，右上角「手冊」用 Blob URL 開啟，無須執行腳本或載入外部資源。`--site` 另寫出網站版、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
 - Worker 也要用的模組各有自己的 `<script data-module="檔名">`；只有 Worker 用的（例 `g726.js`、`h264.js`）型別是 `text/plain`，頁面本身不執行。`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC` 只是大綱，`{{檔名}}` 代表那個模組的內容；`workers.js` 的 `source()` 從頁面取出內容填入，再用 Blob URL 啟動。在 Node 裡讀建好的頁面用 `bench/page.cjs`。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
 - `BUILD_INFO` 寫在最前面：版本（`VERSION`）、commit、所有原始檔的摘要（`source_digest`）與 commit 時間。同一個 commit 重建會得到位元組相同的檔案；建置後會讀回核對。
@@ -182,7 +192,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `lines.js` | What an edit does to the lines: splitting, joining, by punctuation or by sound, words taken out, readbacks, two people at once, silence cut off, the link from a readback to its line, and what a step back changed. The buttons, the selection, the messages and saving are in `editor.js`. Pure functions, testable in Node. |
 | | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
 | | `srt.js` | Reads an SRT, aligns it to the recording using a manual start or an export record (including a transcription WAV sample map), and previews the lines before `editor.js` adds them together. The same checks verify the export record and line endpoints for playback across cuts. Loads in Node. |
-| | `heard.js` | Which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
+| | `heard.js` | Which lines need confirmation, which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
 | | `piece.js` | Plays one line, a part picked above the waveforms or what was just heard. A line across cuts can play the original intervals supplied by `srt.js` in order. It stops at the end or repeats the sequence. The sequence position stays out of the case. Testable in Node. |
@@ -203,7 +213,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `export_range.js` | The times and channels chosen in "Export", shared by the audio, the transcript and the video. |
 | | `export_text.js` | The transcript as text files: the review CSV, a row for each line with the ship's values at that moment, and the subtitles (SRT) of a channel. The lines come from `editor.js`. Loads in Node. |
 | | `handin.js` | What is handed in: the printable transcript, the table for Word and Excel, the results package (ZIP), the handover check, the review CSV, the subtitles and the sound of one line, and the messages that name the file made. `report.js` and `export_text.js` write what stands in the files, `export_wav.js` makes the sound; created by `editor.js`. Loads in Node. |
-| | `export_wav.js` | Channel WAV export with the alignment file and the source receipt; one ZIP for several channels. |
+| | `export_wav.js` | Exports a channel WAV with its time alignment and source manifest. For a transcription WAV, `stretch.js` selects the samples to keep. The ZIP contains only each WAV and its sample map. |
 | | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` takes in what is encoded (one Blob a second, outside the memory of the page) and lays out the MP4 file; it is testable in Node. |
 
 ### How the views are wired
@@ -239,12 +249,37 @@ Views are created in the same order as before the split, so event listeners are 
    status and the editor's waveforms. `editor.js` handles transcripts; `handin.js`, `export_wav.js` and `package.js`
    handle exports.
 
+### Transcription times and review by ear
+
+- A regular WAV uses a continuous time alignment (version 1) starting at `source_start_utc`. A transcription WAV
+  (version 2) starts at the first retained sample. Each `[start, end)` pair in `time_map.intervals` counts samples
+  from `source_start_utc`. The lengths add up to `output_samples`. Divide by `sample_rate` for the WAV duration in seconds.
+- `srt.js` preserves the subtitle times in seconds on the transcribed audio in `srt_range`. It maps them to `start`
+  and `end` in seconds from the case's `t0_utc` on the recording. A line across a cut gets
+  `timing_review.reason = "srt_join"`. It checks the export record and line endpoints before giving `piece.js`
+  the original intervals to play in sequence. Saving the case after export keeps up to the last 100 time
+  alignments in `extra.transcription_exports`.
+- `case_file.js` can store repeated `srt_source` entries in the version 5 case table `srt_sources`. A line refers to
+  the table by a zero-based `srt_source_ref`. Single sources can still appear inline. Loading restores `srt_source`.
+- In `heard.js`, `draft` means the words need confirmation. It requires `st === 0` and at least one of `srt_source`,
+  `srt_source_ref` or `origNo`. This includes unnumbered subtitles. The `open` check also includes pending times
+  (`timing_review`) and readback sources (`repetition_review`).
+- In `editor.js`, `goReview` uses `open` for the current window and the channels being heard. "Next to confirm"
+  moves silently. "Review by ear" stops after each line. Editing words, speakers or times still leaves the words
+  pending until confirmation starts the next line. Ordinary edits can also set `st` to 1, so that value alone
+  cannot establish that someone heard the recording.
+- `keepPlace` saves the period, channel, playback position and line under review in the browser's `localStorage`.
+  When the same period reopens, `goBack` checks the line ID and start time and returns to the line if it is
+  still pending. Playback stays paused.
+
 ## Build
 
 - `build.py` writes `output/vdr-review.html` and the colleague ZIP; `--site <dir>` writes the GitHub Pages directory.
-- The user manual has one source, `GUIDE*.md`, with `FORMATS*.md` as its appendix. `manual.py` turns it into a single
-  HTML page without scripts or outside resources; `build.py` embeds it as the constant `MANUAL`, and "Manual" at the top
-  right opens it from a Blob URL. `--site` also writes that page, Markdown versions with working links, and `llms.txt`.
+- The one-page quick reference and full manual share a source per language. Edit `GUIDE.md` for Chinese and
+  `GUIDE.en.md` for English. `manual.py` appends the matching `FORMATS*.md` to each HTML page. The quick references
+  on the site are at `manual.html#quick` and `manual.en.html#quick`.
+- `build.py` embeds the offline manual as `MANUAL`. "Manual" at the top right opens it from a Blob URL without
+  scripts or outside resources. `--site` also writes the web edition, Markdown versions with working links and `llms.txt`.
 - `MAIN_MODULES` is the order of the page modules: dependencies first, `app.js` last, views after `layout.js`.
 - A module that a worker runs too has an element of its own, `<script data-module="name.js">`; one that only a worker
   runs (such as `g726.js`, `h264.js`) is of the type `text/plain`, which the page does not run. `WORKER_SRC`
