@@ -329,6 +329,7 @@ const rows=[
  ['conn.setHeading','設定航向 {value}','set heading {value}','設定針路 {value}','设定航向 {value}'],
  ['conn.setTrack','設定航跡 {value}','set track {value}','設定航跡 {value}','设定航迹 {value}'],
  ['conn.orderAnswer','指令 {order}／回應 {answer}','order {order} / answer {answer}','指令 {order}／応答 {answer}','指令 {order}／回应 {answer}'],
+ ['conn.earlierAnswer','指令 {order}／先前回應 {answer}','order {order} / earlier answer {answer}','指令 {order}／先の応答 {answer}','指令 {order}／先前回应 {answer}'],
  ['conn.orderAnswerSame','指令＝回應 {value}','order = answer {value}','指令＝応答 {value}','指令＝回应 {value}'],
  ['conn.noRecord','尚無紀錄','no record','記録なし','暂无记录'],
  ['conn.pitch','螺距 {value}','pitch {value}','ピッチ {value}','螺距 {value}'],

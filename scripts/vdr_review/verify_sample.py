@@ -1268,9 +1268,15 @@ def check_event_search(page) -> dict:
     assert cells == plain and len(cells) == len(rows) + 1, (cells, plain)
     assert cells[0][0].startswith("時間（") and cells[0][1:] == ["項目", "內容", "HDG", "COG", "SOG", "舵角", "俥鐘（主機 1）"], cells[0]
     page.locator("#eventList tbody tr [data-t]").first.click()
-    page.wait_for_function("vs => { const now = [...document.querySelectorAll('#shipNow .sn b')].map(e => e.textContent); return vs.every(v => now.includes(v)); }", arg=cells[1][3:])
+    # The table keeps its original wording. The strip marks the answer that predates this order.
+    assert "指令 半速前進" in cells[1][-1] and "／回應 全速前進" in cells[1][-1], cells[1]
+    expected = cells[1][3:-1] + [cells[1][-1].replace("／回應 ", "／先前回應 ")]
+    page.wait_for_function("vs => { const now = [...document.querySelectorAll('#shipNow .sn b')].map(e => e.textContent); return vs.every(v => now.includes(v)); }", arg=expected)
     strip = page.locator("#shipNow .sn b").all_inner_texts()
-    assert "半速前進" in cells[1][2] and all(value in strip for value in cells[1][3:]), (cells[1], strip)
+    assert "半速前進" in cells[1][2] and all(value in strip for value in expected), (cells[1], strip)
+    page.locator("#eventList tbody tr [data-t]").nth(1).click()
+    page.wait_for_function("() => document.querySelector('#shipNow .telegraph b').textContent.startsWith('指令＝回應 半速前進')")
+    assert cells[2][-1] == page.locator("#shipNow .telegraph b").inner_text()
     # The first order received is a row; a telegraph sent only when operated would otherwise lose it (#316).
     assert len(rows) == 2 and "指令" in rows[0] and "首次收到" in rows[0] and "首次收到" not in rows[1], rows
     # Opening this telegraph while typing keeps the unfinished line, playback position and event search (#575).

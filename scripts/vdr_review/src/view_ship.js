@@ -64,7 +64,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
       const x = conningValue(row, ms);
       const aged = (value) => [value, x.age].filter(Boolean).join(' ');
       const shown = x ? aged(x.shown ?? x.text) : row.key.startsWith('telegraph') ? tr('conn.noRecord') : null;
-      items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, shown]);
+      items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, shown, x?.together]);
     }
     // Said on the strip only: the exports keep the bare value.
     for (const x of items) if (x[0] === 'sog' && goesAstern(nav, ms)) x[4] = tr('now.astern', { value: x[2] });
@@ -154,8 +154,8 @@ function create(deps) {
   const engine = shipConning.some(row => row.key.startsWith('telegraph')) ? /^telegraph/ : /^rpm/;
   /** @param {number} ms corrected UTC ms @returns {{ label: string, value: string }[]} the same items for every moment */
   const briefAt = ms => shipItems(ms / 1000).filter(([key]) => /^(hdg|cog|sog|rudder)$/.test(key) || engine.test(key))
-    // The copied table keeps its dash for a missing report and its short form for matching orders and answers.
-    .map(([key, label, value, report, shown]) => ({ label, value: key.startsWith('telegraph') && report?.order && report?.answer ? shown || value : value }));
+    // The copied table uses the original values, shortened only for matching telegraph orders and answers.
+    .map(([, label, value, , , together]) => ({ label, value: together || value }));
   // After a language change.
   const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); height.grow(); };
   return { tick: shipTick, refreshLanguage, shipState, items: shipItems, briefAt };
