@@ -288,9 +288,17 @@ function create(deps) {
   // The type is left to the boxes: a search for the telegraph should not list every row of "Telegraph / steering".
   // `seqAlarm`: only the events of this alarm, as the count of an alarm in the table by alarm asks for; the words of alarm 1 are in those of 11 as well.
   let seqWords = [], seqAlarm = /** @type {string | null} */ (null), found = counts;
+  // Fold only the complete Chinese word for telegraph. Its individual characters occur in unrelated words.
+  const telegraphWord = /[俥車车][鐘鍾钟]/g;
   const plain = text => text.normalize('NFKC').toLowerCase();
-  function matches(text) { const found = plain(text); return seqWords.every(word => found.includes(word)); }
-  function searchSeq(query, alarm = null) { seqWords = plain(query).split(/\s+/).filter(Boolean); seqAlarm = alarm; }
+  let seqMark;
+  function matches(text) { const found = plain(text); return seqWords.every(word => word.test(found)); }
+  function searchSeq(query, alarm = null) {
+    const patterns = plain(query).split(/\s+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(telegraphWord, telegraphWord.source));
+    seqWords = patterns.map(word => new RegExp(word));
+    seqMark = patterns.length ? new RegExp('(' + patterns.join('|') + ')', 'gi') : null;
+    seqAlarm = alarm;
+  }
   function filterSeq() {
     let rows = seqRows;
     found = counts;
@@ -307,9 +315,8 @@ function create(deps) {
   }
   /** Escaped text with the searched words marked. */
   function marked(text) {
-    if (!seqWords.length) return esc(text);
-    const words = new RegExp('(' + seqWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
-    return text.split(words).map((part, i) => i % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
+    if (!seqMark) return esc(text);
+    return text.split(seqMark).map((part, i) => i % 2 ? '<mark>' + esc(part) + '</mark>' : esc(part)).join('');
   }
   /** Beside a change of the telegraph: between which reports it was made, and how long the position stayed. */
   function bellText({ event: { old, t }, bell }) {

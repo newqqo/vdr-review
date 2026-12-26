@@ -24,7 +24,9 @@ def times(hits):
 
 def test_an_order_and_its_answer_are_one_place():
     r = case("telegraph")
-    assert list(r) == ["astern", "step-4", "step-3", "step-2", "step0", "step4"]  # only steps that occur
+    assert list(r) == ["allSteps", "astern", "step-4", "step-3", "step-2", "step0", "step4"]  # only steps that occur
+    steps = [hit for key, hits in r.items() if key.startswith("step") for hit in hits]
+    assert r["allSteps"] == sorted(steps, key=lambda hit: hit["t"])  # no second copy of the astern orders
     full, slow, half = r["astern"]
     assert (full["t"], full["to"], full["order"], full["answer"], full["peak"]) == (100, 161, 100, 103, -4)
     assert (slow["t"], slow["order"], slow["answer"], slow["alone"]) == (300, 300, None, True)
@@ -182,7 +184,7 @@ def test_a_rudder_report_that_stands_still_hides_no_busy_period():
 
 def test_levers_sent_in_turn_are_found_once():
     r = case("turns")
-    assert {k: [h["t"] for h in v] for k, v in r.items()} == {"astern": [], "step0": [1], "step3": [200], "step4": [0]}
+    assert {k: [h["t"] for h in v] for k, v in r.items()} == {"allSteps": [0, 1, 200], "astern": [], "step0": [1], "step3": [200], "step4": [0]}
 
 
 def test_an_order_heard_every_ten_seconds_says_between_which_reports_it_was_given():

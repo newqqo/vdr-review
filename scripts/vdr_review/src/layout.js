@@ -590,9 +590,12 @@ const VDRLayout = (() => {
     for (const el of [$('edwaves'), $('edwaves').closest('.tool-scroll'), $('edstrip')]) media.observe(el);
     return { reveal(elementId) {
       const d = $(elementId), id = ids.find(k => tools[k] === d);
+      // A telegraph on the ship-state strip can be opened in the middle of a line.
+      const keepWriting = id === 'conning' && writing();
+      if (keepWriting && away(id)) return;
       if (id && away(id)) { d.ownerDocument.defaultView.focus(); d.querySelector('summary').focus(); return; }
       if (id && (!d.open || (full() && full() !== id && !(full() === 'tools' && tabbed(id))))) choose(id, true);
-      (id && tabbed(id) && !dock.hidden ? tabButtons[id] : d.querySelector('summary')).focus({ preventScroll: true });
+      if (!keepWriting) (id && tabbed(id) && !dock.hidden ? tabButtons[id] : d.querySelector('summary')).focus({ preventScroll: true });
       if (narrow.matches) d.scrollIntoView({ block: 'nearest' });
     }, /** Out of an enlarged area, so that the transcript is on screen. */ back() { if (state.full) { state.full = ''; arrange(); save(); } } };
   }

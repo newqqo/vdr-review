@@ -41,6 +41,12 @@ const cases = {
     out.hidden = ui.search('astern', ['cue']);
     return out;
   },
+  telegraphWords() {
+    const words = ['俥鐘', '车钟', '車鐘', '車鍾', '俥鍾'];
+    const ui = build([row('conn', '俥鐘', '半速', ''), row('conn', '车钟', '全速', ''), row('cue', 'M1', '車鍾半速', ''), row('cue', 'M2', '車門和鐘聲', '')]);
+    const all = words.map(word => ui.search(word).rows), half = ui.search('車鐘 半速', ['cue']);
+    return { all, half, marked: words.map(ui.marked), single: ['車', '鐘', '俥'].map(word => ui.search(word).rows) };
+  },
   marks() {
     const ui = build(rows), out = [ui.marked('a <b>')];
     ui.search('full a+b');

@@ -474,7 +474,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.locator("#toolDock [data-tab=conning]").click()
         assert page.locator("#conningDetails").is_visible() and page.locator("#rawDetails").is_hidden()
         assert rows_at_20 == {"舵角": "右 5.0°", "舵令": "右 4.0°（駕駛台）", "操舵模式": "手動",
-                              "俥鐘（d5）": "指令 —／回應 停俥・備俥（S/B）（駕駛台）",
+                              "俥鐘（d5）": "指令 尚無紀錄／回應 停俥・備俥（S/B）（駕駛台）",
                               "俥鐘（d9・主機 1）": "指令 海上全速前進（機側）／回應 半速前進・海上航行（F/A）（駕駛台）",
                               "轉向率": "左 12.0°/分", "風": "相對風 045°・12.0 m/s · 真風 來自 120°・8.0 m/s", "水深": "換能器下 23.4 m · 龍骨下 15.2 m",
                               "AGHTD 艏向（網路感測器 5）": "45.0° T"}, rows_at_20
@@ -492,6 +492,12 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert all(not w["outside"] and not w["covered"] for w in widths), widths
         heights = [w["height"] for w in widths]
         assert heights == sorted(heights, reverse=True) and heights[-1] < heights[2] * .6, widths  # more width, less to scroll (#256)
+        # With two telegraphs, the strip takes us to the chosen instrument and keeps the current Find choice (#575).
+        page.locator("#movePick").select_option("astern")
+        bell = page.locator("#shipNow button.telegraph").last
+        bell.click()
+        assert page.locator("#movePick").input_value() == "astern" and page.locator("#movePick option[value=allSteps]").count() == 1
+        assert page.locator("#conningList [data-k^=telegraph] > :last-child").last.inner_text() == bell.locator("b").inner_text()
         # Event sequence: alert and event changes in time order, with the VDR's own alert log, plus the 4 digital input changes.
         page.locator("#eventDetails").evaluate("n => { n.open = true; }")
         assert tab_count(page, "eventCount") == ("21", "（21 筆）"), tab_count(page, "eventCount")

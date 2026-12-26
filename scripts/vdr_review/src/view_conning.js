@@ -106,7 +106,13 @@ function rowsOf(CV, { tr, sourceLabel }) {
       const o = latest(signals.get('O'), ms), a = latest(signals.get('A'), ms);
       if (!o && !a) return null;
       const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
-      return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, orderAnswerShown(order, answer)]; });
+      // A report can itself lack a lever position. Only a missing report gets "no record".
+      const together = orderAnswerShown(order, answer);
+      let shown = together;
+      if (!o || !a) shown = orderAnswer(o ? order : tr('conn.noRecord'), a ? answer : tr('conn.noRecord'));
+      // Receipt times only. A previous answer beside a new order can look like its reply.
+      else if (a.t < o.t && order !== answer) shown = tr('conn.earlierAnswer', { order, answer });
+      return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, shown, together]; });
   }
   // A side thruster's pitch, or its speed where it has no pitch: negative is port, positive starboard, as in the maker's player.
   // The direction of an azimuth thruster is its angle, so there the sign stays a sign.
@@ -191,7 +197,7 @@ function rowsOf(CV, { tr, sourceLabel }) {
     const v = row.value(ms);
     if (!v) return null;
     const age = Math.round((ms - v[0].t) / 1000);
-    return { report: v[3] || v[0], text: v[1], shown: v[4] || v[1], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+    return { report: v[3] || v[0], text: v[1], shown: v[4] || v[1], together: v[5], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
   };
   // 兩個來源同時送同一種資料時，面板各列一列。
   const panelRows = conningRows.flatMap(row => row.each ? row.each.map(({ which, value }) => ({ ...row, label: () => tr('conn.of', { label: row.label(), which: which() }), value })) : [row]);
@@ -206,8 +212,9 @@ function create(deps) {
   const CV = S.conning?.values || {}, { rows: conningRows, panelRows, value: conningValue, coded, pumpText } = rowsOf(CV, deps);
   function conningHTML(ms) {
     return panelRows.map((row) => {
-      const v = conningValue(row, ms);
-      return '<div class="row"><div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div></div>';
+      const v = conningValue(row, ms), bell = row.key.startsWith('telegraph');
+      const value = v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : bell ? esc(tr('conn.noRecord')) : '—';
+      return '<div class="row"' + (bell ? ' data-k="' + esc(row.key) + '"' : '') + '><div class="k">' + esc(row.label()) + '</div><div>' + value + '</div></div>';
     }).join('');
   }
   // 圖示（view_gauges.js）和文字列同一筆資料；面板打開時才畫。

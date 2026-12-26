@@ -160,6 +160,9 @@
         const hits = at(v => v === level);
         if (hits.length) out.push({ key: 'step' + level, group: 'telegraph', hits });
       }
+      // Keep each step's order and answer together. "Any astern" covers the same steps again.
+      const steps = out.filter(c => c.key.startsWith('step')).flatMap(c => c.hits).sort((a, b) => a.t - b.t);
+      if (steps.length) out.unshift({ key: 'allSteps', group: 'telegraph', hits: steps });
     }
     const seen = (/** @type {Lane} */ lane, /** @type {Series} */ s, /** @type {(v: number) => boolean} */ enter, /** @type {(v: number) => boolean} */ stay) =>
       runs(s, enter, stay, from, to).map(r => /** @type {Hit} */ ({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }));
@@ -389,7 +392,7 @@
       return hits.map(h => [h.t, h.to, h.fell ? tr('moves.fell', { from: h.fell[0].toFixed(1), to: h.text(h.fell[1]), time: lasting(h.to - h.t, tr) }) : [
         h.who.map(w => w()).join(tr('sep.and')),
         h.already ? tr('moves.already') : h.old != null ? tr('event.between', { from: at(h.old), to: at(h.t) }) : '',
-        chosen === 'astern' ? astern(h) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
+        chosen === 'allSteps' ? step(h.peak) : chosen === 'astern' ? astern(h) : choice?.group === 'telegraph' || chosen === 'demandStop' ? '' : tr(which === 'under' ? 'moves.least' : 'moves.most', { value: h.text(h.peak) }),
         choice?.group !== 'telegraph' || h.already ? '' : h.order != null && h.answer != null
           ? tr(...replied(h.order, h.answer))
           : tr(h.alone ? 'moves.unanswered' : h.order != null ? 'trend.telegraphOrder' : 'trend.answer'),
@@ -467,12 +470,27 @@
     // Losses of speed are looked for beside the curves first: from there the panel opens with that choice.
     $('plotFalls').hidden = !['sog', 'stw'].some(key => nav.points?.[key]?.t.length);
     $('plotFalls').onclick = () => { reveal('conningDetails'); build(); pick.value = 'slowing'; pick.onchange(); };
+    /** From the ship strip, show the steps near the playhead or the particular instrument if there are several. @param {string} key */
+    function showTelegraph(key) {
+      const open = panel.open;
+      reveal('conningDetails'); build();
+      if (conningRows.filter(r => r.key.startsWith('telegraph')).length === 1 && found.some(c => c.key === 'allSteps')) {
+        pick.value = 'allSteps'; pick.onchange();
+        const ms = queryMs(tNow()), near = shown.findLastIndex(([t]) => t <= ms);
+        $('movesBar').scrollIntoView({ block: 'nearest' });
+        list.children[Math.max(0, near)]?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      // The panel draws the readings on opening. Leave the person's Find choice alone.
+      const reading = () => $('conningList').querySelector('[data-k="' + CSS.escape(key) + '"] > :last-child')?.scrollIntoView({ block: 'nearest' });
+      if (open) reading(); else panel.addEventListener('toggle', reading, { once: true });
+    }
     $('movePrev').onclick = () => go(-1);
     $('moveNext').onclick = () => go(1);
     list.onclick = (/** @type {any} */ e) => { const b = e.target.closest('[data-t]') || e.target.closest('li')?.querySelector('[data-t]'); if (b) seekReport(+b.dataset.t); };
     const opened = panel.ontoggle;
     panel.ontoggle = (/** @type {any} */ e) => { opened?.call(panel, e); tick(tNow()); };
-    return { tick };
+    return { tick, showTelegraph };
   }
 
   const api = { create, runs, replied, choices, falls, meeting, sidesOf, usual, helmMoves, busy, ranked, covered };

@@ -27,12 +27,12 @@ function reportStamp(ms) {
  * @param {any} report one, several, or an order with its answer @param {number} ms the moment it is shown at
  * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel'>} names @returns {string}
  */
-function reportInfo(report, ms, names) {
+function reportInfo(report, ms, names, missing = '—') {
   const { tr, sourceLabel } = names;
   if (!report) return '';
   if (Array.isArray(report)) return report.map(r => reportInfo(r, ms, names)).join('; ');
   if ('answer' in report && !('t' in report)) return tr('conn.orderAnswer', {
-    order: reportInfo(report.order, ms, names) || '—', answer: reportInfo(report.answer, ms, names) || '—'
+    order: reportInfo(report.order, ms, names) || missing, answer: reportInfo(report.answer, ms, names) || missing
   });
   const port = report.port != null ? sourceLabel(report.port) : '', tag = report.tag || report.talker;
   const source = port && tag ? port + ' ' + tag : port || tag;
@@ -63,7 +63,8 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
     for (const row of shipConning) {
       const x = conningValue(row, ms);
       const aged = (value) => [value, x.age].filter(Boolean).join(' ');
-      items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, x && aged(x.shown ?? x.text)]);
+      const shown = x ? aged(x.shown ?? x.text) : row.key.startsWith('telegraph') ? tr('conn.noRecord') : null;
+      items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, shown, x?.together]);
     }
     // Said on the strip only: the exports keep the bare value.
     for (const x of items) if (x[0] === 'sog' && goesAstern(nav, ms)) x[4] = tr('now.astern', { value: x[2] });
@@ -74,7 +75,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
     }
     return items;
   }
-  const names = { tr, sourceLabel }, info = (/** @type {any} */ report, /** @type {number} */ t) => reportInfo(report, queryMs(t), names);
+  const names = { tr, sourceLabel }, info = (/** @type {any} */ report, /** @type {number} */ t, missing = '—') => reportInfo(report, queryMs(t), names, missing);
   // 聽寫 CSV 每句附上句子開始時的船況（同播放列下方那一列）：欄名與各句的值。
   /** The columns of the transcript CSV: their names, and the values where a line starts. @param {number} T0 @param {() => number} ofs */
   function columns(T0, ofs) {
@@ -98,7 +99,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
 }
 /**
  * Builds the ship-state strip; shipState gives the CSV columns of the transcript export.
- * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, conningRows: any[], conningValue: (row: any, ms: number) => any, showAlerts: () => void }} deps
+ * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, conningRows: any[], conningValue: (row: any, ms: number) => any, showTelegraph: (key: string) => void, showAlerts: () => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, S, T0, ofs, reveal, reviewStart, reviewEnd, showAlerts } = deps;
@@ -110,9 +111,15 @@ function create(deps) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (widest) height.grow(); else reserve(); }).observe($('shipNow'));
   /** In the strip a word goes with the abbreviations; the exports keep these alone. */
   const NAMES = /^(?:hdg|cog|sog|stw)$/;
-  const strip = t => shipItems(t).map(([key, label, value, report, shown]) => key === 'alerts'
-      ? '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: ALERT_STALE_MS / 60000 })) + '"><span class="k">' + esc(label) + '</span> <b>' + esc(shown || value) + '</b></button>'
-      : '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '"><span class="k">' + esc(NAMES.test(key) ? tr('now.' + key) : label) + '</span> <b>' + esc(shown || value) + '</b></span>').join('');
+  const strip = t => shipItems(t).map(([key, label, value, report, shown]) => {
+    const content = '<span class="k">' + esc(NAMES.test(key) ? tr('now.' + key) : label) + '</span> <b>' + esc(shown || value) + '</b>';
+    if (key === 'alerts') return '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: ALERT_STALE_MS / 60000 })) + '">' + content + '</button>';
+    if (key.startsWith('telegraph')) {
+      const title = [tr('now.telegraphHint'), reportInfo(report, t, tr('conn.noRecord'))].filter(Boolean).join('\n');
+      return '<button type="button" class="sn telegraph" aria-controls="conningDetails" data-k="' + esc(key) + '" title="' + esc(title) + '">' + content + '</button>';
+    }
+    return '<span class="sn" data-k="' + esc(key) + '" title="' + esc(reportInfo(report, t)) + '">' + content + '</span>';
+  }).join('');
 
   function shipTick(t) {
     const h = strip(t), first = !shipLast;
@@ -136,7 +143,10 @@ function create(deps) {
   }
   // A tooltip stays as it is while it is read (patch, view_util.js): once the mouse has left the value it is brought up to date.
   $('shipNow').onmouseout = () => { if (shipLast) VDRViewUtil.patch($('shipNow'), shipLast); };
+  $('shipNow').onpointerdown = e => { if (e.button === 0 && e.target.closest('.telegraph') && document.activeElement?.matches('#edcompose, #edlist .tx')) e.preventDefault(); };
   $('shipNow').onclick = (e) => {
+    const bell = e.target.closest('.telegraph');
+    if (bell) { deps.showTelegraph(bell.dataset.k); return; }
     if (!e.target.closest('.alerts')) return;
     reveal('eventDetails'); showAlerts();
   };
@@ -144,7 +154,8 @@ function create(deps) {
   const engine = shipConning.some(row => row.key.startsWith('telegraph')) ? /^telegraph/ : /^rpm/;
   /** @param {number} ms corrected UTC ms @returns {{ label: string, value: string }[]} the same items for every moment */
   const briefAt = ms => shipItems(ms / 1000).filter(([key]) => /^(hdg|cog|sog|rudder)$/.test(key) || engine.test(key))
-    .map(([key, label, value, , shown]) => ({ label, value: key.startsWith('telegraph') ? shown || value : value }));
+    // The copied table uses the original values, shortened only for matching telegraph orders and answers.
+    .map(([, label, value, , , together]) => ({ label, value: together || value }));
   // After a language change.
   const refreshLanguage = (t) => { shipLast = ''; height.reset(); shipTick(t); height.grow(); };
   return { tick: shipTick, refreshLanguage, shipState, items: shipItems, briefAt };
