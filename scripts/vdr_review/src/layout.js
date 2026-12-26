@@ -154,6 +154,12 @@ const VDRLayout = (() => {
         const tool = tools[id], own = spots.includes(id), tab = docked && tabbed(id) && state.active === id;
         want[id] = own || tab || away(id);
         if (tool.open !== want[id]) tool.open = want[id];
+        // A tab has no title row. Keep the same button beside the screen choices there.
+        if (id === 'radar' && tab !== tool.classList.contains('tabbed')) {
+          const button = $('radarWindow');
+          if (tab) $('radarAbout').before(button);
+          else tool.querySelector('.tool-window').before(button);
+        }
         tool.classList.toggle('tabbed', tab);
         tabButtons[id].hidden = !inRow(id);
         tabButtons[id].setAttribute('aria-expanded', String(tab));
@@ -414,6 +420,8 @@ const VDRLayout = (() => {
     const shut = () => { menu.open = false; };
     /** Panels to the second window. @param {string[]} list */
     function send(list) { for (const id of list) if (!VDRSecond.send(id, panels[id])) { notice('popupBlocked'); return; } }
+    calm($('radarWindow'));
+    $('radarWindow').onclick = () => send(['radar']);
     // One button opens it with what was there last time, and closes it.
     $('layoutSecond').onclick = () => { shut(); if (VDRSecond.list().length) VDRSecond.close(); else { const last = state.second.filter(live); send(last.length ? last : usual().second.filter(live)); } };
     let given = '';                                        // the tab opened by the layout, closed with it

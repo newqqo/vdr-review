@@ -107,6 +107,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["night"] = check_night(page)
         result["layouts"] = check_layouts(page)
         result["second_window"] = check_second_window(page, t0)
+        check_radar_window(page)
         assert page.locator("#radarDetails").evaluate("e=>e.open"), "the screens start open (#48)"
         page.locator("#radarTabs [data-k='all']").click()
         seek(page, t0 + 2_000)
@@ -685,6 +686,59 @@ def check_second_window(page, t0: int) -> dict:
     page.locator("#resetLayout").evaluate("b=>b.click()")   # only shown when something was changed
     assert not trouble, trouble
     return {"second": boxes, "main": left}
+
+
+def check_radar_window(page):
+    """#574: the radar panel moves on its own, even when enlarged or too narrow for area menus."""
+    before, button = page.viewport_size, page.locator("#radarWindow")
+    try:
+        for width in (1366, 1024, 901, 810):
+            page.set_viewport_size({"width": width, "height": 768})
+            for locale in ("en", "ja", "zh-CN", "zh-TW"):
+                page.locator("#uiLanguage").select_option(locale)
+                assert button.is_visible() and button.inner_text().strip(), (width, locale)
+                if width in (901, 1024):
+                    heading = page.locator("#radarDetails > summary > [data-i18n]:visible")
+                    assert "ECDIS" in heading.inner_text() and heading.evaluate("h => h.scrollWidth <= h.clientWidth + 1 && h.clientHeight <= h.parentElement.clientHeight"), (width, locale)
+                assert button.get_attribute("aria-label") == button.get_attribute("title") == page.evaluate("VDRI18n.t('layout.radarWindowHint')")
+                assert button.evaluate("""b => {
+                  const box = s => document.querySelector(s).getBoundingClientRect(), r = b.getBoundingClientRect();
+                  const side = box('.area-full[data-area=radar]');
+                  return box('#radarCount').right < r.left && r.right < (side.width ? side.left : box('#radarDetails').right)
+                    && b.scrollWidth <= b.clientWidth + 1 && parseFloat(getComputedStyle(b).fontSize) >= 12;
+                }"""), (width, locale)
+        with page.expect_popup() as opened:
+            button.click()
+        second = opened.value
+        assert list(second.evaluate(SECOND_JS)) == ["radarDetails"] and second.locator("#radarWindow").is_hidden()
+        assert page.locator("#edpanel").is_visible() and page.locator("#mapPanel").is_visible()
+        with second.expect_event("close"):
+            # The last panel closes its own window before a click acknowledgement can arrive.
+            second.locator(".second-back").evaluate("b => setTimeout(() => b.click(), 0)")
+        page.set_viewport_size({"width": 1366, "height": 768})
+        enlarge = page.locator(".area-full[data-area=radar]")
+        enlarge.click()
+        assert enlarge.get_attribute("aria-pressed") == "true"
+        page.locator("#radarDetails > summary").focus()
+        page.keyboard.press("Tab")
+        assert button.evaluate("b => document.activeElement === b")
+        with page.expect_popup() as opened:
+            page.keyboard.press("Enter")
+        second = opened.value
+        assert list(second.evaluate(SECOND_JS)) == ["radarDetails"]
+        second.close()
+        button.wait_for()
+        assert enlarge.get_attribute("aria-pressed") == "true"
+        enlarge.click()
+        page.evaluate("() => { window.realOpen = window.open; window.open = () => null; }")
+        try:
+            button.click()
+            assert page.locator("[data-i18n='layout.popupBlocked']").is_visible() and button.is_visible()
+        finally:
+            page.evaluate("() => { window.open = window.realOpen; }")
+        page.locator("#resetLayout").click()
+    finally:
+        page.set_viewport_size(before)
 
 
 def check_coverage(page) -> list:

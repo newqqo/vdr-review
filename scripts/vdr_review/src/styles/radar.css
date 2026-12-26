@@ -1,4 +1,34 @@
 /* Radar and ECDIS pictures, in the panel and large (view_radar.js, measure.js). */
+/* Keep the window button on the title row, clear of the area buttons. A tab has no title row of its own. */
+#workbench>#radarDetails{container:radar-panel / inline-size}
+#workbench>#radarDetails>summary{margin-right:160px;padding-right:0}
+#radarWindow{display:flex;align-items:center;gap:4px;height:28px;font-size:12.5px;padding:0 6px;white-space:nowrap}
+#radarDetails>#radarWindow{position:absolute;top:5px;right:68px}
+#radarWindow .icon{width:15px;height:15px}
+.tabbed #radarWindow{height:24px}
+.second #radarWindow,.radar-brief,.radar-tiny{display:none}
+.stacked #radarDetails>#radarWindow{right:8px}
+#workbench.stacked>#radarDetails>summary{margin-right:102px}
+@container radar-panel (width < 390px){
+ #workbench>#radarDetails>summary{font-size:13px;padding-left:7px;gap:4px}
+ #radarDetails>summary>[data-i18n="ui.radarTitle"]{display:none}
+ #radarDetails>summary>.radar-brief{display:inline}
+}
+@container radar-panel (width < 305px){
+ #workbench>#radarDetails>summary .icon{display:none}
+}
+@container radar-panel (width < 280px){
+ #workbench>#radarDetails>summary{margin-right:139px;padding-left:5px;gap:3px}
+ #radarDetails>summary>.radar-brief,#radarWindow>[data-i18n="layout.radarWindow"]{display:none}
+ #radarDetails .radar-tiny{display:inline}
+ #radarDetails>summary>.radar-tiny{font-size:12px;line-height:1.25;white-space:normal;word-break:keep-all}
+ #radarWindow{padding-inline:3px;font-size:12px;gap:2px}
+}
+@container radar-panel (width < 218px){
+ #workbench>#radarDetails>summary{margin-right:122px;padding-left:4px;gap:2px}
+ #workbench>#radarDetails>summary:lang(ja){margin-right:108px}
+ #radarDetails>#radarWindow{flex-direction:column;gap:0;line-height:1.1;height:33px;top:3px}
+}
 /* The pictures take the height that is left. */
 #radarGrid{display:grid;flex:1 1 0;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(110px,1fr);gap:8px;min-height:0}.radar-unit{display:grid;grid-template:minmax(0,1fr) auto/fit-content(50%) minmax(0,1fr);column-gap:8px;margin:0;min-width:0;container-type:inline-size}.rs-short{display:none}@container (width < 560px){.radar-unit .rs-full{display:none}.radar-unit .rs-short{display:inline}}@container (width < 340px){.radar-save>span,.one .radar-unit figcaption>:is(b,.note){display:none}}.radar-unit figcaption{grid-area:2/1;font-size:13px;display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}.radar-unit figcaption .note{overflow:hidden;text-overflow:ellipsis}.radar-unit img{grid-area:1/1/2/3;display:block;width:100%;height:100%;min-height:0;object-fit:contain;background:#0e1a1d;border-radius:4px;cursor:zoom-in}.radar-state{grid-area:2/2;align-self:center}.radar-unit img[hidden]~.radar-state{grid-area:1/1/2/3;place-self:center;text-align:center}.radar-unit:has(>img[hidden]) .radar-save{visibility:hidden}
 .rs-time{color:var(--fg);font-size:1.12em;font-variant-numeric:tabular-nums}
@@ -30,13 +60,13 @@
 .radar-body{position:relative;display:flex;flex-direction:column;gap:6px}
 #radarClock{max-width:100%}
 #radarGrid img:focus-visible{outline-offset:-3px}
-/* One screen needs no row of buttons: the note's button goes to the end of the caption line. */
-.radar-top:has(#radarTabs[hidden]){order:1}
-.radar-top:has(#radarTabs[hidden]):has(#radarClockNow:empty){position:absolute;right:10px;bottom:7px}
+/* One screen in its own panel needs no row of buttons. In a tab that row holds the window button. */
+:where(#radarDetails:not(.tabbed)) .radar-top:has(#radarTabs[hidden]){order:1}
+:where(#radarDetails:not(.tabbed)) .radar-top:has(#radarTabs[hidden]):has(#radarClockNow:empty){position:absolute;right:10px;bottom:7px}
 /* The note lies over the pictures, which keep their place and size. */
 .radar-note{box-sizing:border-box;position:absolute;z-index:5;right:0;top:calc(100% + 4px);width:max-content;max-width:min(340px,calc(100cqw - 22px));padding:8px 10px;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 28px #132f4330}
-.radar-note>*{margin:0}.radar-note>label:not([hidden]){display:block;margin-top:6px}.radar-top:has(#radarTabs[hidden]) .radar-note{top:auto;bottom:calc(100% + 4px)}
-.radar-body:has(#radarTabs[hidden]) .radar-state{padding-right:84px}
+.radar-note>*{margin:0}.radar-note>label:not([hidden]){display:block;margin-top:6px}:where(#radarDetails:not(.tabbed)) .radar-top:has(#radarTabs[hidden]) .radar-note{top:auto;bottom:calc(100% + 4px)}
+:where(#radarDetails:not(.tabbed)) .radar-body:has(#radarTabs[hidden]) .radar-state{padding-right:84px}
 @container radar (width < 270px){.radar-top>.info{display:none}.radar-body .radar-state.radar-state{padding-right:0}}
 @container radar (height < 295px){
  .radar-body{gap:4px}
@@ -53,6 +83,6 @@
 }
 /* Hardly any room: the picture alone, with the tabs only when there is a choice. */
 @container radar (height < 120px){
- .radar-unit figcaption,.radar-state,.radar-top:has(#radarTabs[hidden]){display:none}
+ .radar-unit figcaption,.radar-state,:where(#radarDetails:not(.tabbed)) .radar-top:has(#radarTabs[hidden]){display:none}
  #radarGrid{grid-auto-rows:minmax(28px,1fr)}
 }

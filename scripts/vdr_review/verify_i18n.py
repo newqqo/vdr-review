@@ -124,6 +124,7 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         assert page.locator("#uiLanguage option").evaluate_all("es=>es.map(e=>e.value)") == list(LOCALES)
         assert page.locator("#uiLanguage").input_value() == "zh-TW"
         result["load"] = load(page, fixture, 4)
+        assert page.locator("#radarWindow").is_hidden()  # no recorded screens
         enable_virtual_project_file(page)
         base = save_project(page)
         project = layout_project(base, count=3)
