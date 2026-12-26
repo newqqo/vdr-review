@@ -39,7 +39,42 @@ function world() {
     get waiting() { return timers.length; } };
 }
 
+function joined(rate = 1) {
+  const w = world();
+  w.lines[9] = { start: 1, end: 55.7 };
+  w.au.playbackRate = rate;
+  w.piece.listen(9, [[1, 2], [15, 15.3], [31, 31.5], [55, 55.7]]);
+  w.au.play();
+  return w;
+}
+
 const cases = {
+  /** One click hears one subtitle, however far apart its parts. No lead-in from an omitted interval. */
+  joined() {
+    const speeds = [1, 1.5, 2, 4, 8].map(rate => {
+      const w = joined(rate);
+      const initial = [w.piece.plays(9), w.piece.partOf(9), w.piece.partOf(7)];
+      const stop = w.run(3);
+      return { initial, stop, seeks: w.seeks, part: w.piece.partOf(9), waiting: w.waiting };
+    });
+    const p = joined(); p.run(1.1); p.au.pause();
+    const paused = [p.run(15), p.piece.partOf(9)];
+    p.au.play(); const finished = p.run(2);
+    p.piece.toggle(); const again = [p.run(2.6), p.piece.replay(), [...p.seeks]];
+    p.piece.toggle(); const once = p.run(3);
+    return { speeds, paused, finished, again, once };
+  },
+  leaveParts() {
+    const line = joined(); line.run(0.9); line.line(7);
+    const playing = [line.piece.plays(7), line.piece.partOf(9)];
+    const other = joined(); other.run(0.9); other.go(5);
+    const typing = joined(); typing.run(0.9); typing.piece.typing();
+    const mixed = joined(); mixed.piece.toggle(); mixed.run(1.1); mixed.piece.relisted();
+    const done = joined(); done.run(4); done.piece.forgetParts(); done.piece.toggle();
+    const fresh = joined(); fresh.run(1.4); fresh.piece.listen(9, [[1, 2], [55, 55.7]]);
+    return { playing, line: line.run(3), other: other.run(3), typing: typing.run(3), mixed: mixed.run(3),
+      done: done.now(), fresh: fresh.run(2), seeks: fresh.seeks };
+  },
   speeds() {
     const w = world(), stops = [1, 2, 4, 8].map(rate => { w.au.playbackRate = rate; w.line(7); return [...w.run(4), w.waiting]; });
     w.line(7); w.piece.toggle(); w.seeks.length = 0;

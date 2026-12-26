@@ -468,12 +468,13 @@ const aside=new Map();
 const currentCues=t=>indexFor(listed()).between(t,t).filter(c=>t<c.end);
 function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||0)){
  const ids=here.map(c=>c.id),playing=!au.paused,typed=composeEntry?.id;
- const format=VDRI18n.getLocale()+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined+'|'+typed;
+ const part=piece.partOf(active),format=VDRI18n.getLocale()+'|'+OFS(),joined=ids.join(','),key=format+'|'+playing+'|'+joined+'|'+typed+'|'+part;
  if(!force&&changed==null&&key===playbackRowKey)return;
  const present=new Set(ids),update=force||format!==playbackFormat?renderedRows.keys():new Set(currentIds.concat(ids,changed,typedId,typed));
  if(update instanceof Set)for(const id of pendingStarts)update.add(id);
  pendingStarts.clear();
  playbackFormat=format;playbackRowKey=key;currentIds=ids;typedId=typed;
+ partsLabel();
  list.dataset.currentCues=joined;list.dataset.playingCues=playing?joined:'';
  for(const id of update){
   const entry=renderedRows.get(id);if(!entry)continue;
@@ -481,7 +482,8 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
   row.classList.toggle('cur',current);row.classList.toggle('is-playing',on);row.classList.toggle('typing',open);row.dataset.playing=String(on);
   row.setAttribute('aria-current',current?'true':'false');
   const badge=row.querySelector('.cue-playstate');if(badge){badge.hidden=!current&&!open;badge.textContent=ui(open?'playback.typing':on?'playback.playing':'playback.currentPosition');}
-  const button=row.querySelector('.etime');if(button&&c){button.textContent=(on?'⏸ ':'▶ ')+fmtLT(c.start);button.setAttribute('aria-label',ui(on?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
+  const button=row.querySelector('.etime'),pause=on&&!piece.partOf(id);
+  if(button&&c){button.textContent=(pause?'⏸ ':'▶ ')+fmtLT(c.start);button.setAttribute('aria-label',ui(pause?'playback.playingReplayLabel':'playback.playCueLabel',{time:fmtLT(c.start)}));}
  }
 }
 function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
@@ -655,7 +657,31 @@ function placeTool(){const c=find(active),r=c&&!composerSelected?renderedRows.ge
   if(f&&target===r)f.focus?.({preventScroll:true});
  }
  tool.classList.toggle('off',target===toolHome);}
-function updTool(){const c=find(active);placeTool();
+// Only the selected, unconfirmed line needs a map. Playback ticks update the part number without reading it again.
+const listenParts=$('edJoin');
+let partsCue=null,partCount=0;
+function reviewParts(c){
+ return c?.timing_review?.reason==='srt_join'?SRT.joinedParts(c,{receipts:ctx.exports?.(),recordingId:ctx.recordingId,
+  channels:CH,channel:chOf(c.id),same:SAME,t0:T0,duration:ctx.dur}):[];
+}
+function partsLabel(){
+ if(!partCount)return;
+ const index=piece.partOf(active);
+ listenParts.textContent=tr(index?'restartParts':'listenParts',{index,count:partCount});
+}
+function offerParts(c,parts){
+ if(partsCue&&(partsCue!==c||!parts.length))piece.forgetParts();
+ partsCue=parts.length?c:null;partCount=parts.length;
+ listenParts.hidden=!partCount;partsLabel();
+}
+listenParts.onclick=e=>{
+ if(e?.detail>1)return;
+ const c=find(active),parts=reviewParts(c);
+ offerParts(c,parts);
+ if(!parts.length)return;
+ finishCompose();piece.listen(c.id,parts);startPlaying();
+};
+function updTool(){const c=find(active);offerParts(c,reviewParts(c));placeTool();
  $('ts').value=c?fmtT2(c.start):'';$('te').value=c?fmtT2(c.end):'';timingLabel();
  const unclear=!!c&&HEARD.mark(c)==='unclear',mark=$('edUnclear');mark.classList.toggle('on',unclear);mark.setAttribute?.('aria-pressed',String(unclear));
  $('edConfirm').hidden=!c||!HEARD.open(c)||!!c.timing_review&&c.timing_review.reason!=='srt_join';
@@ -696,6 +722,7 @@ list.addEventListener('pointercancel',()=>{cuePointer=null;});
 document.addEventListener('pointerup',()=>{const pointer=cuePointer;if(pointer)setTimeout(()=>{if(cuePointer===pointer)cuePointer=null;},0);});
 document.addEventListener('pointercancel',()=>{cuePointer=null;});
 list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(tool.contains?.(e.target)||e.detail>1&&e.target.closest('button'))return;const r=e.target.closest('.er');if(!r)return;const c=find(+r.dataset.id);if(!c)return;
+ const wasPlaying=!au.paused; // selecting a different line stops any joined parts first
  if(+r.dataset.id!==active||composerSelected)select(c.id);
  if(e.target.closest('[data-a=play]')){playCue(c);return;}if(e.target.closest('[data-a=acc]')){acceptSug(c);return;}
  const pick=e.target.closest('[data-a=spk],[data-a=ch]');if(pick){openRowMenu(pick.dataset.a,c,pick);return;}
@@ -703,7 +730,7 @@ list.addEventListener('click',e=>{const pointer=cuePointer;cuePointer=null;if(to
  const text=e.target.closest('.tx');
  if(e.target.closest('button,input,select,a')||pointer?.wasEditing||pointer?.dragged||e.detail>1||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||
   (text&&text.selectionStart!==text.selectionEnd))return;
- if(au.paused)moveToCue(c);else playFromCue(c);
+ if(wasPlaying)playFromCue(c);else moveToCue(c);
 });
 // ---- 句子上的講者選單 ----
 {const old=document.getElementById('edRowMenu');old?.parentNode?.removeChild(old);}

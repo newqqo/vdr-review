@@ -27,6 +27,8 @@
 #archiveNotice,#dataalert{align-self:flex-start;margin:0 0 7px;overflow-wrap:anywhere}
 #exportJob{display:flex;align-items:center;gap:10px;padding:0 0 7px;overflow-wrap:anywhere}
 #exportJob:has(#exportstatus[data-i18n]){position:absolute;left:50%;top:100%;z-index:1050;width:max-content;max-width:min(560px,60%);translate:-50% 0;margin-top:4px;padding:7px 12px;background:var(--paper);border:1px solid var(--grid);border-radius:6px;box-shadow:0 3px 10px #132f432b}
+/* Keep the progress message clear of the open export sheet on short laptop screens. */
+@media(min-width:901px){main:has(#exportOptions[open]) #exportJob:has(#exportstatus[data-i18n]){left:0;translate:none;max-width:min(460px,42%)}}
 #dataalert{border-color:#dbbd8b;color:#8d5000;background:#fff9ef;text-align:left}
 #archiveNotice{background:var(--paper);border:1px solid var(--grid);border-radius:6px;padding:4px 8px}
 .clock{font:600 24px/1 ui-monospace,Consolas,monospace}

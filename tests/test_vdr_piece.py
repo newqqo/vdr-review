@@ -18,6 +18,30 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_only_the_parts_of_a_joined_line_are_played_paused_and_repeated():
+    r = case("joined")
+    for run in r["speeds"]:
+        assert run["initial"] == [False, 1, 0]
+        assert run["seeks"] == [1, 15, 31, 55]
+        assert run["stop"] == [False, 55.7, False, False]
+        assert run["part"] == run["waiting"] == 0
+    assert r["paused"] == [[False, 15.1, True, False], 2]
+    assert r["finished"] == r["once"] == [False, 55.7, False, False]
+    # The whole sequence repeats. It is never a single continuous range to attach to a new line.
+    assert r["again"] == [[True, 1.1, True, True], None, [1, 15, 31, 55] * 2 + [1]]
+
+
+def test_leaving_a_joined_line_does_not_jump_to_the_next_part_later():
+    r = case("leaveParts")
+    assert r["playing"] == [True, 0]
+    assert r["line"] == [False, 12, False, False]
+    assert r["other"] == [True, 8, False, False]
+    assert r["typing"] == [True, 4.9, False, False]
+    assert r["mixed"] == [False, 15.1, False, False]
+    assert r["done"] == [True, 19.7, True, True]
+    assert r["fresh"] == [False, 55.7, False, False] and r["seeks"] == [1, 15, 31, 1, 55]
+
+
 def test_one_line_stops_at_its_end_at_every_speed():
     r = case("speeds")
     # Not playing, at the end of the line, nothing left that would stop or repeat it, no timer running.

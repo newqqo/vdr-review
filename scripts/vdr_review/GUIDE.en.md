@@ -209,7 +209,7 @@ When an urgent order is read back before it is finished: type the order, press "
 - If a line is on the wrong channel, click its label and pick the right one. The line you have just typed also gets the start and end of what was heard there, and its new time is shown beside the title. "Undo" takes it back.
 - Click any line to edit it; there is no need to change the channel first.
 - When there are lines on a channel you are not listening to, a button such as "Also hear V1 Radio (lines: 8)" appears above the list of lines. Press it to hear that channel and list its lines as well.
-- "Only a part", under "Other formats" in "Export", starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the printable transcript has every channel.
+- "Time range and channels", under "Other formats" in "Export", starts with the channels being heard ticked; see [Exporting part of a recording](#exporting-part-of-a-recording). "SRT of this channel" is of the channel in the channel list; the results package has the subtitles and the WAV of each channel with lines, and the printable transcript has every channel.
 
 ### Selecting and editing
 
@@ -238,14 +238,19 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export" and open "Other formats" (WAV, SRT, CSV, MP4). Choose a range under "Only a part" and tick the channels. Choose "Transcription WAV (ZIP)" to skip long silences. For continuous audio choose "Audio (WAV in a ZIP)" or "Whole recording (WAV in a ZIP)".
-2. Unzip the files. Keep each WAV with its time-alignment JSON. Press "Save case" once to keep the export history for the next session.
+1. Press "Export" and open "Other formats", which lists "Transcription WAV". Check "Time range and channels". The defaults are the loaded period and the channels you are listening to. Choose "Transcription WAV (ZIP)" to skip long silences. For continuous audio choose "Audio (WAV in a ZIP)" or "Whole recording (WAV in a ZIP)".
+2. After the download, press Ctrl+S or "Save case" to keep the export history for the next session. Unzip the files and keep each WAV with its time-alignment JSON.
 3. Use any tool that supports SRT and is authorized for the case. Transcribe each channel separately and provide only the WAV. Request UTF-8 SRT subtitles timed from the start of that WAV. Keep the WAV name and change just the extension to `.srt`. Trimming, removing silence again or changing speed will break the timing.
-4. With the original recording open, choose "Import" and "Import SRT". Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
+4. Return to the original recording. If the browser does not restore your progress the next day, use "Open case" to open the latest case file. Choose "Import" and "Import SRT". Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
 
 **Transcription WAV** names start with `VDR-ASR_`. The tool uses sound levels to skip long quiet periods, leaves a short margin around sounds and omits recording gaps. Background noise may keep almost the entire recording. Quiet speech may be missed. The tool lists channels where it detected no sound and omits their WAVs. Check for missed speech against the original recording or a continuous WAV.
 
-Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it. A subtitle crossing a cut stays whole and is flagged for timing review. Listen to the original and adjust the timing. If both times are already right, press "Confirm" and choose to keep them.
+Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it.
+
+**When a subtitle crosses a cut**, the line stays whole and is flagged for timing review. Select the line or use "Next to confirm" to reach it.
+
+- Press "Play 2 parts" to hear the two parts of this line retained for transcription. Playback skips ahead in the original recording between parts and stops at the end. The number on the button depends on the line. You can pause, resume or press "Restart" to hear the parts again. The button appears only when the tool can verify the time alignment.
+- Press the time at the start of the line to hear the full recording, including the gap. Playing the parts leaves the text and the review flag unchanged. Check both times and adjust them if needed. If both are right, press "Confirm" and choose to keep them.
 
 Some transcribers give subtitles times past the end of the WAV. Check the name and channel first. For the matching transcription WAV you can tick "Import only the … lines fully inside the WAV" and check the preview. This skips any line crossing or following the end and leaves the original SRT intact. Listen to the end separately. The case records the number of skipped lines in `srt_source.omitted_past_end`.
 
@@ -470,7 +475,7 @@ This is the file for a reader: one HTML page that opens in a browser, offline an
 
 ### What each export covers
 
-"Export" below the transcript starts with "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. Before you hand it over, "[Handover check](#handover-check)" shows what the package includes and what is still open. The rest is under "Other formats": the table and the subtitles, and under "Only a part" the audio, the copy and the video of the times and channels you choose. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
+"Export" below the transcript starts with "Printable transcript" for your manager, "Copy for Word/Excel" for a report of your own, and "Export investigation results (ZIP)" for whoever takes over. Before you hand it over, "[Handover check](#handover-check)" shows what the package includes and what is still open. Open "Other formats" for the table and subtitles. In "Time range and channels", choose what to include in an audio file, a table copy or a video. When a file is ready, its name stands at the top of the panel. Events, values, raw sentences and screens are exported from their own panels.
 
 | Output | What it covers |
 | --- | --- |
@@ -499,7 +504,7 @@ This is the file for a reader: one HTML page that opens in a browser, offline an
 
 For example ten minutes of two microphones and one VHF:
 
-1. Press "Export", open "Other formats" and fill in the times under "Only a part": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
+1. Press "Export", open "Other formats" and fill in the times under "Time range and channels": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
 3. Choose "Audio (WAV in a ZIP)", "Transcription WAV (ZIP)", "Copy this part for Word/Excel" or "Video (MP4)".
 

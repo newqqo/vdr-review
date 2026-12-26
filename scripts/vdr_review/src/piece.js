@@ -5,6 +5,7 @@
 (function (/** @type {any} */ root) {
 'use strict';
 /** @typedef {{ start: number, end: number }} Line */
+/** @typedef {[number, number][]} Parts Ordered intervals of one subtitle in recording seconds. */
 /** What is played: a line by its id, or one of the two that are no line. @typedef {number | 'part' | 'just'} What */
 const PART = /** @type {const} */ ('part'), JUST = 'just';
 /** Where playback begins for a line: a little before it. @param {{ start: number }} line */
@@ -21,21 +22,41 @@ function create({ au, end, line, heard, jump, stepped, play, changed }) {
   let what = /** @type {What | null} */ (null), from = 0, to = /** @type {number | null} */ (null);   // no `to`: playing goes on
   let early = false;                  // a step back made the line begin at `from`, before its own start
   let repeat = false, whole = false;  // whole: the piece has been heard to its end
-  let last = /** @type {{ what: What | null, from: number, early: boolean, to: number } | null} */ (null), timer = /** @type {any} */ (0);
+  let parts = /** @type {Parts | null} */ (null), part = 0;
+  let last = /** @type {{ what: What | null, from: number, early: boolean, to: number, parts: Parts | null } | null} */ (null), timer = /** @type {any} */ (0);
   const isPart = () => typeof what === 'string';
   /** A line begins at its own start, which may be corrected while it is heard; null when it is gone. @returns {number | null} */
   function begin() {
-    if (isPart()) return from;
+    if (parts || isPart()) return from;
     const c = line(what), own = c ? before(c) : null;
     return own != null && early ? Math.min(from, own) : own;
   }
   /** Playing goes on, and nothing is repeated. */
   function free() {
-    to = what = null; whole = false;
+    clearTimeout(timer);
+    to = what = parts = null; whole = false;
     if (repeat) { repeat = false; changed(false); }
   }
   /** Goes to a piece, which then ends by itself. @param {What} id @param {number} start @param {number} stop */
-  function take(id, start, stop) { what = id; from = start; early = false; to = Math.min(stop, limit); whole = false; au.currentTime = start; }
+  function take(id, start, stop) {
+    clearTimeout(timer);
+    parts = null; what = id; from = start; early = false; to = Math.min(stop, limit); whole = false; au.currentTime = start;
+  }
+  /** A cut is an explicit seek in the original recording. Never use the silence detector to find the next part.
+   * @param {Parts} ranges @param {number} index */
+  function hear(ranges, index) {
+    parts = ranges; part = index;
+    from = ranges[index][0]; to = Math.min(ranges[index][1], limit);
+    jump(from);
+    // A short part can finish before the next timeupdate, including on a seek while already playing.
+    clearTimeout(timer);
+    if (!au.paused) timer = setTimeout(check, 0);
+  }
+  /** The selected line was replaced or its timing settled. Do not repeat a stale set of intervals. */
+  function forgetParts() {
+    if (last?.parts) last = null;
+    if (parts) { free(); au.pause(); }
+  }
   /**
    * At the end it stops, or begins again and answers true. The browser tells the position only about four times a second,
    * which is up to two seconds of sound at 8×, so the last stretch is timed.
@@ -43,21 +64,37 @@ function create({ au, end, line, heard, jump, stepped, play, changed }) {
   function check() {
     clearTimeout(timer);
     if (to == null) return false;
+    if (parts && (au.paused || au.seeking)) return false;
     const left = (to - au.currentTime) / (au.playbackRate || 1);
     if (left > 0.005) { if (left < 0.5 && !au.paused) timer = setTimeout(check, left * 1000); return false; }
-    const back = repeat ? begin() : null;
-    if (back == null) { au.pause(); last = { what, from, early, to }; free(); return false; }
+    if (parts && line(what) && (part + 1 < parts.length || repeat)) {
+      hear(parts, (part + 1) % parts.length);
+      return true;
+    }
+    const back = repeat && !parts ? begin() : null;
+    if (back == null) { last = { what, from, early, to, parts }; free(); au.pause(); return false; }
     if (!early) from = back;
     if (!isPart()) to = Math.min(/** @type {Line} */ (line(what)).end, limit);
     whole = true; jump(back);
     return true;
   }
   return {
-    take, free, check,
+    take, free, check, forgetParts,
+    /** @param {number} id @param {Parts} ranges */
+    listen(id, ranges) {
+      if (!ranges.length) return;
+      what = id; whole = early = false; hear(ranges, 0);
+    },
+    /** One-based part number, or zero for ordinary listening. @param {number} id */
+    partOf: id => parts && id === what ? part + 1 : 0,
     /** After a jump of the player: one away from the piece ends it and its repeating, a step back before it makes it begin there. */
     moved() {
       if (to == null) return;
       const t = now(), own = begin() ?? 0, step = stepped(t);
+      if (parts) {
+        if (t < from - 0.001 || t >= to) free();
+        return;
+      }
       if (t >= to || !step && t < own - 0.3) free();
       else if (step && t < own) { from = t; early = true; }
     },
@@ -66,23 +103,24 @@ function create({ au, end, line, heard, jump, stepped, play, changed }) {
       if (repeat) { repeat = false; if (au.paused || what === JUST) free(); changed(false); return; }
       if (to == null) {
         // The piece that has just ended is heard again; otherwise the sound just heard.
-        if (last && Math.abs(now() - last.to) < 0.6 && (typeof last.what === 'string' || line(last.what))) ({ what, from, early, to } = last);
+        if (last && Math.abs(now() - last.to) < 0.6 && (typeof last.what === 'string' || line(last.what))) ({ what, from, early, to, parts } = last);
         else { const [a, b] = heard(); what = JUST; from = Math.max(0, a - 0.3); early = false; to = Math.min(b + 0.3, limit); }
-        whole = true; jump(/** @type {number} */ (begin()));
+        if (parts) hear(parts, 0);
+        else { whole = true; jump(/** @type {number} */ (begin())); }
       }
       repeat = true; changed(true);
       if (au.paused) play();
     },
     /** A new line is typed: the line being played goes on past its end, a part of the sound still ends. */
-    typing() { if (!isPart() && !repeat) to = null; },
+    typing() { if (parts) free(); else if (!isPart() && !repeat) to = null; },
     /** Another choice of channels: a line that is repeated and not listed any more goes on as the same time on the others. */
-    relisted() { if (repeat && !isPart() && !line(what)) what = PART; },
+    relisted() { forgetParts(); if (repeat && !isPart() && !line(what)) what = PART; },
     /** Whether this line is being played by itself. @param {number} id */
-    plays: id => id === what && !au.paused && to != null,
+    plays: id => !parts && id === what && !au.paused && to != null,
     /** Whether a part is being played, or has just ended. */
     inPart: () => what === PART && to != null || last?.what === PART && Math.abs(now() - last.to) < 0.6,
     /** The piece being repeated, once it has been heard: what is typed then is about all of it. */
-    replay: () => repeat && whole && to != null ? { from: begin() ?? from, to } : null,
+    replay: () => repeat && whole && !parts && to != null ? { from: begin() ?? from, to } : null,
     get bounded() { return to != null; },
     get repeating() { return repeat; },
   };

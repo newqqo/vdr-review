@@ -323,6 +323,54 @@ console.log(JSON.stringify({start:a.start,end:a.end,zero:a.zero_utc,same:JSON.st
                       "original": {"s": 1.5, "e": 5.5}}
 
 
+def test_joined_parts_keep_only_the_heard_intersections_after_a_move_and_change_of_period():
+    result = pure(r"""
+const same={contentId:'c'.repeat(64)},bound={...compact,content_id_version:2,content_id:same.contentId};
+const options={recordingId:'d'.repeat(64),same,channels:['A1','C1'],channel:'A1',receipts:[receipt,bound],
+ t0:1767225600-120,duration:200};
+const cue={start:122.5,end:190.5,st:0,timing_review:{reason:'srt_join'},srt_range:[1.5,5.5],
+ srt_source:{method:'compact_receipt',file:'renamed.srt',audio_file:compact.audio_file,audio_sha256:compact.audio_sha256}};
+const before=JSON.stringify([cue,options]);
+const parts=E.joinedParts(cue,options);
+const later=E.joinedParts({...cue,start:0.5,end:68.5},{...options,t0:1767225602,duration:68.5});
+console.log(JSON.stringify({parts,later,unchanged:before===JSON.stringify([cue,options])}));
+""")
+    assert result == {"parts": [[122.5, 123], [130, 133], [190, 190.5]],
+                      "later": [[0.5, 1], [8, 11], [68, 68.5]], "unchanged": True}
+
+
+def test_joined_parts_share_the_importers_rounded_cuts_without_an_extra_fragment():
+    result = pure(r"""
+compact.time_map={sample_rate:22050,output_samples:66155,intervals:[[0,22046],[44100,66159],[88200,110250]]};
+compact.audio_file=E.compactName(compact);
+const options={recordingId:compact.recording_id,channels:['A1'],channel:'A1',t0:1767225600,duration:60,receipts:[compact]};
+const cue={timing_review:{reason:'srt_join'},srt_source:{method:'compact_receipt',
+ audio_file:compact.audio_file,audio_sha256:compact.audio_sha256}};
+const run=(s,e,start,end)=>E.joinedParts({...cue,start,end,srt_range:[s,e]},options);
+console.log(JSON.stringify([run(0.75,2,0.75,66159/22050),run(1,3.001,2,5)]));
+""")
+    assert result == [[[0.75, 22046 / 22050], [2, 66159 / 22050]], [[2, 66159 / 22050], [4, 5]]]
+
+
+def test_joined_parts_fall_back_to_ordinary_playback_for_unverified_or_changed_lines():
+    result = pure(r"""
+const base={recordingId:compact.recording_id,channels:['A1','C1'],channel:'A1',t0:1767225600,duration:90,receipts:[compact]};
+const source={method:'compact_receipt',audio_file:compact.audio_file,audio_sha256:compact.audio_sha256};
+const cue={timing_review:{reason:'srt_join'},start:2.5,end:70.5,srt_range:[1.5,5.5],srt_source:source};
+const wrong=[{receipts:[]},{receipts:[receipt]},{receipts:[{...compact,time_map:null}]},{channel:'C1'},
+ {channels:['C1']},{recordingId:'e'.repeat(64)},{duration:70.49},{t0:base.t0+1},{duration:NaN}];
+const edits=[{timing_review:null},{timing_review:{reason:'srt_zero_duration'}},{start:2.499},{end:70.499},
+ {start:-1},{end:NaN},{srt_source:null},{srt_range:null},{srt_range:[1.5]},{srt_range:[1.5,5.5,6]},
+ {srt_range:[5.5,1.5]},{srt_range:[1.5,6.001]},{srt_range:[1.5,5.5001]},{srt_range:[1,2],start:2,end:3}];
+for(const changed of [{method:'export_receipt'},{audio_file:receipt.audio_file},{audio_sha256:'f'.repeat(64)},
+ {zero_source_utc:'2026-01-01T00:01:00.000Z'}])edits.push({srt_source:{...source,...changed}});
+const all=[...wrong.map(change=>E.joinedParts(cue,{...base,...change})),
+ ...edits.map(change=>E.joinedParts({...cue,...change},base))];
+console.log(JSON.stringify(all.every(parts=>Array.isArray(parts)&&!parts.length)));
+""")
+    assert result
+
+
 def test_compact_cuts_snap_at_srt_precision_and_keep_exact_source_samples_on_both_sides():
     result = pure(r"""
 // The first cut rounds up to 1 s, the second rounds down to 2 s.
@@ -524,7 +572,9 @@ def test_compact_import_uses_mapped_preview_and_overlap_and_preserves_one_whole_
  await $('saveP').onclick();await load({...saved,extra:{...saved.extra,events:'synthetic'}});
  const imported=editor.state().A1.filter(c=>c.srt_source).sort((a,b)=>Number(a.origNo)-Number(b.origNo));
  console.log(JSON.stringify({preview,question,declined,alerts,error:field('srtImportError').textContent,
-  ranges:imported.map(c=>[c.start,c.end,c.timing_review?.reason]),line:imported[2]}));
+  ranges:imported.map(c=>[c.start,c.end,c.timing_review?.reason]),line:imported[2],
+  parts:require(SRC+'/srt.js').joinedParts(imported[2],{receipts:made,recordingId:ctx.recordingId,
+    channels:ctx.channels,channel:'A1',t0:ctx.T0,duration:ctx.dur})}));
 })();
 """, "const made=" + json.dumps([first, same_wav, RECEIPT]) + ";ctx.exports=()=>made;")
     assert result["alerts"] == [] and not result["error"]
@@ -533,6 +583,7 @@ def test_compact_import_uses_mapped_preview_and_overlap_and_preserves_one_whole_
     assert "1 句跨過剪接點" in preview and "1 句的開始等於結束" in preview
     assert "1 句和原有的句子時間重疊" in preview and "1 句新字幕和 A1" in result["question"]
     assert result["declined"] == 1
+    assert result["parts"] == [[2.5, 3], [10, 10.25]]
     assert result["ranges"] == [[2, 3, None], [10, 10.25, None], [2.5, 10.25, "srt_join"],
                                 [10, 10.1, "srt_zero_duration"], [70, 71, None]]
     line = result["line"]

@@ -197,6 +197,36 @@ function srtAlignment(got, options) {
   if (Math.abs(start) > 3155760000 || Math.abs(end) > 3155760000) throw editorError('alignmentOutOfRange');
   return { shift, zero_utc: isoAt(receipt ? audioStart(receipt) : zero), receipt, mapped, start, end };
 }
+/**
+ * The parts of a pending line that were actually in the transcription WAV, in seconds of the open recording.
+ * The case can have moved to another folder or period, and its history can have lost the receipt. Offer only
+ * ordinary playback unless the same WAV and SRT range still account for both endpoints.
+ * @param {any} cue
+ * @param {{receipts: any[], recordingId: string, channels: string[], channel: string, same?: any, t0: number, duration: number}} options
+ * @returns {[number, number][]}
+ */
+function joinedParts(cue, options) {
+  if (cue?.timing_review?.reason !== 'srt_join' || cue.srt_source?.method !== 'compact_receipt' || !Array.isArray(options?.receipts)) return [];
+  const { srt_source: source, srt_range: range, start, end } = cue;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(options.duration) || start < 0 || end <= start || end > options.duration
+    || !Array.isArray(range) || range.length !== 2 || range.some(t => !Number.isFinite(t) || Math.abs(Math.round(t * 1000) / 1000 - t) > 1e-9)) return [];
+  const receipt = options.receipts.find(r => r?.version === 2 && r.channel === options.channel
+    && r.audio_file === source.audio_file && r.audio_sha256 === source.audio_sha256);
+  if (!receipt) return [];
+  try {
+    // Use precisely the same cut rounding, recording identity and uncorrected clock as the original import.
+    const a = srtAlignment([{ s: range[0], e: range[1] }], { ...options, receipt, file: source.file, displayTzHours: receipt.display_tz_hours });
+    if (!a.mapped[0].join || !a.receipt || !('time_map' in a.receipt) || (source.zero_source_utc != null && source.zero_source_utc !== a.zero_utc)
+      || Math.abs(a.start - start) > 0.000001 || Math.abs(a.end - end) > 0.000001) return [];
+    const { intervals, sample_rate } = a.receipt.time_map, parts = /** @type {[number, number][]} */ ([]);
+    for (const [first, after] of intervals) {
+      const from = Math.max(start, a.shift + first / sample_rate), to = Math.min(end, a.shift + after / sample_rate);
+      if (from < to) parts.push([from, to]);
+      if (to === end) break;
+    }
+    return parts.length > 1 ? parts : [];
+  } catch { return []; }
+}
 /** How many of the subtitles lie over a line that is there already. @param {{ s: number, e: number }[]} got @param {{ start: number, end: number }[]} existing @param {number} shift */
 function countSrtOverlaps(got, existing, shift) {
   const ranges = /** @type {[number, number][]} */ ([]);
@@ -433,6 +463,6 @@ function create({ $, write, rec, clock, lines }) {
     refreshLanguage,
   };
 }
-const api = { create, namedSound, compactName, parseSrt, readSrtFile, validateTranscriptionReceipt, srtAlignment, countSrtOverlaps };
+const api = { create, namedSound, compactName, parseSrt, readSrtFile, validateTranscriptionReceipt, srtAlignment, joinedParts, countSrtOverlaps };
 if (inNode) module.exports = api; else root.VDRSrt = api;
 })(typeof self !== 'undefined' ? self : this);
