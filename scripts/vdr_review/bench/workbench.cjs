@@ -113,6 +113,10 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     async play(){this.paused=false;this.fire('playing')},pause(){this.paused=true}});
   // Where the panels stand is browser layout, which this shell does not have.
   VDRLayout.init=()=>({reveal(){},back(){}});
+  // Observe the real panel's load state without changing how it selects or reads a picture.
+  const createRadar=VDRRadarView.create;
+  let radar;
+  VDRRadarView.create=deps=>(radar=createRadar(deps));
   vm.runInThisContext(app.slice(app.indexOf('// VDR 核聽工具主程式')),{filename:'main.js'});
   const files=[],pngs=[],n=4;
   function attach({file,path}){
@@ -136,13 +140,17 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
   assert.equal(player.duration,240);
   get('radarDetails').open=true;get('radarDetails').ontoggle();
   get('waveDetails').open=true;get('waveDetails').fire('toggle');
-  const img=get('radarGrid').children[0].children[1];
+  const img=get('radarGrid').children[0].children[1],unit=radar.units[0];
+  assert.equal(unit.img,img);
   const sleep=ms=>new Promise(r=>original.setTimeout(r,ms));
   async function settled() {
     const start=now();await sleep(3);
     for(;;){
-      const s=store.stats();if(!s.activeEnvelopeRequests&&!s.activeDecoders&&!player.seeking&&!img.hidden)break;
-      if(now()-start>25000)throw Error(JSON.stringify(s));
+      // The previous picture stays visible during playback. Even img.src can change before decode() finishes.
+      if(unit.error)throw unit.error;
+      const ready=!img.hidden&&!unit.coming&&!!unit.url&&unit.url===img.src;
+      const s=store.stats();if(!s.activeEnvelopeRequests&&!s.activeDecoders&&!player.seeking&&ready)break;
+      if(now()-start>25000)throw Error(JSON.stringify({...s,pictureReady:ready}));
       await sleep(4);
     }
     if(player.error)throw player.error;
