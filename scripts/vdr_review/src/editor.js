@@ -281,7 +281,7 @@ function save({restoring=false,anyway=false}={}){if(applying)return;
  owed=!cacheWritten&&!anyway&&noRoom>0&&now.length>=noRoom;
  if(!cacheOff&&!cacheWritten&&!owed)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
   // The copy of the lines comes first when there is no room for both.
-  try{localStorage.setItem(KEY,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(KEY,text);}cacheWritten=cacheOK=true;noRoom=0;}
+  try{localStorage.setItem(writeKey,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(writeKey,text);}cacheWritten=cacheOK=true;noRoom=0;}
  catch(e){cacheOK=false;if(e?.name==='QuotaExceededError'){noRoom=now.length;clearTimeout(roomTimer);roomTimer=setTimeout(roomAgain,60000);}}
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
@@ -303,13 +303,18 @@ let resumed=null;const oldProgress=[];
 for(const L of(ctx.legacy||[])){try{const d=JSON.parse(localStorage.getItem(L.key)||'null');if(ReviewState.validProgress(d))oldProgress.push({...L,data:d})}catch(e){}}
 // A copy this version cannot read is put aside before anything is written over it, and offered again when it can be read.
 const REFUSED=KEY+'_refused',LEFT=KEY+'_left',PLACE=KEY+'_at';
-let refused=null;
-try{const text=localStorage.getItem(REFUSED);
- if(text!==null){const raw=JSON.parse(text);refused={raw,data:VDRProject.validateImport(raw,ctx.recordingId,SAME)};
-  if(localStorage.getItem(KEY)===null){localStorage.removeItem(REFUSED);refused=null;localStorage.setItem(KEY,text);}}
-}catch(e){refused=null;}
-let copied=null;
+let refused=null,copied=null,writeKey=KEY;
 try{copied=localStorage.getItem(KEY);}catch(_){cacheOK=false;}   // a browser that keeps nothing: said like a copy that could not be written
+try{const text=localStorage.getItem(REFUSED);
+ if(text!==null){const raw=JSON.parse(text),data=VDRProject.validateImport(raw,ctx.recordingId,SAME);
+  if(copied!==null||!cacheOK)refused={raw,data};
+  else{
+   // With room for only one copy, read and update that one in place.
+   copied=text;
+   try{localStorage.setItem(KEY,text);}catch(e){if(e?.name==='QuotaExceededError')writeKey=REFUSED;else cacheOff=true;}
+   if(!cacheOff&&writeKey===KEY)localStorage.removeItem(REFUSED);
+  }}
+}catch(_){}
 try{const cached=JSON.parse(copied||'null');
  if(cached){const d=VDRProject.validateImport(cached,ctx.recordingId,SAME);
   opened=/^[0-9a-f]{64}$/.test(cached.opened_file)?cached.opened_file:'';
@@ -326,8 +331,8 @@ try{const cached=JSON.parse(copied||'null');
  try{const raw=localStorage.getItem(KEY);
   // One put aside before stays: then this one is left where it is, and nothing is cached this time.
   if(raw!==null&&localStorage.getItem(REFUSED)!==null)cacheOff=true;
-  else if(raw!==null){localStorage.removeItem(KEY);try{localStorage.setItem(REFUSED,raw);}catch(_){localStorage.setItem(KEY,raw);cacheOff=true;}}
- }catch(_){}
+  else if(raw!==null){localStorage.setItem(REFUSED,raw);localStorage.removeItem(KEY);}
+ }catch(_){cacheOff=true;}
 }
 for(const ch of CH)if(!state[ch])state[ch]=[];
 const color=s=>{if(!s)return'#b8c2c0';if(['__proto__','constructor','prototype'].includes(s))return'#7f7f7f';if(!/^#[0-9a-f]{3,8}$/i.test(spkColor[s]||'')){spkColor[s]=PALETTE[Object.keys(spkColor).length%PALETTE.length]}return spkColor[s]};
@@ -1499,7 +1504,11 @@ async function importFile(f,handle=null,generation=null,saving=false){
  }catch(e){if(current()){alert(tr('masterNotLoaded',{message:errorText(e)}));return false;}}
 }
 // The browser copy an earlier start could not read and this one can.
-function forgetRefused(){try{localStorage.removeItem(REFUSED);}catch(_){}}
+function forgetRefused(){
+ if(cacheOff||!cacheOK)return;
+ if(!cacheWritten)save(); // A merge with nothing new may not have written yet.
+ if(cacheWritten)try{localStorage.removeItem(REFUSED);}catch(_){}
+}
 if(refused){
  pendingProject={...refused,handle:null,mark:'',kept:true};staticText(projectFilename,'refusedCopy');
  projectOther.open=false;showProjectPreview();projectPanel.hidden=false;
@@ -1551,7 +1560,7 @@ window.addEventListener('storage',e=>{if(shared||e.newValue===null||e.key!==HAIL
 hail();
 // Removes this recording's browser copies and stops writing new ones until the page is reloaded.
 function caseKeys(){
- const keys=new Set([KEY,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
+ const keys=new Set([KEY,REFUSED,SKEY,LEFT,PLACE,...(ctx.legacy||[]).flatMap(L=>[L.key,L.key+':extra'])]);
  const own=[ctx.recordingId,ctx.keptAs].filter(Boolean).map(id=>'vdrreview4:'+id+':');
  if(ctx.contentId)keys.add('vdrreview4:'+ctx.contentId+'_same');
  for(let i=0;i<localStorage.length;i++){
