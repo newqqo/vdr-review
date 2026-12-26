@@ -373,6 +373,10 @@ def test_the_first_page_follows_the_order_of_the_work():
     assert all(f'id="{name}"' in folded for name in ("wstart", "wend", "tz", "cname")) and "<details open" not in page
 
 
+def test_a_picked_folder_with_150001_entries_loads_its_recording():
+    assert case("largeFolder") == [False, 1, "完成"]
+
+
 def test_the_other_folders_fold_away_once_a_recording_is_chosen():
     # Nothing remembered, the folder just chosen; the next visit on arrival, after a folder without a recording, and after one with a recording.
     assert case("otherFolders") == [None, False, True, True, False]

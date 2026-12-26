@@ -569,6 +569,16 @@ const cases = {
     const two = await open2(minutes(2, ms => [g726('A1', ms), g726('C1', ms), g726log(ms)])), seen = [rows(two)]; two.page.VDRI18n.setLocale('en'); seen.push(rows(two));
     return { two: seen, one: rows(await open2(recorded(2))) };
   },
+  // More entries than can be passed as arguments in one call. The only recording comes after all the unrelated files.
+  async largeFolder() {
+    const p = open({ local: remembered() }), root = folder([g726('A1', T)]);
+    root.entries = async function* () {
+      for (let i = 0; i < 150000; i++) yield ['note' + i + '.txt', { kind: 'file' }];
+      yield* this.inside;
+    };
+    await p.choose(root);
+    return [!!p.$('loadbtn').disabled, p.S.cls?.audio.A1?.length, await p.load()];
+  },
   // The folders of earlier visits are in view on arrival and fold away once one with a recording is chosen, also on the very first visit.
   async otherFolders() {
     const local = remembered(), out = [], seen = async p => { await wait(5); out.push(p.$('recentFolders').hidden ? null : !!p.$('recentFolders').open); };

@@ -38,6 +38,28 @@ const CASES = {
     const t = tree(d, 200); t.walk().catch(() => {}); await settle(400);
     return { same: [out.last, out.any].map(x => JSON.stringify(x) === JSON.stringify(out.first)), entries: out.first[0].slice(0, 12), counts: out.first[1].slice(0, 5), opened: out.first[2].slice(0, 7), ahead: t.opened.length };
   },
+  // A nearly full window followed by one folder much wider than the window. Replies come in reverse order.
+  async wideFolder() {
+    const run = async bad => {
+      const d = disk('last'), counts = [], opened = [];
+      const dir = (name, n, child) => ({ name, kind: 'directory', async *entries() {
+        for (let i = 0; i < n; i++) yield [i + '.dat', { kind: 'file', async getFile() {
+          opened.push(name + '/' + i + '.dat'); await d.ask();
+          if (bad && name === 'wide' && i === 0) throw Error('lost');
+          return { size: i, lastModified: 1 };
+        } }];
+        yield ['skip.txt', { kind: 'file' }];
+        if (child) yield [child.name, child];
+      } });
+      const root = dir('root', 63, dir('wide', 200, dir('end', 1)));
+      const walk = VDRLocal.walkFolder(root, p => p.endsWith('.dat'), n => counts.push(n));
+      if (bad) return [await failure(walk), d.peak, d.asked, counts];
+      const entries = await walk;
+      return [d.peak, counts, entries.filter(e => !e.file).map(e => e.path), entries.filter(e => e.file).map(e => e.size),
+        entries.filter(e => e.file).every((e, i) => e.path.endsWith(opened[i]) && e.path.endsWith('/' + e.size + '.dat'))];
+    };
+    return { ok: await run(false), lost: await run(true) };
+  },
   // The first folder with an error decides, however early a later one fails. As soon as one has failed nothing more is asked for: the number asked is told.
   async folderErrors() {
     const run = async (...bad) => { const d = disk('last'), t = tree(d, 60, bad), counts = [], message = await failure(t.walk(n => counts.push(n))), asked = t.opened.length; await settle(); return [message, counts, asked, t.opened.length - asked]; };
