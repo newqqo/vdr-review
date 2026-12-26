@@ -77,6 +77,17 @@ def verify(browser, html: Path, folder: Path) -> dict:
         seek(page, t0 + 20_000)
         steady = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         assert "12.0" in steady[0] and "45.0" in steady[1], steady
+        # Each step in the same audio chunk updates the map immediately, once per button press (#587).
+        steps = page.evaluate("""() => {
+          const {player, ship} = __vdrReview, moves = [], moved = () => moves.push(player.currentTime);
+          ship.on('move', moved);
+          try {
+            document.querySelector('[data-j="3"]').click();
+            document.querySelector('[data-j="-3"]').click();
+          } finally { ship.off('move', moved); }
+          return moves;
+        }""")
+        assert steps == [23, 20], steps
         seek(page, t0 + 70_000)
         turning = [page.locator(s).text_content() for s in ("#vsog", "#vhdg")]
         # The last heading sentence before 70 s is the one at 69.16 s.
