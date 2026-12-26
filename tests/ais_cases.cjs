@@ -73,6 +73,18 @@ const cases = {
       ...recs(40, addressed(200000101, 200000102, 'SYNTHETIC REPLY'), 'VDO')]);
     return V.eventsInWindow(d.texts.sort((a, b) => a.t - b.t), 0, 300000).map(e => [e.t / 1000, e.kind, e.sentence, e.tag, e.text, e.count, e.last / 1000]);
   },
+  identity() {
+    const id = 200000101, read = (...rows) => V.decodeAis(rows.flat()).ownIdentity;
+    const details = (name, imo, kind = 'VDO') => recs(1, head(5, id) + '00' + bits(imo, 30) + bits(0, 42) + text(name, 20) + bits(0, 192), kind);
+    const other = details('SYNTHETIC OTHER', 9000001, 'VDM'), position = recs(0, ship(id, 7, 8), 'VDO');
+    const own = details('SYNTHETIC OWN', 9000000), different = recs(2, ship(200000102, 7, 8), 'VDO');
+    const bad = own.map(r => ({ ...r, s: r.s.slice(0, -2) + (r.s.endsWith('00') ? '01' : '00') }));
+    return { traffic: read(other), incomplete: read(own[0]), bad: read(bad), position: read(position, other),
+      full: read(position, own, details('', 0), other), mixed: read(own, different, position),
+      renamed: read(own, details('SYNTHETIC NEW', 0), own), changed: read(own, details('', 9000001)),
+      reserved: read(details('', 10000000)), classB: read(recs(0, head(24, id) + '00' + text('SYNTHETIC B', 20), 'VDO')),
+      extended: read(recs(0, head(19, id) + bits(0, 105) + text('SYNTHETIC B', 20) + bits(0, 49), 'VDO')) };
+  },
   // The own ship's messages say when the position was typed in, estimated or is not there; those of others are left out.
   own() {
     const seconds = [10, 60, 61, 62, 63, 20], d = V.decodeAis([...seconds.flatMap((s, i) => recs(i * 10, ship(200000101, 7, 8, s), 'VDO')), ...recs(60, ship(200000101, 91, 181, 60), 'VDO'),

@@ -11,7 +11,13 @@ h1{font-size:18px;margin:0;letter-spacing:.02em}
 .app-header summary::before{display:none}
 #nightMode[aria-pressed=true]{color:#ffd98a}
 .sessionbar{border-left:1px solid #456071;padding-left:14px;gap:12px;flex:1;min-width:130px}
-#sessioninfo{min-width:0;max-width:460px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#d4e5ef}
+#sessionDetails{position:relative;min-width:0;max-width:540px}
+#sessionDetails>summary{padding:0 3px;font-size:12.5px;line-height:16px;gap:3px}
+#sessionDetails>summary::before{display:block;order:1;flex:none;margin-inline:3px}
+#sessionDetails>summary>span{min-width:0}
+#sessioninfo,#ownShip{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#sessioninfo{color:white}
+#sessionDetails .layout-pop{color:var(--fg);width:max-content;max-width:min(500px,60vw);padding:10px 14px;overflow-wrap:anywhere}
 #changeSource{color:#95e1dc;white-space:nowrap}
 .layout-actions{margin-left:auto}
 #layoutMenu{position:relative}

@@ -58,6 +58,18 @@ def test_a_safety_message_heard_on_two_inputs_is_one_event():
         [200, "ais", "VDM", "002000001", "SYNTHETIC NOTICE 1", 1, 200]]
 
 
+def test_own_ship_identity_uses_only_complete_own_reports_and_never_mixes_ships():
+    r = case("identity")
+    assert r["traffic"] is r["incomplete"] is r["bad"] is None
+    number = {"mmsi": "200000101", "name": "", "imo": 0, "conflict": False}
+    assert r["position"] == r["reserved"] == number
+    assert r["full"] == dict(number, name="SYNTHETIC OWN", imo=9000000)
+    assert r["mixed"] == {"conflict": True}
+    assert r["renamed"] == dict(number, imo=9000000, conflict=True)
+    assert r["changed"] == dict(number, name="SYNTHETIC OWN", conflict=True)
+    assert r["classB"] == r["extended"] == dict(number, name="SYNTHETIC B")
+
+
 def test_the_own_position_says_when_it_is_no_satellite_fix():
     r = case("own")
     told = lambda t, before, now: [t, "fix", "AI", 3, "VDO", before, now]
