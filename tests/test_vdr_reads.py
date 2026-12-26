@@ -28,6 +28,15 @@ def test_folders_are_opened_ahead_and_handed_on_in_their_order():
     assert 50 < r["ahead"] <= 66      # while the first file is awaited; two more folders would be 70
 
 
+def test_a_wide_folder_shares_the_64_open_slots_and_reports_only_when_complete():
+    r = case("wideFolder")
+    peak, counts, skipped, sizes, ordered = r["ok"]
+    assert peak == 64 and counts == [64, 265, 267]
+    assert skipped == ["root/skip.txt", "root/wide/skip.txt", "root/wide/end/skip.txt"]
+    assert ordered and sizes == [*range(63), *range(200), 0]
+    assert r["lost"] == ["lost", 64, 64, [64]]
+
+
 def test_the_first_folder_with_an_error_decides_and_nothing_more_is_asked_for():
     r = case("folderErrors")
     # The error, the counts before it, how many of the 122 files had been asked for by then, and how many more afterwards.

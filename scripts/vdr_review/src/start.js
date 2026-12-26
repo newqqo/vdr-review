@@ -374,7 +374,9 @@
             continue;
           }
           const before = entries.length;
-          entries.push(...await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { stillChosen(selection); text('dirsum', 'listingFolder', { count: before + count }); }));
+          const listed = await VDRLocal.walkFolder(failed, VDR.listedPath, (count) => { stillChosen(selection); text('dirsum', 'listingFolder', { count: before + count }); });
+          // A folder can have more entries than the browser allows arguments in a single call.
+          for (const entry of listed) entries.push(entry);
         }
       }
       catch (e) {

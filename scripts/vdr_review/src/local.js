@@ -201,32 +201,36 @@ async function walkFolder(handle, isRecognized, onCount) {
     const file = await child.getFile();
     return { path, file, size: file.size, modified: file.lastModified };
   }
-  // The files of one folder together, whatever their number. They are handed on once those of the folders before are.
-  function open(files, prefix) {
-    const others = [], looks = [];
-    for (const [name, child] of files) {
-      const path = prefix + '/' + name;
-      if (isRecognized(path)) looks.push(look(path, child));
-      else others.push({ path, file: null, size: null });
-    }
-    const before = delivered, found = Promise.all(looks);
-    opening += looks.length;
+  function open(batch, others, last) {
+    const before = delivered, found = Promise.all(batch.map(([path, child]) => look(path, child)));
+    opening += batch.length;
     delivered = (async () => {
       await before;
       const opened = await found;
       opening -= opened.length;
       for (const e of others) entries.push(e);
       for (const e of opened) entries.push(e);
-      if (onCount) onCount(entries.length);
+      if (last && onCount) onCount(entries.length);
     })();
     found.catch(stop); delivered.catch(stop);
     turns.push(delivered);
   }
   async function walk({ files, dirs }, prefix, depth) {
-    // After a file that cannot be opened, or a report that stops the walk, nothing further is asked for: the first
-    // folder with an error ends it here.
-    while (turns.length && (failed || opening >= OPENED_AHEAD)) await turns.shift();
-    open(files, prefix);
+    const others = [], wanted = [];
+    for (const [name, child] of files) {
+      const path = prefix + '/' + name;
+      if (isRecognized(path)) wanted.push([path, child]);
+      else others.push({ path, file: null, size: null });
+    }
+    // Even one folder can exceed the remaining slots. List the other names first and report once per folder, including empty ones.
+    let start = 0;
+    do {
+      // A failed open or a stop in onCount ends the walk at the first error in delivery order.
+      while (turns.length && (failed || opening >= OPENED_AHEAD)) await turns.shift();
+      const end = Math.min(wanted.length, start + OPENED_AHEAD - opening);
+      open(wanted.slice(start, end), start ? [] : others, end === wanted.length);
+      start = end;
+    } while (start < wanted.length);
     if (depth >= 12) return;
     // The parent consumes and releases one slot before descending,
     // so every level has room for at least its current child.

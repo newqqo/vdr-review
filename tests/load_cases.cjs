@@ -560,14 +560,53 @@ const cases = {
     // By its files alone: the browser keeps the index, but no folder.
     const plain = { saved: new Map(), local: remembered() }, byFiles = p => p.pick(files), kept = [await visit(byFiles, day, {}, plain)];
     plain.saved.set(...copy(/([0-9a-f]{64}):2030-01-01_at/.exec([...plain.saved.keys()].join())[1], '2030-01-02T03:04:05.000Z')); kept.push(await visit(byFiles, () => {}, {}, plain));
-    const p = open(plain); await wait(5); p.$('clearCaches').onclick(); await wait(20);
+    const p = open(plain); await wait(5); await p.$('clearCaches').onclick();
     return { first, again, dropped, typed, replaced, kept, cleared: [p.$('cachemsg').textContent, plain.saved.size], anew: (await visit(byFiles, () => {}, {}, plain))[0] };
+  },
+  // Leave during a seek. Its read finishes only after the next page has cleared the saved place.
+  async leaveSeeking() {
+    const visit = async (persisted, fail) => {
+      const p = open(); await p.pick(recorded(3)); await p.load();
+      const { store, player } = p.page.__vdrReview, read = store.readRange, events = [];
+      const part = await read('A1', 60, 120);
+      let finish;
+      store.readRange = () => new Promise((resolve, reject) => { finish = () => fail ? reject(new Error('read failed')) : resolve(part); });
+      for (const type of ['seeked', 'pause', 'error']) player.addEventListener(type, () => events.push(type));
+      const pending = player.prepare(70);
+      store.readRange = read;
+      for (const f of p.hook.on.pagehide) f({ persisted });
+      const place = [...p.saved.keys()].find(k => k.endsWith('_at')), left = JSON.parse(p.saved.get(place)).t;
+      if (!persisted) await open({ saved: p.saved }).$('clearCaches').onclick();
+      finish(); await pending.catch(() => {});
+      if (persisted) {
+        const back = () => { for (const f of p.hook.on.pageshow || []) f({ persisted: true }); };
+        back(); await player.play(); const resumed = [left, player.currentTime, player.paused];
+        player.pause();
+        for (const f of p.hook.on.pagehide) f({ persisted });
+        await open({ saved: p.saved }).$('clearCaches').onclick();
+        back(); await player.play(); player.pause();
+        for (const f of p.hook.on.pagehide) f({ persisted });
+        return [...resumed, p.saved.has(place)];
+      }
+      return [left, p.saved.has(place), events];
+    };
+    return { failed: await visit(false, true), done: await visit(false, false), back: await visit(true, false) };
   },
   // The menu of channels: with more than one, its last row says where several are heard together. It is no channel, and it follows the language.
   async channelMenu() {
     const open2 = async files => { const p = open(); await p.pick(files); await p.load(); return p; }, rows = p => p.$('ch').own.map(o => [o.tag, o.value, o.label]);
     const two = await open2(minutes(2, ms => [g726('A1', ms), g726('C1', ms), g726log(ms)])), seen = [rows(two)]; two.page.VDRI18n.setLocale('en'); seen.push(rows(two));
     return { two: seen, one: rows(await open2(recorded(2))) };
+  },
+  // More entries than can be passed as arguments in one call. The only recording comes after all the unrelated files.
+  async largeFolder() {
+    const p = open({ local: remembered() }), root = folder([g726('A1', T)]);
+    root.entries = async function* () {
+      for (let i = 0; i < 150000; i++) yield ['note' + i + '.txt', { kind: 'file' }];
+      yield* this.inside;
+    };
+    await p.choose(root);
+    return [!!p.$('loadbtn').disabled, p.S.cls?.audio.A1?.length, await p.load()];
   },
   // The folders of earlier visits are in view on arrival and fold away once one with a recording is chosen, also on the very first visit.
   async otherFolders() {

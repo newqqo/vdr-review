@@ -345,6 +345,13 @@ def test_a_folder_chosen_again_goes_on_like_the_day_before():
     assert r["cleared"] == ["已清除 1 份案件暫存和 0 個記住的資料夾", 0] and r["anew"] == r["first"][0]
 
 
+def test_leaving_during_a_seek_keeps_the_place_once_and_respects_the_back_forward_cache():
+    r = case("leaveSeeking")
+    assert r["failed"] == r["done"] == [70, False, []]
+    # Going back still plays. If a second visit cleared the copies in between, going forward must not put the place back.
+    assert r["back"] == [70, 70, False, False]
+
+
 def test_the_channel_menu_says_where_several_channels_are_heard_together():
     r = case("channelMenu")
     channels = [["option", "A1"], ["option", "C1"]]
@@ -371,6 +378,10 @@ def test_the_first_page_follows_the_order_of_the_work():
     assert re.findall(r'<(?:button|input|select)\b[^>]*? id="(\w+)"', in_sight) == ["fdirBtn", "fdir", "evtdate", "evt", "span", "allRecording"]
     folded = page[page.index("ui.customWindow"):at("loadbtn")]
     assert all(f'id="{name}"' in folded for name in ("wstart", "wend", "tz", "cname")) and "<details open" not in page
+
+
+def test_a_picked_folder_with_150001_entries_loads_its_recording():
+    assert case("largeFolder") == [False, 1, "完成"]
 
 
 def test_the_other_folders_fold_away_once_a_recording_is_chosen():
