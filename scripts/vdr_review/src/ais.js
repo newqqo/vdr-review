@@ -39,6 +39,9 @@
   // ITU-R M.1371). Without that its time may be anything (in one export: a day out, spread over a minute). The message
   // carries whole seconds. A repeated message (repeat indicator above 0) is late and does not count.
   const mmsi9 = (value) => String(value).padStart(9, '0');
+  // Only vessel VDO reports identify the own ship. The shared target tables also accept
+  // VDM, including reports with the same number. A disagreement stays unresolved.
+  const consistent = (before, value) => before === null || (before && value && before !== value) ? null : before || value;
   // 回傳 {positions:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null,own]]}, statics:{mmsi:{name,callsign,A,B,C,D,own}}, ownMmsi}
   function decodeAis(records, pause, checks, inventory = false) {
     return collectSeries(aisSteps(records, checks, inventory), pause);
@@ -49,6 +52,12 @@
     const stations = { aid: {}, base: {}, sar: {} }, texts = [], details = {};
     const shore = new Map();
     const ownCount = {};
+    let ownId = '', ownName = '', ownImo = 0;
+    function identify(id, name = '', imo = 0) {
+      ownId = consistent(ownId, id);
+      if (name) ownName = consistent(ownName, name);
+      if (imo >= 1000000 && imo <= 9999999) ownImo = consistent(ownImo, imo);
+    }
     let count = 0;
     for (const r of records) {
       if (++count % 2048 === 0) yield;
@@ -109,14 +118,19 @@
       } else if (layout === 'static' && b.length >= 420) {
         st[mmsi] = Object.assign(st[mmsi] || {}, { name: T(b, 112, 120), callsign: T(b, 70, 42), A: U(b, 240, 9), B: U(b, 249, 9), C: U(b, 258, 6), D: U(b, 264, 6), own });
         const more = details[mmsi] ||= {}, imo = U(b, 40, 30), kind = U(b, 232, 8), destination = T(b, 302, 120);
+        if (own) identify(mmsi, st[mmsi].name, imo);
         if (imo) more.imo = imo;
         if (kind) more.type = kind;
         const said = more.destinations ||= [];
         if (said.length ? said[said.length - 1][1] !== destination : destination) said.push([r.t, destination]);
       } else if (layout === 'parts' && b.length >= 160) {
         const d = st[mmsi] ||= { own };
-        if (U(b, 38, 2) === 0) d.name = T(b, 40, 120);
+        if (U(b, 38, 2) === 0) {
+          d.name = T(b, 40, 120);
+          if (own) identify(mmsi, d.name);
+        }
         else if (U(b, 38, 2) === 1 && b.length >= 168) {
+          if (own) identify(mmsi);
           d.callsign = T(b, 90, 42);
           // 母船的附屬艇（MMSI 98 開頭）在這一段送的是母船的 MMSI，不是尺寸。
           if (!/^98/.test(mmsi9(mmsi))) Object.assign(d, { A: U(b, 132, 9), B: U(b, 141, 9), C: U(b, 150, 6), D: U(b, 156, 6) });
@@ -144,6 +158,7 @@
         }
       }
       if (own && (layout === 'A' || layout === 'B') && b.length >= 168) {
+        if (mt !== 19 || b.length >= 312) identify(mmsi, mt === 19 ? T(b, 143, 120) : '');
         // 時間欄 61 手動輸入、62 推算、63 定位設備不可用；沒有船位（經緯度 181／91）就是無定位。
         const second = U(b, layout === 'A' ? 137 : 133, 6), known = pos[mmsi]?.length > previousCount;
         const state = !known ? 'none' : { 61: 'manual', 62: 'estimated', 63: 'none' }[second] || 'ok';
@@ -162,7 +177,9 @@
     // The reference is the first one: direct, a right date before one with a GPS week rollover, then the most messages.
     shoreTimes.sort((a, b) => +b.direct - +a.direct || +!!a.rollover_weeks - +!!b.rollover_weeks || b.n - a.n || (a.mmsi < b.mmsi ? -1 : 1));
     const ownMmsi = Object.entries(ownCount).sort((a, c) => c[1] - a[1])[0]?.[0] || null;
-    return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
+    const ownIdentity = ownId === '' ? null : ownId === null ? { conflict: true } :
+      { mmsi: mmsi9(ownId), name: ownName || '', imo: ownImo || 0, conflict: ownName === null || ownImo === null };
+    return { positions: pos, statics: st, details, stations, shoreTimes, texts, ownMmsi, ownIdentity, ownFixes: ownFixes.filter(r => r.mmsi === ownMmsi).sort((a, b) => a.t - b.t),
       fixChanges: fixChanges(ownStates.filter(r => r.mmsi === ownMmsi).map(({ mmsi, ...r }) => r)),
       ...(coverage ? { coverage } : {}) };
   }

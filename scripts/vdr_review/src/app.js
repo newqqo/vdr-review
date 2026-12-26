@@ -740,14 +740,28 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   const ownM = ais.ownMmsi;
   const ownSt = ownM ? ais.statics[ownM] : null;
   const NAME = (name || (ownSt && ownSt.name) || 'VDR').replace(/[\\/:*?"<>|]/g, '_');
-  document.title = tr('documentTitle', { name: NAME });
   // 無本船 MMSI 時以來源分鐘檔雜湊區分，避免不同船都叫 VDR 而接上同一份進度。
   const SHIP = ownM || NAME, DAY = fmtDT(W0).slice(0, 10);
   const KEY = ReviewState.copyKey(() => localStorage, S.keptAs, DAY);
   let editor = null;
   let exportHistory = [];
-  $('sessioninfo').textContent = NAME + ' · ' + fmtDT(W0).slice(0, 10);
-  const sessionTitle = () => { document.title = tr('documentTitle', { name: NAME }); $('sessioninfo').title = tr('sourceTitle', { start: fmtDT(W0), end: fmtDT(W1), zone: (TZ >= 0 ? '+' : '') + TZ / 3600, identity: S.identity }); };
+  // The case name used by saved work and exports stays separate from the ship's own AIS reports.
+  const ownInfo = ais.ownIdentity, heading = name ? NAME : ownInfo?.name || 'VDR';
+  function sessionTitle() {
+    const start = fmtDT(W0), end = fmtDT(W1), zone = (TZ >= 0 ? '+' : '') + TZ / 3600;
+    document.title = tr('documentTitle', { name: heading });
+    rawText('sessioninfo', heading + ' · ' + start + ' – ' + (end.startsWith(DAY) ? end.slice(11) : end));
+    $('sessioninfo').title = tr('sourceTitle', { start, end, zone, identity: S.identity });
+    rawText('sessionName', heading);
+    rawText('sessionTime', tr('session.period') + ' · ' + start + ' – ' + end + ' UTC' + zone);
+    $('ownShip').hidden = $('sessionShip').hidden = !ownInfo;
+    if (ownInfo) {
+      const shown = [tr(ownInfo.conflict ? 'session.conflict' : 'session.own'), ownInfo.name !== heading && ownInfo.name,
+        ownInfo.mmsi && 'MMSI ' + ownInfo.mmsi, ownInfo.imo && 'IMO ' + ownInfo.imo].filter(Boolean).join(' · ');
+      rawText('ownShip', shown);
+      rawText('sessionShip', shown);
+    }
+  }
   sessionTitle();
   const legacy = []; // 舊版依時段起點分開存：vdrreview:<船>:<ISO>
   try {

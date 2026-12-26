@@ -706,6 +706,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         assert page.locator("#loadpane").is_hidden()
         assert page.locator("#mapPanel").is_visible()
         assert "2026-10-23" in page.locator("#sessioninfo").inner_text()
+        assert page.locator("#ownShip").is_hidden(), "No own AIS report in this recording"
         page.wait_for_function("document.getElementById('au').duration > 59")
         # The playing begins at the accident time.
         assert page.locator("#clock").inner_text().startswith("17:00:30"), page.locator("#clock").inner_text()

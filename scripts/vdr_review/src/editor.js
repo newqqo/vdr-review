@@ -649,7 +649,7 @@ function justHeard(){
 }
 function togglePlay(){if(au.paused){au.play()}else{au.pause()}}
 // Esc first closes an open menu, panel or help sheet; only then does it pause or resume.
-const OPEN_PANELS='details.popover[open],#layoutMenu[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#exportOptions[open],#importOptions[open]';
+const OPEN_PANELS='details.popover[open],#layoutMenu[open],#sessionDetails[open],.area-menu[open],#seekLegend[open],#soundBox[open],#radarAbout[open],#about[open],#exportOptions[open],#importOptions[open]';
 function closeOpenPanels(){const focus=document.activeElement;let closed=false;
  for(const d of document.querySelectorAll?.(OPEN_PANELS)||[]){if(d.open!==true)continue;if(d.contains?.(focus))d.querySelector('summary')?.focus();d.open=false;closed=true;}
  const tc=$('tcpanel');if(tc?.hidden===false){if(tc.contains?.(focus))$('tcbtn')?.focus();$('tcbtn')?.click();closed=true;}

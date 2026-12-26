@@ -48,6 +48,15 @@ def verify(browser, html: Path, folder: Path) -> dict:
         page.locator("#fdir").set_input_files(str(folder))
         summary = finish_load(page)
         assert "FURUNO 分檔匯出" in summary and f"{SAMPLE.BLOCKS} 個區塊" in summary, summary
+        # The header shows the two-part own report, even though the track comes from GPS.
+        title = page.locator("#sessionDetails > summary")
+        for expected in (SAMPLE.OWN_NAME, f"MMSI {SAMPLE.OWN_MMSI}", f"IMO {SAMPLE.OWN_IMO}", "16:00:00", "16:02:00"):
+            assert expected in title.inner_text(), title.inner_text()
+        title.press("Enter")
+        details = page.locator("#sessionDetails .layout-pop")
+        assert details.is_visible() and "UTC+8" in details.inner_text()
+        title.press("Escape")
+        assert not details.is_visible() and page.evaluate("__vdrReview.player.paused")
         labels = page.eval_on_selector_all("#ch option", "o => o.map(x => x.textContent)")
         assert len(labels) == 2 and any("Synthetic wheelhouse center" in t for t in labels), labels
         result["channels"] = labels

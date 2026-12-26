@@ -105,6 +105,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 - When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
+- After loading, press the case name or date at the top for the full start and end times and time zone (VDR time). "Own ship AIS" shows the name, MMSI and IMO number when present in the ship's own recorded messages (VDO). It stays hidden without these reports. Nearby traffic never supplies missing details. If reports disagree, only consistent fields are shown.
 
 ## Playback and timeline
 

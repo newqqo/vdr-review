@@ -52,6 +52,8 @@ SPEECH = {
                (44.0, 2.0, 115), (46.8, 1.0, 140), (58.0, 3.0, 190), (70.0, 1.8, 115), (82.0, 2.5, 140), (97.0, 2.2, 115),
                (100.5, 1.2, 140), (110.0, 2.6, 190)),
 }
+# Own AIS type 5. The invented IMO field deliberately has no valid ship check digit.
+OWN_MMSI, OWN_NAME, OWN_IMO = 200000100, "SYNTHETIC OWN SHIP", 9000000
 # AIS targets: (MMSI, name, call sign, bearing deg and range nm from own ship at T0, course, speed kn, status, length, beam).
 # All pass within 3 km, so the tool offers each of them as the other vessel.
 TARGETS = ((200000101, "SYNTHETIC ALPHA", "SYN0101", 80, 1.6, 290, 10.0, 0, 120, 20),
@@ -173,15 +175,18 @@ def ais_position(target: tuple, s: float) -> str:
     return FX.nmea(f"!AIVDM,1,1,,A,{payload},{fill}")
 
 
-def ais_static(target: tuple, seq: int) -> list[str]:
-    """Message type 5 in two !AIVDM sentences."""
-    mmsi, name, call, length, beam = target[0], target[1], target[2], target[8], target[9]
-    bits = (_bits(5, 6) + _bits(0, 2) + _bits(mmsi, 30) + _bits(0, 2) + _bits(0, 30) + _text(call, 7) + _text(name, 20)
+def ais_static(target: tuple | None, seq: int) -> list[str]:
+    """Message type 5 in two sentences, !AIVDO for own ship and !AIVDM for traffic."""
+    if target is None:
+        kind, mmsi, name, call, length, beam, imo = "VDO", OWN_MMSI, OWN_NAME, "SYN0100", 0, 0, OWN_IMO
+    else:
+        kind, mmsi, name, call, length, beam, imo = "VDM", target[0], target[1], target[2], target[8], target[9], 0
+    bits = (_bits(5, 6) + _bits(0, 2) + _bits(mmsi, 30) + _bits(0, 2) + _bits(imo, 30) + _text(call, 7) + _text(name, 20)
             + _bits(70, 8) + _bits(length * 2 // 3, 9) + _bits(length - length * 2 // 3, 9) + _bits(beam // 2, 6)
             + _bits(beam - beam // 2, 6) + _bits(1, 4) + _bits(1, 4) + _bits(2, 5) + _bits(12, 5) + _bits(0, 6)
             + _bits(85, 8) + _text("SYNTHETIC PORT", 20) + _bits(0, 1) + _bits(0, 1))
     payload, fill = _armor(bits)
-    return [FX.nmea(f"!AIVDM,2,1,{seq},A,{payload[:60]},0"), FX.nmea(f"!AIVDM,2,2,{seq},A,{payload[60:]},{fill}")]
+    return [FX.nmea(f"!AI{kind},2,1,{seq},A,{payload[:60]},0"), FX.nmea(f"!AI{kind},2,2,{seq},A,{payload[60:]},{fill}")]
 
 
 def ais_buoy() -> str:
@@ -247,6 +252,8 @@ def serial(block: int, first_line: int) -> tuple[bytes, int]:
                     add(ms + 600 + 10 * n, "c", 3, line)
         if sec % 10 == 5:
             add(ms + 700, "c", 3, ais_base(sec))
+    for n, line in enumerate(ais_static(None, 0)):
+        add((T0 + 1) * 1000 + 600 + 10 * n, "c", 3, line)
     add((T0 + 4) * 1000 + 750, "c", 3, ais_buoy())
     add((T0 + 112) * 1000 + 750, "c", 3, ais_safety())
     # The engine telegraph order at 45 s and its answer-back 1.5 s later; a CPA alarm raised, acknowledged, cleared.
@@ -284,7 +291,7 @@ def configure() -> bytes:
         params = [("Active", "true"), ("Brand", "SYNTHETIC"), ("Type No.(Equipment Name)", f"SYN-{cat[:3].upper()}{cid}"),
                   ("Data Name", name), ("Equipment Category", category)] + ([("No", name)] if cat == "ImageRecordSetting" else [])
         other[cat] = other.get(cat, "") + channel(cid, params)
-    vessel = channel(1, [("Vessel Name", "SYNTHETIC SAMPLE SHIP")])
+    vessel = channel(1, [("Vessel Name", OWN_NAME)])
     xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<config>\n' + section("Sensor", other["Sensor"])
            + section("ImageRecordSetting", other["ImageRecordSetting"]) + section("Audio", audio)
            + section("Serial", other["Serial"]) + section("Vessel", vessel) + "</config>\n")
@@ -531,7 +538,8 @@ To try it:
 2. Open the tool in Chrome or Edge: https://newqqo.github.io/vdr-review/ or the offline HTML file.
 3. Press "Choose VDR folder", choose the folder SYNTHETIC_SAMPLE_FURUNO, then press "Load recording".
    The browser calls this an upload, but the files never leave your computer.
-4. Play, open "Radar / ECDIS screens", "Events" and "Data check", and type a few lines in the typing box.
+4. Press the ship name at the top for the time range and the sample's fictional MMSI and IMO number.
+5. Play, open "Radar / ECDIS screens", "Events" and "Data check", and type a few lines in the typing box.
 
 The two minutes (08:00 to 08:02 UTC; the tool shows your computer's time zone) contain: a VHF channel and a
 bridge microphone channel; the own ship on autopilot at 045 deg, 12 kn, switching to hand steering and turning
@@ -551,7 +559,8 @@ VDR 核聽工具：合成範例
 2. 用 Chrome 或 Edge 開啟工具：https://newqqo.github.io/vdr-review/ 或離線版 HTML。
 3. 按「選擇 VDR 資料夾」，選 SYNTHETIC_SAMPLE_FURUNO 資料夾，再按「開始載入」。瀏覽器顯示的「上傳」只是
    授權讀取，檔案不會離開電腦。
-4. 播放，開啟「雷達／電子海圖（ECDIS）」、「事件」與「資料檢核」，並在打字框輸入幾句試試。
+4. 按上方船名，查看載入時段與範例裡虛構的 MMSI 和 IMO 編號。
+5. 播放，開啟「雷達／電子海圖（ECDIS）」、「事件」與「資料檢核」，並在打字框輸入幾句試試。
 
 這兩分鐘（UTC 08:00～08:02，工具依電腦的時區顯示，臺灣是 16:00～16:02）包含：VHF 與駕駛台麥克風兩個聲道；
 本船以自動舵 045 度、12 節航行，改手操舵並右轉到 080 度；俥鐘由全速前進改為半速前進；CPA/TCPA 警報發生、

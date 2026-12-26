@@ -85,7 +85,7 @@ def test_every_sentence_is_valid_and_every_identity_made_up(files):
             x ^= ord(ch)
         assert f"{x:02X}" == checksum, sentence
         seen.add(body[2:5] if sentence[0] == "$" else body[:5])
-        if sentence.startswith("!AIVDM"):
+        if sentence.startswith(("!AIVDM", "!AIVDO")):
             f = body.split(",")
             if f[1] == "1":
                 bits = unarmor(f[5], int(f[6]))
@@ -100,8 +100,13 @@ def test_every_sentence_is_valid_and_every_identity_made_up(files):
                 if f[2] == f[1]:
                     bits = unarmor(parts.pop(f[3]), int(f[6]))
                     assert len(bits) == 424 and int(bits[:6], 2) == 5
-                    static[int(bits[8:38], 2)] = sixbit(bits[112:232])
-    assert {"RMC", "ZDA", "HDT", "ROT", "RSA", "HTD", "RPM", "ETL", "DPT", "MWV", "ALR", "AIVDM"} <= seen, seen
+                    number, name = int(bits[8:38], 2), sixbit(bits[112:232])
+                    if f[0] == "AIVDO":
+                        assert (number, name, int(bits[40:70], 2)) == (SAMPLE.OWN_MMSI, SAMPLE.OWN_NAME, SAMPLE.OWN_IMO)
+                    else:
+                        static[number] = name
+    assert not parts
+    assert {"RMC", "ZDA", "HDT", "ROT", "RSA", "HTD", "RPM", "ETL", "DPT", "MWV", "ALR", "AIVDM", "AIVDO"} <= seen, seen
     assert static == {t[0]: t[1] for t in SAMPLE.TARGETS}
     assert stations == {4: 168, 14: SAMPLE.SAFETY_TEXT, 21: SAMPLE.BUOY[1]}
     assert all(name.startswith("SYNTHETIC ") for name in static.values())
