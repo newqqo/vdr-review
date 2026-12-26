@@ -194,6 +194,25 @@ def exercise(browser, html: Path, source: Path) -> None:
         assert bundle.value.failure() is None
         inspect_handoff(bundle.value.path(), saved["recording_id"])
         assert len(downloads) == 3 and not requests and not errors, (downloads, requests, errors)
+
+        # A note just outside this period goes into the case file. Both ways of cancelling return focus to
+        # the export button. The next press must ask again, without a download or an audio export in between.
+        page.locator("#events").evaluate("""e => {
+            e.value += '\\n' + new Date(__vdrReview.W1 + 1000).toISOString() + ' Synthetic later note';
+            e.dispatchEvent(new Event('input', {bubbles: true}));
+        }""")
+        reveal_control(page, "#exBundle")
+        for cancel in ("Escape", "Enter"):
+            page.locator("#exBundle").press("Enter")
+            page.locator("#handoffDialog").wait_for()
+            assert page.evaluate("document.activeElement.id") == "closeHandoff"
+            assert page.locator("#handoffPreview .audit-state li").all_inner_texts()[:2] == page.evaluate(
+                "['zipScope','zipNotes'].map(key=>VDRI18n.t('report.'+key,{n:1}))")
+            page.keyboard.press(cancel)
+            page.locator("#handoffDialog").wait_for(state="hidden")
+            assert page.evaluate("document.activeElement.id") == "exBundle"
+            assert page.locator("#exportCancel").is_hidden() and len(downloads) == 3
+        assert not requests and not errors, (requests, errors)
     finally:
         context.close()
 

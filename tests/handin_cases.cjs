@@ -9,7 +9,7 @@ globalThis.setTimeout = (f, ms) => ms < 1000 ? wait(f, ms) : 0;   // the address
 const line = (id, start, end, text) => ({ id, start, end, text, spk: 'Pilot', st: 1, orig: '', origNo: null, ovl: false });
 
 /** A minute with three channels, lines on A1 and A2. `typing` is a line on A1 that is still being typed; what else is given takes the place of what the page does for the recording. */
-function page({ A1 = [], A2 = [], typing = null, chosen = 'A1', ...host } = {}) {
+function page({ A1 = [], A2 = [], typing = null, chosen = 'A1', extra = {}, ...host } = {}) {
   const nodes = {}, state = { A1: [...A1], A2: [...A2] }, p = { state, calls: [], said: [], files: [], pasted: null, composing: false };
   globalThis.document = { createElement: () => ({ click() { p.files.at(-1).name = this.download; } }) };
   URL.createObjectURL = blob => { p.files.push({ blob }); return 'blob:made-up'; }; URL.revokeObjectURL = () => {};
@@ -22,7 +22,7 @@ function page({ A1 = [], A2 = [], typing = null, chosen = 'A1', ...host } = {}) 
     exportRange: { channels: () => ['A1'], seconds: () => [10, 20] }, exportClip: async (...asked) => { p.calls.push(asked); return asked[3] ? 'enhanced.zip' : 'original.zip'; },
     bundleEntries: async (channels, deliver) => { p.calls.push([...channels, $('exBundle').disabled]);
       await deliver(channels.map(ch => ({ name: ch + '.wav', data: new Uint8Array([1]) })), async () => {}, channels.map(channel => ({ channel, zero_filled_samples: 0, output_wav_sha256: 'c'.repeat(64) })), []); }, ...host };
-  const now = () => ({ version: 4, recording_id: 'a'.repeat(64), t0_utc: '2030-01-01T00:00:00.000Z', tz_hours: 0, saved_at: '2030-01-01T01:00:00.000Z', state, spks: ['Pilot'], uid: 99, spkColor: {}, extra: {} });
+  const now = () => ({ version: 4, recording_id: 'a'.repeat(64), t0_utc: '2030-01-01T00:00:00.000Z', tz_hours: 0, saved_at: '2030-01-01T01:00:00.000Z', state, spks: ['Pilot'], uid: 99, spkColor: {}, extra });
   p.handin = HandIn.create({ $, rec, named: ch => ch + ' made up', write: (node, text) => { node.textContent = typeof text === 'function' ? text() : text; }, say: (message, seconds) => p.said.push([message(), seconds ?? 6]),
     sound: { gaps: () => [], pending: () => 0 }, time: { elapsed: t => t.toFixed(2), date: (t, offset = 0) => new Date((T0 + t + offset) * 1000).toISOString().replace('T', ' ').slice(0, 23) + ' UTC+0', offset: () => 0 },
     work: { lines: () => state, name: () => 'SYNTHETIC.vdr.json', now, handOver() { p.calls.push('hand over'); return now(); }, composing: () => p.composing,
@@ -71,7 +71,7 @@ const cases = {
       cancelled: await ask(10, 12, false, { exportClip: async () => { throw cancelled(); } }), failed: await ask(10, 12, true, { exportClip: async () => { throw Error('made up'); } }) };
   },
   // The handover check: when it opens, which keys it leaves to the page, and what it shows after a change of language and when it is closed.
-  check() {
+  async check() {
     const p = page({ A1: [line(1, 1, 2, 'Hard port')], typing: line(2, 3, 4, 'Hard port, sir') }), dialog = p.$('handoffDialog'), shown = () => p.$('handoffPreview').innerHTML;
     const count = () => /<td>(\d+)<\/td>/.exec(shown())?.[1], key = (name, more = {}) => { let stopped = false; dialog.onkeydown({ key: name, ...more, stopPropagation() { stopped = true; } }); return stopped; };
     p.handin.refreshLanguage(); p.composing = true; p.$('reviewHandoff').onclick();
@@ -83,8 +83,30 @@ const cases = {
     out.language = [kept, shown().includes('A1 made up'), shown() !== before];
     // Its button to the package: closed first; while one is being made it does nothing.
     p.$('exBundle').disabled = true; p.$('packNow').onclick(); out.busy = [dialog.open, p.since()[0]];
-    p.$('exBundle').disabled = false; p.$('packNow').onclick(); out.pack = [dialog.open, p.$('handoffPreview').textContent, p.since()[0]];
+    p.$('exBundle').disabled = false; await p.$('packNow').onclick(); out.pack = [dialog.open, p.$('handoffPreview').textContent, p.since()[0], p.files.length];
     return out;
+  },
+  // Closing a check is not consent to the next export. A click in either preview makes one package.
+  async scope() {
+    const done = line(1, 1, 2, 'inside');
+    const run = async more => {
+      const p = page({ A1: [done], ...more }), click = id => p.$(id).onclick(), dialog = p.$('handoffDialog');
+      const shown = () => p.$('handoffPreview').innerHTML, status = () => [dialog.open, p.files.length, p.since()[0]];
+      await click('exBundle');
+      const first = status(), warning = shown();
+      click('closeHandoff'); await click('packNow');
+      const closed = status();
+      await click('exBundle');
+      const again = status();
+      await click('packNow');
+      const sent = status();
+      click('reviewHandoff');
+      const review = [shown() === warning, ...status()];
+      await click('packNow');
+      return { first, closed, again, sent, review, final: status() };
+    };
+    return { outside: await run({ A1: [done, line(2, 60, 65, 'later')] }), channel: await run({ A2: [line(2, 3, 4, 'unloaded')], channels: ['A1'] }),
+      note: await run({ extra: { events: '2030-01-01T00:01:01Z later' } }) };
   },
   // The package: what is in it and in which order, what is said, and the button while it is made. With more sound than fits, one channel's: the one chosen when it has lines.
   async package() {

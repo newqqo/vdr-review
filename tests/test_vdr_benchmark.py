@@ -79,10 +79,14 @@ def test_instrument_csv_with_receipt_times_and_a_clock_correction(tmp_path, monk
     assert exports["instrumentCsv"][2] != exports["correctedCsv"][2]
 
 
-def test_built_page_drives_player_and_saves_complete_case(tmp_path):
+@pytest.mark.parametrize("zone,checks", [("UTC", 1), ("Asia/Taipei", 0)])
+def test_built_page_drives_player_and_saves_complete_case(tmp_path, monkeypatch, zone, checks):
+    monkeypatch.setenv("TZ", zone)
     page = tmp_path / "page.html"
     subprocess.run([sys.executable, str(bench.HERE / "build.py"), "--out", str(page)], check=True)
-    result = bench.run(page, "workbench", tmp_path)["outputs"]
+    sample = bench.run(page, "workbench", tmp_path)
+    assert sample["counts"]["handoffChecks"] == checks
+    result = sample["outputs"]
     # Two visits to the same gap. The corresponding screen is unchanged.
     assert len(result["audio"]) == len(result["screens"]) == 6
     assert result["audio"][2] == result["audio"][-1]

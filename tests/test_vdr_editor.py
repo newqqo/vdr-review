@@ -189,6 +189,14 @@ const cue={id:1,start:0,end:2,text:'existing',spk:'A',st:1,orig:'',origNo:null,o
 function doc(){return {version:4,recording_id:'a'.repeat(64),t0_utc:'2026-01-01T00:00:00.000Z',tz_hours:8,
  state:{A1:[{...cue,text:'loaded'}]},spks:['A'],spkColor:{A:'#123456'},uid:2,extra};}
 function openImport(data,name='案件.json'){return $('imJson').onchange({target:{files:[{name,text:async()=>JSON.stringify(data)}],value:'x'}});}
+async function confirmScopedBundle(){
+ const dialog=$('handoffDialog'),before=downloads.length;
+ dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;dialog.onclose();};
+ await $('exBundle').onclick();
+ if(!dialog.open||downloads.length!==before||!$('handoffPreview').innerHTML.includes('CSV'))throw Error('expected scope check before download');
+ await $('packNow').onclick();
+ if(dialog.open||downloads.length!==before+1)throw Error('expected exactly one download');
+}
 // With another note on screen even the case that is there already is opened anew, not only taken as the file to save to.
 async function load(data){$('projectImportCancel').onclick();const failures=alerts.length,own=extra,busy=Object.values(editor.state()).some(lines=>lines.length);
  if(busy)extra={...extra,events:(extra.events||'')+' '};await openImport(data);
@@ -496,7 +504,7 @@ def test_csv_has_full_dates_and_escapes_spreadsheet_formulas_without_altering_ma
  for(const [i,text] of ['005','1-2','10:30','270','005 度','3.5'].entries())editor.state().A1.push({...cue,id:50+i,text,start:86410+i,end:86410.5+i});
  editor.changed();
  let entries;const original=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{entries=e;return original(e);};
- await $('exBundle').onclick();
+ await confirmScopedBundle();
  console.log(JSON.stringify({csv:entries[1].data,original:JSON.parse(entries[0].data).state.A1[0].text}));
 })();
 """)

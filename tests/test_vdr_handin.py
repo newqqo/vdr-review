@@ -73,8 +73,19 @@ def test_the_handover_check_opens_on_the_lines_of_now_and_keeps_its_keys_to_itse
     # Space and the arrows do not reach the player behind it; saving and the steps back and forward do.
     assert r["stopped"] == {"space": True, "s": True, "save": False, "back": False, "up": True, "left": True}
     assert r["language"] == [True, True, True]
-    # Its button for the package closes it and presses the one in "Export", unless a package is being made.
-    assert r["busy"] == [True, []] and r["pack"] == [False, "", ["press exBundle"]]
+    # Its button closes the check and makes the package, unless one is being made.
+    assert r["busy"] == [True, []] and r["pack"] == [False, "", ["finish, keep", "hand over", ["A1", True]], 1]
+
+
+def test_extra_material_opens_the_same_check_on_each_attempt_and_only_confirmation_starts_a_package():
+    result = case("scope")
+    assert set(result) == {"outside", "channel", "note"}
+    for kind, r in result.items():
+        assert r["first"] == r["again"] == [True, 0, ["finish, keep", "pause"]], kind
+        assert r["closed"] == [False, 0, []], kind
+        assert r["sent"] == [False, 1, ["finish, keep", "hand over", ["A1", True]]], kind
+        assert r["review"] == [True, True, 1, ["pause", "finish"]], kind
+        assert r["final"] == [False, 2, ["finish, keep", "hand over", ["A1", True]]], kind
 
 
 def test_the_package_holds_every_file_in_order_and_says_what_became_of_it():

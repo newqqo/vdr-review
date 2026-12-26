@@ -208,9 +208,24 @@ module.exports=async function workbench({app,html,epoch,series,digest,stamp,now,
     assert.equal(VDRI18n.getLocale(),locale);
     flush();states.push(snapshot());
   }
+  // The two 08:xx notes fall inside the recording in UTC+8. Elsewhere their dates can be unclear.
+  // Older builds export directly. Follow the check when shown, without changing the input or the measured files.
+  const handoff=get('handoffDialog');
+  handoff.showModal=()=>{assert.ok(!handoff.open);handoff.open=true};
+  handoff.close=()=>{handoff.open=false;handoff.onclose()};
+  counts.handoffChecks=0;
+  async function bundle(){
+    await get('exBundle').onclick();
+    if(!handoff.open)return;
+    assert.equal(downloads.length,0);
+    assert.match(get('handoffPreview').innerHTML,/ZIP/);
+    counts.handoffChecks++;
+    await get('packNow').onclick();
+    assert.ok(!handoff.open);
+  }
   for(const id of ['saveP','exCsv','exReport','exSrt','exBundle','exportWhole','saveP']){
     const key=outputs[id]?id+'2':id;
-    await measure(key,()=>get(id).onclick());
+    await measure(key,id==='exBundle'?bundle:()=>get(id).onclick());
     assert.equal(downloads.length,1,get('edsave').textContent+' '+get('exportstatus').innerHTML);
     const [name,b]=downloads.pop(),bytes=Buffer.from(await b.arrayBuffer());
     outputs[key]=[name,bytes.length,digest(bytes)];
