@@ -240,12 +240,14 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 1. Press "Export" and open "Other formats" (WAV, SRT, CSV, MP4). Choose a range under "Only a part" and tick the channels. Choose "Transcription WAV (ZIP)" to skip long silences. For continuous audio choose "Audio (WAV in a ZIP)" or "Whole recording (WAV in a ZIP)".
 2. Unzip the files. Keep each WAV with its time-alignment JSON. Press "Save case" once to keep the export history for the next session.
-3. Transcribe each channel separately. Give only the WAV to a transcription tool you are authorised to use. Request UTF-8 SRT subtitles timed from the start of that WAV. Keep the WAV name and change just the extension to `.srt`. Trimming, removing silence again or changing speed will break the timing.
+3. Use any tool that supports SRT and is authorized for the case. Transcribe each channel separately and provide only the WAV. Request UTF-8 SRT subtitles timed from the start of that WAV. Keep the WAV name and change just the extension to `.srt`. Trimming, removing silence again or changing speed will break the timing.
 4. With the original recording open, choose "Import" and "Import SRT". Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
 
 **Transcription WAV** names start with `VDR-ASR_`. The tool uses sound levels to skip long quiet periods, leaves a short margin around sounds and omits recording gaps. Background noise may keep almost the entire recording. Quiet speech may be missed. The tool lists channels where it detected no sound and omits their WAVs. Check for missed speech against the original recording or a continuous WAV.
 
 Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it. A subtitle crossing a cut stays whole and is flagged for timing review. Listen to the original and adjust the timing. If both times are already right, press "Confirm" and choose to keep them.
+
+Some transcribers give subtitles times past the end of the WAV. Check the name and channel first. For the matching transcription WAV you can tick "Import only the … lines fully inside the WAV" and check the preview. This skips any line crossing or following the end and leaves the original SRT intact. Listen to the end separately. The case records the number of skipped lines in `srt_source.omitted_past_end`.
 
 A regular WAV also comes with a source manifest. For regular audio without a time alignment, select "Other audio" and enter the date and time of the start of the audio (second 0 of the SRT). An SRT holds text only. Notes such as [Unclear] stay in the text. Open the case file to keep marks and speakers.
 

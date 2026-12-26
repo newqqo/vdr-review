@@ -1571,12 +1571,15 @@ def check_asr(page) -> dict:
     second = resume - (cut - first)  # offset after the join
     srt = (b"1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n"
            b"2\n00:00:03,000 --> 00:00:06,000\nAcross\n\n"
-           b"3\n00:00:06,500 --> 00:00:07,500\nSecond\n")
+           b"3\n00:00:06,500 --> 00:00:07,500\nSecond\n\n"
+           b"4\n00:00:09,000 --> 00:00:10,000\nPast the WAV\n")
     page.locator("#importOptions > summary").click()
     page.locator("#imSrt").set_input_files({"name": radio["audio_file"][:-4] + ".srt", "mimeType": "text/plain", "buffer": srt})
     page.locator("#srtImportPanel").wait_for(state="visible")
     assert page.locator("#srtImportChannel").input_value() == "V1"
     assert radio["audio_file"] in page.locator("#srtImportOrigin option:checked").inner_text()
+    assert page.locator("#srtImportApply").is_disabled() and not page.locator("#srtWithin").is_checked()
+    page.locator("#srtWithin").check()
     page.locator("#srtImportApply").click()
     page.locator("#srtImportPanel").wait_for(state="hidden")
     enable_virtual_project_file(page)

@@ -135,13 +135,16 @@ function audioStart(receipt) {
   const map = receipt.time_map;
   return Date.parse(receipt.source_start_utc) / 1000 + (map ? map.intervals[0][0] / map.sample_rate : 0);
 }
+/** The last sample can end between two SRT milliseconds. @param {TimeMap} map */
+const endMillis = map => Math.ceil(map.output_samples * 1000 / map.sample_rate);
 /** Restore SRT times to seconds from the selected source start. Cues can overlap or arrive out of order.
  * @param {{ s: number, e: number }[]} got @param {TimeMap} map */
-function restoreTimes(got, { sample_rate: rate, output_samples: samples, intervals }) {
+function restoreTimes(got, map) {
+  const { sample_rate: rate, output_samples: samples, intervals } = map;
   let total = 0;
   const ends = intervals.map(([a, b]) => total += b - a);
   // Compare cuts at SRT precision, but restore the exact sample at a matching millisecond.
-  const cuts = ends.slice(0, -1).map(n => Math.round(n * 1000 / rate)), lastMs = Math.ceil(samples * 1000 / rate);
+  const cuts = ends.slice(0, -1).map(n => Math.round(n * 1000 / rate)), lastMs = endMillis(map);
   function point(/** @type {number} */ seconds, /** @type {boolean} */ start) {
     const ms = Math.round(seconds * 1000);
     if (ms > lastMs) throw editorError('srtExceedsAudio');
@@ -247,6 +250,9 @@ function create({ $, write, rec, clock, lines }) {
   typed.type = 'datetime-local'; typed.step = '0.001'; make('span', '', null, start.place).textContent = ' UTC' + (rec.zone >= 0 ? '+' : '') + rec.zone / 3600;
   const receipt = row(() => tr('srtReceiptLabel'), 'srtReceiptRow'), receiptFile = make('input', 'srtReceiptFile', null, receipt.place);
   receiptFile.type = 'file'; receiptFile.accept = '.json,application/json';
+  const limited = make('label', 'srtWithinRow'), within = make('input', 'srtWithin', null, limited);
+  within.type = 'checkbox'; limited.hidden = true;
+  const limitText = make('span', 'srtWithinText', null, limited);
   const preview = make('p', 'srtImportPreview'), problem = make('p', 'srtImportError');
   problem.setAttribute?.('role', 'alert');
   const buttons = make('div'), apply = make('button', 'srtImportApply', () => tr('srtApply', { channel: channel.value }), buttons), cancel = make('button', 'srtImportCancel', () => I18N.t('common.cancel'), buttons);
@@ -284,20 +290,34 @@ function create({ $, write, rec, clock, lines }) {
   }
   /** What the name of the file says, when it is about a channel of this recording. */
   const told = () => { const t = pending && namedSound(pending.file); return t && rec.channels.includes(t.channel) ? t : null; };
-  function alignment() {
+  // Some transcribers timestamp words through the padding after the last sample. Keep
+  // whole cues only, and only when asked. Never extrapolate or shorten a final line.
+  function selection() {
+    const all = pending?.got || [], map = chosen()?.time_map;
+    if (!map) return { got: all, omitted: 0 };
+    const limit = endMillis(map);
+    const got = all.filter(c => Math.round(c.e * 1000) <= limit);
+    return { got, omitted: all.length - got.length };
+  }
+  function alignment({ got, omitted } = selection()) {
     if (!pending) throw editorError('srtSelectFirst');
     if (origin.value === 'choose') throw editorError('srtUnknownAudio');
     if (origin.value !== 'manual' && !chosen()) throw editorError('receiptReselect');
-    return srtAlignment(pending.got, { file: pending.file, receipt: chosen(), recordingId: rec.id, same: rec.same, channels: rec.channels, channel: channel.value,
+    if (omitted && (!got.length || !within.checked)) throw editorError('srtExceedsAudio');
+    const aligned = srtAlignment(got, { file: pending.file, receipt: chosen(), recordingId: rec.id, same: rec.same, channels: rec.channels, channel: channel.value,
       t0: rec.start, displayTzHours: rec.zone / 3600, offsetSeconds: clock.offset(), localStart: typed.value });
+    return { ...aligned, got, omitted };
   }
   function refuse(/** @type {() => string} */ say) { write(problem, say); apply.disabled = true; }
   function show() {
     write(problem, () => ''); write(apply, () => tr('srtApply', { channel: channel.value }));
     receipt.label.hidden = origin.value !== 'manual' && origin.value !== 'choose';
     start.label.hidden = typed.disabled = origin.value !== 'manual' || !!compact();
+    const part = selection();
+    limited.hidden = !part.omitted || !part.got.length;
+    if (!limited.hidden) write(limitText, () => tr('srtWithin', { count: part.got.length, omitted: part.omitted }));
     try {
-      const a = alignment(), got = /** @type {NonNullable<typeof pending>} */ (pending).got, ch = channel.value, count = got.length, had = lines.of(ch), present = had.length;
+      const a = alignment(part), got = a.got, ch = channel.value, count = got.length, had = lines.of(ch), present = had.length;
       const overlaps = countSrtOverlaps(a.mapped, had, a.shift), outside = a.mapped.filter(c => c.s + a.shift < 0 || c.e + a.shift > (rec.duration || Infinity)).length;
       const zero = got.filter(c => c.e === c.s).length, joins = a.mapped.filter(c => c.join).length;
       // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
@@ -311,6 +331,7 @@ function create({ $, write, rec, clock, lines }) {
   }
   /** Lists the sounds of the channel to choose from. @param {any} preferred a record just chosen as a file */
   function refresh(preferred = null, all = records()) {
+    within.checked = false;
     choices = all.filter(r => r.channel === channel.value); origin.innerHTML = '';
     const wanted = preferred || namesake(choices);
     let index = wanted ? choices.findIndex(r => same(r, wanted)) : -1;
@@ -327,7 +348,9 @@ function create({ $, write, rec, clock, lines }) {
     origin.value = index >= 0 ? 'receipt:' + index : ask ? 'choose' : 'manual'; show();
   }
 
-  channel.onchange = () => refresh(); origin.onchange = typed.oninput = typed.onchange = show;
+  channel.onchange = () => refresh();
+  origin.onchange = () => { within.checked = false; show(); };
+  within.onchange = typed.oninput = typed.onchange = show;
   cancel.onclick = () => { reading++; pending = null; panel.hidden = true; };
   $('imSrt').onchange = async (/** @type {any} */ e) => {
     const f = e.target.files[0]; e.target.value = '';
@@ -367,12 +390,13 @@ function create({ $, write, rec, clock, lines }) {
   apply.onclick = () => {
     let remember;
     try {
-      const a = alignment(), { file, got, srt_sha256, srt_bytes } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(a.mapped, lines.of(ch), a.shift);
+      const a = alignment(), got = a.got, { file, srt_sha256, srt_bytes } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(a.mapped, lines.of(ch), a.shift);
       // The same subtitles read in twice, most of the time.
       if (overlaps && !confirm(tr('srtAppendConfirm', { channel: ch, overlaps, count: got.length }))) return;
       const method = a.receipt?.version === 2 ? 'compact_receipt' : a.receipt ? 'export_receipt' : 'manual_local_time';
       const source = /** @type {any} */ ({ file, srt_sha256, srt_bytes, imported_at_utc: new Date().toISOString(), method, zero_source_utc: a.zero_utc,
         display_tz_hours: rec.zone / 3600, import_time_correction: { offset_s: clock.offset(), basis: clock.basis() } });
+      if (a.omitted) source.omitted_past_end = a.omitted;
       if (a.receipt) { source.audio_file = a.receipt.audio_file; source.audio_sha256 = a.receipt.audio_sha256; }
       lines.add(ch, got.map((c, i) => {
         const mapped = a.mapped[i], from = mapped.s + a.shift, to = mapped.e + a.shift;

@@ -51,6 +51,7 @@ const rows={
  subtitleRangeInvalid:['字幕起訖時間無效','Invalid subtitle start/end times','字幕の開始・終了時刻が無効です','字幕起止时间无效'],
  recordingSettingsInvalid:['目前錄音的時間或聲道設定無效','Invalid recording time or channel settings','現在の録音の時刻またはチャンネル設定が無効です','当前录音的时间或声道设置无效'],
  receiptChannelMismatch:['時間對照是另一個聲道的','The time alignment is for another channel','時刻対照は別のチャンネルのものです','时间对照是另一个声道的'],
+ srtWithin:['只匯入完整落在 WAV 內的 {count} 句，略過超過檔尾的 {omitted} 句（含跨檔尾的句子）','Import only the {count} lines fully inside the WAV. Skip the {omitted} lines ending past it, including any crossing the end.','WAV 内に収まる {count} 件のみ読み込み、末尾をまたぐ文を含め、末尾を超える {omitted} 件を除きます','只导入完整落在 WAV 内的 {count} 句，跳过超出文件结尾的 {omitted} 句（包括跨过结尾的句子）'],
  srtExceedsAudio:['SRT 比這個音檔長，請核對是否選錯音檔或片段','The SRT is longer than this audio. Check the audio file or segment.','SRT がこの音声より長くなっています。ファイルや区間を確認してください','SRT 比这个音频长，请核对是否选错音频或片段'],
  localStartRequired:['請填音檔起點的日期與時分','Enter the date and time at which the audio starts','音声の開始の年月日と時分を入力してください','请填写音频起点的日期与时分'],
  localStartInvalid:['音檔起點的日期或時間無效','The date or time of the audio start is not valid','音声の開始の日付または時刻が無効です','音频起点的日期或时间无效'],

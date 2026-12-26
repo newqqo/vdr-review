@@ -572,6 +572,32 @@ def test_compact_name_requires_matching_json_without_a_manual_or_unrelated_audio
     assert result["manual"] == result["missing"] and result["lines"] == {"A1": [], "C1": []}
 
 
+def test_partial_compact_import_needs_explicit_consent_and_keeps_original_line_numbers():
+    result = ui(r"""
+(async()=>{
+ const name=made.audio_file.replace('.wav','.srt'),apply=field('srtImportApply'),within=field('srtWithin');
+ const text=['1\n00:00:00,000 --> 00:00:00,500\na',
+  '2\n00:00:05,800 --> 00:00:06,500\ncrosses the end',
+  '3\n00:00:07,000 --> 00:00:08,000\nbeyond',
+  '4\n00:00:05,000 --> 00:00:06,000\nlast'].join('\n\n');
+ await openSrt(text,name);
+ const blocked=apply.disabled&&!within.checked&&!field('srtWithinRow').hidden,notice=field('srtWithinText').textContent;
+ apply.onclick();const initial=editor.state().A1.length;
+ within.checked=true;within.onchange();const ready=!apply.disabled;
+ await openSrt(text,name);const reset=!within.checked&&apply.disabled;
+ within.checked=true;within.onchange();apply.onclick();
+ const imported=editor.state().A1.map(c=>[c.origNo,c.start,c.end,c.srt_range,c.srt_source.omitted_past_end]);
+ await openSrt('1\n00:00:08,000 --> 00:00:09,000\nall outside',name);
+ const none=apply.disabled&&field('srtWithinRow').hidden;
+ await openSrt(undefined,name);
+ console.log(JSON.stringify({blocked,notice,initial,ready,reset,imported,none,normal:!apply.disabled&&field('srtWithinRow').hidden}));
+})();
+""", "const made=" + json.dumps(compact_receipt()) + ";ctx.exports=()=>[made];")
+    assert result["blocked"] and result["initial"] == 0 and result["ready"] and result["reset"]
+    assert "2 句" in result["notice"] and result["none"] and result["normal"]
+    assert result["imported"] == [["1", 1, 1.5, [0, 0.5], 2], ["4", 70, 71, [5, 6], 2]]
+
+
 def test_a_renamed_srt_with_compact_history_requires_an_explicit_audio_choice_or_json():
     result = ui(r"""
 (async()=>{
