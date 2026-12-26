@@ -170,6 +170,24 @@ def test_after_changing_the_channel_a_line_is_about_what_was_just_heard():
     assert typing(both + "await listen(9,12.6);go('C1');editor.nudge(-3);say('Hard starboard twenty');" + lines) == [[], [[10.4, 12.15]]]
 
 
+def test_listening_time_follows_the_heard_channels_speed_and_loaded_audio():
+    result = typing("""
+const read=()=>$('skipEstimate').hidden?null:$('skipTime').textContent;
+sound('A1',[10,15]);sound('C1',[20,25]);known.A1.fill(0,60*4);
+editor.refreshMedia();const one=read();
+hear('C1');const both=read();
+au.playbackRate=2;audioEvent('ratechange');const faster=read();
+// Even a gap filled with zero samples is missing audio, not silence.
+ctx.gaps=ch=>ch==='C1'?[[19,30]]:[];editor.refreshMedia();const before=read();
+au.currentTime=20;const missing=read();
+au.currentTime=0;ctx.gaps=()=>[];known.A1.fill(1);editor.refreshMedia();
+console.log(JSON.stringify({one,both,faster,before,missing,full:read()}));
+""")
+    assert result == {"one": "接下來 01:00 約聽 00:06", "both": "接下來 01:00 約聽 00:12",
+                      "faster": "接下來 01:00 約聽 00:06", "before": "接下來 00:19 約聽 00:03",
+                      "missing": None, "full": "剩下 10:00 約聽 00:06"}
+
+
 def test_stopping_after_each_part_a_step_back_inside_one_leaves_its_line_the_whole_part():
     part = "$('playMode').onchange({target:{value:'parts'}});const part=async()=>{await au.play();await settle();for(let i=0;i<100&&!au.paused;i++){on(audioTime+.25);await settle();}};"
     code = part + "sound('A1',[34,38],[42.25,47.5],[52,54]);au.currentTime=33;await settle();await part();say('Number nine, number five calling');await part();"

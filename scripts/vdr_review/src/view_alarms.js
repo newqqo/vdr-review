@@ -9,7 +9,7 @@ const COLUMNS = ['name', 'count', 'acks', 'first', 'last', 'total', 'waited'];
 /** Hours, minutes and seconds, always all three: 0:07 could be minutes or hours. @param {number} ms */
 const lasting = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 /**
- * @param {VDRViewContext & { events: any[], eventCells: (e: any, zone?: number) => string[], timeLink: (ms: number, label: string) => string, clockMs: (ms: number) => string,
+ * @param {VDRViewContext & { events: any[], eventCells: (e: any, zone?: number) => string[], timeLink: (ms: number, label: string, withPlayback?: boolean) => string, clockMs: (ms: number) => string,
  *   matches: (text: string) => boolean, marked: (text: string) => string, showEvents: (words: string, key: string) => void }} deps
  */
 function create(deps) {
@@ -41,7 +41,7 @@ function create(deps) {
   function table() {
     const on = marks(queryMs(tNow())), rows = listed(nowOnly ? on : null);
     active = signature(on);
-    const time = (/** @type {number | null} */ t, /** @type {string} */ before = '') => t == null ? '' : before + timeLink(t, clockMs(t).slice(0, 8));
+    const time = (/** @type {number | null} */ t, /** @type {string} */ before = '') => t == null ? '' : before + timeLink(t, clockMs(t).slice(0, 8), true);
     $('alarmNow').checked = nowOnly; $('alarmNowCount').textContent = String(on.size);
     return (rows.length ? '<div class="seqwrap"><table class="alarms"><thead><tr>' + COLUMNS.map(key => '<th data-k="' + key + '"' + (key === sort.key ? ' aria-sort="' + (sort.down ? 'descending' : 'ascending') + '"' : '')
           + '><button type="button"' + (key === 'count' ? ' title="' + esc(tr('alarms.countHint')) + '"' : '') + '>' + esc(tr(key === 'name' ? 'seq.group.alert' : 'alarms.col.' + key)) + '</button></th>').join('') + '</tr></thead><tbody>'
@@ -83,6 +83,8 @@ function create(deps) {
     return cells(a).join(' ').split(/\s+/).filter((word, i, all) => word && all.indexOf(word) === i && texts.every(text => text.includes(word))).join(' ');
   }
   $('alarmList').onclick = (/** @type {any} */ e) => {
+    const play = e.target.closest('[data-play-before]');
+    if (play) return deps.playBefore(+play.dataset.playBefore);
     const time = e.target.closest('[data-t]'), head = e.target.closest('th'), find = e.target.closest('[data-find]');
     if (time) seekReport(+time.dataset.t);
     else if (head) { sort = { key: head.dataset.k, down: head.dataset.k === sort.key ? !sort.down : head.dataset.k !== 'name' && head.dataset.k !== 'first' }; render(); }

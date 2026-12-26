@@ -17,6 +17,15 @@ def case(name):
     return json.loads(out.stdout)
 
 
+def test_playback_only_for_times_in_the_window_uses_the_cue_channel_unless_already_heard():
+    # A two-second correction moves the transcript with the recording. The alarm has its own time.
+    assert case("playback") == {
+        "events": [2000, 14125, 70500],
+        "alarms": [70500],
+        "actions": [["change", "M2"], ["play", 14125], ["play", 14125], ["seek", 14125], ["play", 70500]],
+    }
+
+
 def test_a_description_belongs_to_its_own_alert_and_an_instance_is_named():
     r = case("alerts")
     said = [row.split("]", 1)[1] for row in r["twice"]]

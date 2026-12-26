@@ -20,6 +20,14 @@ table.digital.now :is(th,td:not(:first-child)){white-space:nowrap}
 :is(#eventList,#alarmList):not([hidden]){display:flex;flex-direction:column;flex:1 0 auto;height:0;min-height:0;overflow:visible}
 :is(#eventList,#alarmList) table{width:100%}
 :is(#eventList,#alarmList) :is(.seqbar,.page-steps){flex:none}
+.play-before{padding:1px 5px;font-size:12px;white-space:nowrap;color:#075f5d;background:var(--pale);border-color:transparent;vertical-align:middle}
+@container events (width >= 505px){
+ #eventList td:first-child:has(.play-before){white-space:nowrap}
+ #eventList .etime{padding-inline:4px}
+}
+/* Keep the two alarm times and the event description readable in a narrow panel. */
+@container events (width < 800px){#alarmList .play-before{display:block;margin:2px 0 0 auto}}
+@container events (width < 360px){#eventList .play-before{display:block;margin-top:2px}}
 table.alarms{border-collapse:collapse;font-variant-numeric:tabular-nums}table.alarms :is(th,td){padding:3px 8px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top;white-space:nowrap}table.alarms :is(th,td):first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:9em}table.alarms :is(th,th button){white-space:normal;overflow-wrap:normal;word-break:keep-all;text-align:inherit}table.alarms th:not(:first-child){text-align:right}table.alarms th{vertical-align:bottom}table.alarms .note{white-space:nowrap}
 table.alarms thead{position:sticky;top:0;z-index:1;background:var(--paper)}table.alarms tr.on td:first-child{box-shadow:inset 3px 0 #b3261e}table.alarms tr.stale{color:var(--mut)}#alarmNowChip .sw{margin:0;background:#b3261e;width:4px;height:12px}
 #eventList .note:last-child{margin:4px 0 0}

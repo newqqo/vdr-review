@@ -20,6 +20,7 @@ const rows=[
  ['page.range','第 {first}–{last} 筆，共 {count} 筆','{first}–{last} of {count}','全 {count} 件中 {first}–{last} 件','第 {first}–{last} 条，共 {count} 条'],
  ['page.prev','上一頁','Previous','前へ','上一页'],
  ['page.next','下一頁','Next','次へ','下一页'],
+ ['playBefore','從 {time} 前 10 秒連續播放','Play continuously from 10 seconds before {time}','{time} の 10 秒前から連続再生','从 {time} 前 10 秒连续播放'],
  ['channel.label','{channel}（{kind} {first}–{last}{rate}）','{channel} ({kind} {first}–{last}{rate})','{channel}（{kind} {first}–{last}{rate}）','{channel}（{kind} {first}–{last}{rate}）'],
  ['channel.rate','，{rate} kHz',', {rate} kHz','、{rate} kHz','，{rate} kHz'],
  ['channel.rateOnly','{rate} kHz','{rate} kHz','{rate} kHz','{rate} kHz'],

@@ -520,7 +520,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert len(events) == len(expect), events
         for row, parts in zip(events, expect):
             assert all(x in row for x in parts), (row, parts)
-        page.locator("#eventList tbody tr[data-i='7'] button").click()
+        page.locator("#eventList tbody tr[data-i='7'] button[data-t]").click()
         page.wait_for_function("document.querySelector('#eventList tr.cur')?.dataset.i === '7'", timeout=30000)
         assert abs(page.evaluate("(__vdrReview.W0 + __vdrReview.player.currentTime * 1000)") - (t0 + 44600)) < 2, "jump to the telegraph change"
         result["event_rows"] = len(events)

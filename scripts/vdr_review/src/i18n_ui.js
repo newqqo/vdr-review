@@ -269,6 +269,7 @@ const rows={
  'ui.valuesHint':['整個時段的船位、航速、舵角、俥鐘等，每隔幾秒一列；太久沒更新的留空','Position, speed, rudder, telegraph and more for the whole period, one row every few seconds; values too old are left empty','読み込んだ時間帯全体の船位・速力・舵角・テレグラフなどを数秒ごとに1行。古すぎる値は空欄','整个时段的船位、航速、舵角、车钟等，每隔几秒一行；太久没更新的留空'],
  'ui.playMode':['播放方式','Playback mode','再生方法','播放方式'],
  'ui.playModeHint':['略過靜音：兩秒以上沒有聲音就跳過。逐段停：說完一段就停，空白鍵播下一段；打字中再播，重聽同一段。','Skip silence: jumps over two seconds or more without sound. Stop after each: stops when a stretch of speech ends; Space plays the next one, and playing while a line is being typed repeats it.','無音を飛ばす：2 秒以上音がない所を飛ばします。一区切りずつ：話が一区切りすると止まり、スペースで次へ進みます。入力中に再生すると同じ所を聴き直します。','略过静音：两秒以上没有声音就跳过。逐段停：说完一段就停，空格键播下一段；打字中再播，重听同一段。'],
+ 'ui.skipEstimateHint':['依目前聲道和倍速估算，只計算從現在起已分析的連續錄音。勾選後切換到略過靜音。','Estimated for the current channels and speed, up to the first gap in the analyzed audio. Check to skip silence.','現在のチャンネルと再生速度で、ここから解析済みの連続した録音だけを見積もります。チェックすると無音を飛ばします。','按当前声道和倍速估算，只计算从现在起已分析的连续录音。勾选后切换到略过静音。'],
  'ui.playAll':['連續','Continuous','連続','连续'],
  'ui.playSkip':['略過靜音','Skip silence','無音を飛ばす','略过静音'],
  'ui.playParts':['逐段停','Stop after each','一区切りずつ','逐段停'],

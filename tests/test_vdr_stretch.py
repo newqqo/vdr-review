@@ -30,6 +30,24 @@ def test_silence_and_clicks_are_left_out_and_a_far_voice_is_not():
     assert r["two"] == [[9.6, 15.5, False], [49.6, 51.5, False]]
 
 
+def test_estimate_counts_played_time_including_margins_on_the_selected_channels():
+    r = case("estimate")
+    # A five-second call with its margins, no click. Mixing in the distant voice adds 2.9 s.
+    assert r["radio"] == {"until": 60, "seconds": 5.9}
+    assert r["both"] == {"until": 60, "seconds": 8.8}
+    assert r["within"] == {"until": 13.87, "seconds": 1.62}
+    assert r["silent"] == {"until": 60, "seconds": 0}
+    assert r["steady"] == {"until": 60, "seconds": 60}
+
+
+def test_estimate_stops_at_the_first_unknown_bin_on_either_channel():
+    r = case("knownTime")
+    assert r["before"] == {"until": 20, "seconds": 5.9}
+    assert r["after"] == {"until": 60, "seconds": 8.8}
+    assert r["short"] == {"until": 13, "seconds": 3.4}
+    assert r["gap"] is r["missing"] is r["empty"] is None
+
+
 def test_the_longer_the_speech_the_shorter_the_pause_that_ends_it():
     r = case("pauses")
     assert r["short"] == [8.4] and r["longer"] == [9.4, 12.45] and r["long"] == [14.2, 17.4]

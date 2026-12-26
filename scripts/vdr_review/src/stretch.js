@@ -4,7 +4,7 @@
 // function over the envelopes; create() drives the player with it. Playback only, nothing here changes the case.
 (function (/** @type {any} */ root) {
 'use strict';
-/** @typedef {{ env: ArrayLike<number> }} Track */
+/** @typedef {{ env: ArrayLike<number>, known?: ArrayLike<number> | null }} Track */
 /** @typedef {{ from: number, to: number, stop: boolean, first: number, last: number }} Stretch */
 // What is skipped has to be silent for a voice far from the microphone as well, so this level is half that of the
 // activity bands and of heard.js. Checked with published transcripts: every line on the microphone being played is kept.
@@ -57,9 +57,36 @@ function next({ tracks, rate, t, until, end, parts = false }) {
   return first >= 0 && count >= CLICK ? found(end, false) : { from: null };
 }
 /**
+ * Seconds of skip playback at 1×, up to the first gap in the selected envelopes or the requested end.
+ * Unknown sound is never counted as silence. Treat the known interval as a recording of its own.
+ * @param {{ tracks: Track[], rate: number, t: number, end: number }} at
+ * @returns {{ until: number, seconds: number } | null}
+ */
+function estimate({ tracks, rate, t, end }) {
+  if (!tracks.length || !(rate > 0 && t >= 0 && t < end)) return null;
+  const start = Math.floor(t * rate);
+  let limit = Math.ceil(end * rate);
+  for (const { env, known } of tracks) {
+    limit = Math.min(limit, env?.length ?? 0);
+    if (known) {
+      for (let k = start; k < limit; k++) if (!known[k]) { limit = k; break; }
+    }
+    if (limit <= start) return null;
+  }
+  const until = Math.min(end, limit / rate);
+  let seconds = 0;
+  while (t < until) {
+    const span = next({ tracks, rate, t, until, end: until });
+    if (!span || !('to' in span)) break;
+    seconds += span.to - span.from;
+    t = span.to;
+  }
+  return { until, seconds };
+}
+/**
  * Drives the player: 'all' plays on, 'skip' jumps over silence, 'parts' also stops after each stretch of speech.
  * Playing on after such a stop goes to the next stretch, or back to the start of the same one while a line is typed.
- * @param {{ au: any, rate: number, end: number, tracks: () => (Track & { known?: ArrayLike<number> | null })[],
+ * @param {{ au: any, rate: number, end: number, tracks: () => Track[],
  *   analyse: (from: number, to: number, signal: AbortSignal) => Promise<any>, jump: (t: number) => void,
  *   busy: () => boolean, typing: () => boolean, over: () => void, changed?: () => void }} deps
  *   busy: one line is being played. over: nothing is heard from here to the end.
@@ -175,7 +202,7 @@ function create({ au, rate, end, tracks, analyse, jump, busy, typing, over, chan
   };
 }
 const MODES = ['all', 'skip', 'parts'];
-const api = { next, create, QUIET, REST };
+const api = { next, estimate, create, QUIET, REST };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRStretch = api;
 })(typeof self !== 'undefined' ? self : this);

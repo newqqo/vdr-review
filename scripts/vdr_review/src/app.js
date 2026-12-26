@@ -653,7 +653,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
   const view = { ...page, S, CHS, W0, W1, T0, DUR, NAME, incident, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
-    editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
+    playBefore, editor: () => editor, saveExtra, reveal: id => layout.reveal(id) };
 
   // ---- 事件筆記與「記下此刻」（view_notes.js）----
   const notes = VDRNotes.create({ ...view, player: () => au, channel: () => sel.value, changed: () => { saveExtra(); draw(tNow()); queueSeq(); } });
@@ -765,6 +765,12 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   // Pausing with the mouse while typing keeps the line open, like Esc does.
   $('playbtn').onmousedown = (e) => e.preventDefault();
   const play = () => au.play().catch(e => { rawText('playstatus', errorText(e)); });
+  // The clock also clamps to the start of the loaded recording. Keep the current speed and mix.
+  function playBefore(ms) {
+    editor.continuous();
+    seekReport(ms - 10000);
+    if (au.paused) play();
+  }
   $('playbtn').onclick = () => { if (au.paused) play(); else au.pause(); };
   // ---- 進度條與總覽（view_seek.js）----
   const seek = VDRSeek.create({ ...view, au, sel, play, moved: playerControls });

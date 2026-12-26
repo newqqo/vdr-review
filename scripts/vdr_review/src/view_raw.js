@@ -90,9 +90,14 @@ function create(deps) {
     rawLast = ''; rawTick(tNow());
   }
   const clockMs = (ms) => fmtClock(Math.floor(ms / 1000)).slice(0, 8) + '.' + String(Math.floor(((ms % 1000) + 1000) % 1000)).padStart(3, '0');
-  const timeLink = (ms, label) => ms >= reviewStart() && ms < reviewEnd()
-    ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(label) + '</button>'
-    : esc(fmtDT(ms));
+  // Events can also be heard in context. Raw sentences keep just the exact time.
+  const timeLink = (ms, label, withPlayback = false) => {
+    if (!(ms >= reviewStart() && ms < reviewEnd())) return esc(fmtDT(ms));
+    const link = '<button type="button" class="etime" data-t="' + ms + '">' + esc(label) + '</button>';
+    if (!withPlayback) return link;
+    const hint = esc(tr('playBefore', { time: clockMs(ms) }));
+    return link + ' <button type="button" class="play-before" data-play-before="' + ms + '" title="' + hint + '" aria-label="' + hint + '">▶ −' + esc(tr('moves.seconds', { seconds: 10 })) + '</button>';
+  };
   const rawLine = (g, j) => timeLink(g.t[j], clockMs(g.t[j]));
   function rawBody(ms) {
     if (!rawView.length) return '<tr><td colspan="3" class="note">' + esc(tr('raw.noMatch', { filter: $('rawFilter').value.trim() })) + '</td></tr>';
