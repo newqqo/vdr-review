@@ -106,7 +106,9 @@ function rowsOf(CV, { tr, sourceLabel }) {
       const o = latest(signals.get('O'), ms), a = latest(signals.get('A'), ms);
       if (!o && !a) return null;
       const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
-      return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, orderAnswerShown(order, answer)]; });
+      // A report can itself lack a lever position. Only a missing report gets "no record".
+      const shown = o && a ? orderAnswerShown(order, answer) : orderAnswer(o ? order : tr('conn.noRecord'), a ? answer : tr('conn.noRecord'));
+      return [o && a ? (o.t > a.t ? o : a) : o || a, orderAnswer(order, answer), Infinity, { order: o, answer: a }, shown]; });
   }
   // A side thruster's pitch, or its speed where it has no pitch: negative is port, positive starboard, as in the maker's player.
   // The direction of an azimuth thruster is its angle, so there the sign stays a sign.
@@ -206,8 +208,9 @@ function create(deps) {
   const CV = S.conning?.values || {}, { rows: conningRows, panelRows, value: conningValue, coded, pumpText } = rowsOf(CV, deps);
   function conningHTML(ms) {
     return panelRows.map((row) => {
-      const v = conningValue(row, ms);
-      return '<div class="row"><div class="k">' + esc(row.label()) + '</div><div>' + (v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : '—') + '</div></div>';
+      const v = conningValue(row, ms), bell = row.key.startsWith('telegraph');
+      const value = v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : bell ? esc(tr('conn.noRecord')) : '—';
+      return '<div class="row"' + (bell ? ' data-k="' + esc(row.key) + '"' : '') + '><div class="k">' + esc(row.label()) + '</div><div>' + value + '</div></div>';
     }).join('');
   }
   // 圖示（view_gauges.js）和文字列同一筆資料；面板打開時才畫。

@@ -112,6 +112,13 @@ def test_every_word_must_be_in_the_row_as_shown():
     assert r["hidden"] == {"rows": [0, 1], "counts": {"conn": 2, "cue": 1}}
 
 
+def test_telegraph_spellings_match_as_a_word_and_mark_the_original_characters():
+    r = case("telegraphWords")
+    assert r["all"] == [[0, 1, 2]] * 5 and r["half"] == {"rows": [0], "counts": {"conn": 1, "cue": 1}}
+    assert r["marked"] == [f"<mark>{word}</mark>" for word in ("俥鐘", "车钟", "車鐘", "車鍾", "俥鍾")]
+    assert r["single"] == [[2, 3], [0, 3], [0]]
+
+
 def test_the_list_as_a_table_has_the_ship_state_of_each_row():
     r = case("table")
     rows = lambda text: [line.split("\t") for line in text.removesuffix("\r\n").split("\r\n")]

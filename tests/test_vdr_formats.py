@@ -1469,13 +1469,15 @@ def test_an_order_equal_to_its_answer_stands_once_on_screen_and_in_full_in_the_e
 const tr=(k,p)=>k==='conn.orderAnswer'?p.order+' / '+p.answer:k==='conn.orderAnswerSame'?'both '+p.value:p?.value??k;
 const sourceLabel=p=>'input'+p;
 const base={t:0,port:1,engine:0,order:'O',lever:'01'};
-const S={conning:{values:{telegraph:[base,{...base,t:2000,order:'A',lever:'02'},{...base,t:4000,order:'A'}]}}};
+const S={conning:{values:{telegraph:[base,{...base,t:2000,order:'A',lever:'02'},{...base,t:4000,order:'A'},{...base,t:6000,order:'A',lever:''}]}}};
 """
     script += CONNING + """
-console.log(JSON.stringify([1000,2500,4500].map(ms=>{const v=conningValue(conningRows[0],ms);return [v.text,v.shown];})));
+console.log(JSON.stringify([1000,2500,4500,6000].map(ms=>{const v=conningValue(conningRows[0],ms);return [v.text,v.shown];})));
 """
-    waiting, differ, same = run_node(script)
-    assert waiting == ["conn.lever.c01 / —"] * 2 and differ == ["conn.lever.c01 / conn.lever.c02"] * 2
+    waiting, differ, same, blank = run_node(script)
+    assert waiting == ["conn.lever.c01 / —", "conn.lever.c01 / conn.noRecord"]
+    assert blank == ["conn.lever.c01 / —"] * 2  # a report with an empty lever field did arrive
+    assert differ == ["conn.lever.c01 / conn.lever.c02"] * 2
     # The review CSV uses the text, so the short form must stay on screen only.
     assert same == ["conn.lever.c01 / conn.lever.c01", "both conn.lever.c01"]
 

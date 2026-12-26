@@ -105,13 +105,13 @@ def test_two_instruments_of_one_kind_have_a_row_each():
 
 def test_levers_of_two_places_sent_in_turn_are_two_telegraphs():
     r = case("places")
-    room = "俥鐘（機控室）: 指令 停俥・備俥（S/B）／回應 —"
-    assert r["rows"][0] == r["rows"][1] == ["俥鐘（駕駛台）: 指令 全速前進・備俥（S/B）／回應 —", room]
-    assert r["rows"][2] == ["俥鐘（駕駛台）: 指令 半速前進・備俥（S/B）／回應 —", room]
+    room = "俥鐘（機控室）: 指令 停俥・備俥（S/B）／回應 尚無紀錄"
+    assert r["rows"][0] == r["rows"][1] == ["俥鐘（駕駛台）: 指令 全速前進・備俥（S/B）／回應 尚無紀錄", room]
+    assert r["rows"][2] == ["俥鐘（駕駛台）: 指令 半速前進・備俥（S/B）／回應 尚無紀錄", room]
     assert r["ladders"] == [[["俥鐘（駕駛台）", "俥鐘（機控室）"], 2]] * 2
     # The command that moves to a wing and back stays one telegraph, which names the place, however often it moves.
-    assert r["berth"] == [["俥鐘: 指令 微速後退・備俥（S/B）（右翼台）／回應 —"], ["俥鐘: 指令 停俥・備俥（S/B）（駕駛台）／回應 —"]]
-    assert r["moved"] == [[f"俥鐘: 指令 全速前進・備俥（S/B）（{place}）／回應 —"] for place in ("駕駛台", "右翼台")]
+    assert r["berth"] == [["俥鐘: 指令 微速後退・備俥（S/B）（右翼台）／回應 尚無紀錄"], ["俥鐘: 指令 停俥・備俥（S/B）（駕駛台）／回應 尚無紀錄"]]
+    assert r["moved"] == [[f"俥鐘: 指令 全速前進・備俥（S/B）（{place}）／回應 尚無紀錄"] for place in ("駕駛台", "右翼台")]
 
 
 def test_two_devices_with_one_number_or_one_function_keep_their_own_rows():

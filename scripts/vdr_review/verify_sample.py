@@ -798,6 +798,7 @@ def check_find(page, t0: int) -> list:
     page.locator("#toolDock [data-tab=conning]").click()
     page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
+    assert options[1] == "全部俥鐘檔位（2）", options
     assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 15° 以上（1）" in options and "左舵 10° 以上（0）" in options, options
     page.locator("#movePick").select_option("step3")
     assert "指令，1.5 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
@@ -1252,7 +1253,7 @@ def check_event_search(page) -> dict:
     if not page.locator("#eventDetails").evaluate("n => n.open"):
         page.locator("#toolDock [data-tab=event]").click()
     everything = page.locator("#eventList tbody tr").count()
-    page.locator("#seqSearch").fill("俥鐘 半速")
+    page.locator("#seqSearch").fill("車鐘 半速")
     page.wait_for_function("n => { const r = document.querySelectorAll('#eventList tbody tr').length; return r > 0 && r < n; }", arg=everything)
     rows = page.locator("#eventList tbody tr").all_inner_texts()
     assert all("俥鐘" in row and "半速" in row for row in rows) and page.locator("#eventList mark").count() >= 2 * len(rows), rows
@@ -1272,6 +1273,24 @@ def check_event_search(page) -> dict:
     assert "半速前進" in cells[1][2] and all(value in strip for value in cells[1][3:]), (cells[1], strip)
     # The first order received is a row; a telegraph sent only when operated would otherwise lose it (#316).
     assert len(rows) == 2 and "指令" in rows[0] and "首次收到" in rows[0] and "首次收到" not in rows[1], rows
+    # Opening this telegraph while typing keeps the unfinished line, playback position and event search (#575).
+    seek(page, page.evaluate("__vdrReview.W0") + 20_000)
+    bell, draft = page.locator("#shipNow button.telegraph"), page.locator("#edcompose")
+    assert "指令 尚無紀錄／回應 全速前進" in bell.inner_text()
+    draft.fill("SYNTHETIC DRAFT")
+    draft.evaluate("e => e.setSelectionRange(1, 5)")
+    bell.click()
+    reading = page.locator("#conningList [data-k^=telegraph] > :last-child")
+    reading.wait_for()
+    assert reading.inner_text() == bell.locator("b").inner_text()
+    assert page.locator("#movePick").input_value() == "allSteps"
+    full, half = page.locator("#moveList li").all_inner_texts()
+    assert "全速前進" in full and "回應" in full and page.locator("#moveList li.cur").inner_text() == full
+    assert "16:00:45." in half and "半速前進" in half and "指令，1.5 秒後回應" in half
+    assert draft.evaluate("e => [document.activeElement === e, e.value, e.selectionStart, e.selectionEnd]") == [True, "SYNTHETIC DRAFT", 1, 5]
+    assert page.evaluate("__vdrReview.player.currentTime") == 20 and page.locator("#seqSearch").input_value() == "車鐘 半速"
+    draft.fill("")
+    page.locator("#toolDock [data-tab=event]").click()
     # A line of the transcript is heard on its own channel (#317).
     page.locator("#seqSearch").fill("SYNTHETIC LINE BEFORE")
     page.wait_for_function("() => document.querySelectorAll('#eventList tbody tr').length === 1")
