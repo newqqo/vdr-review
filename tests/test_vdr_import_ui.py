@@ -1139,6 +1139,69 @@ def test_a_browser_copy_that_cannot_be_read_is_put_aside_and_offered_later():
     assert sorted(both["now"]) == sorted(["先前的一句", "後來的一句", "新的一句"]) and both["kept"] is None
 
 
+RECOVERY = r"""
+const key=ctx.KEY,aside=key+'_refused';
+const copy=(text,start=0)=>JSON.stringify({version:4,recording_id:ctx.recordingId,t0_utc:'2026-01-01T00:00:00.000Z',tz_hours:8,spks:[],uid:2,extra:{},
+ state:{A1:[{id:1,start,end:start+2,text,spk:'',st:0,orig:'',origNo:null,ovl:false}]}});
+const kept=copy('先前的一句'),later=copy('後來的一句',5);
+storage.set(aside,kept);
+"""
+
+
+@pytest.mark.parametrize("action", ["Replace", "Merge"])
+@pytest.mark.parametrize("error", ["unreadable", "QuotaExceededError", "SecurityError", ""])
+def test_recovered_copy_stays_until_the_result_is_written(action, error):
+    setup = RECOVERY + "const error=" + json.dumps(error) + r""";
+const primary=error==='unreadable'?'{broken':later;
+storage.set(key,primary);
+localStorage.setItem=(k,v)=>{if(k===key&&error&&error!=='unreadable')throw Object.assign(Error(),{name:error});storage.set(k,v);};
+"""
+    result = on_disk(r"""
+const offered=asked(),apply=$('projectImport%s');apply.onclick();
+if(asked())apply.onclick(); // A changed preview asks for a second look.
+console.log(JSON.stringify({offered,lines:texts(),active:editor.caching(),kept:storage.get(aside)===kept,
+ same:storage.get(key)===primary,written:storage.get(key)===primary?[]:JSON.parse(storage.get(key)).state.A1.map(c=>c.text)}));
+""" % action, setup)
+    expected = ["先前的一句"] + (["後來的一句"] if action == "Merge" and error != "unreadable" else [])
+    assert result == {"offered": True, "lines": expected, "active": not error, "kept": bool(error),
+                      "same": bool(error), "written": [] if error else expected}
+
+
+def test_cancelling_recovery_keeps_both_copies_until_explicitly_cleared():
+    result = on_disk(r"""
+$('projectImportCancel').onclick();
+const cancelled=!asked()&&storage.get(key)===later&&storage.get(aside)===kept;
+$('edclearcache').onclick();
+console.log(JSON.stringify([cancelled,storage.has(key),storage.has(aside)]));
+""", RECOVERY + "storage.set(key,later);")
+    assert result == [True, False, False]
+
+
+def test_a_large_copy_can_be_read_and_updated_with_room_for_only_one_copy():
+    result = on_disk(r"""
+const restored=texts()[0]===long;
+if(restored){editor.state().A1[0].text='較短';editor.changed();}
+console.log(JSON.stringify([restored,missing,editor.caching(),JSON.parse(storage.get(key)||storage.get(aside)||'null')?.state.A1[0].text==='較短']));
+""", RECOVERY + r"""
+const long='字'.repeat(100000);storage.set(aside,copy(long));let missing=false;
+localStorage.removeItem=k=>{storage.delete(k);if(!storage.has(key)&&!storage.has(aside))missing=true;};
+localStorage.setItem=(k,v)=>{if(k===key&&storage.has(aside)&&v.length>5000)throw Object.assign(Error(),{name:'QuotaExceededError'});storage.set(k,v);};
+""")
+    assert result == [True, False, True, True]
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_failed_move_keeps_the_only_copy_in_its_original_place(valid):
+    result = on_disk(r"""
+const before=texts();typed('新的一句');
+console.log(JSON.stringify([before,storage.get(source)===original,editor.caching()]));
+""", RECOVERY + "const valid=" + json.dumps(valid) + r""";
+const source=valid?aside:key,original=valid?kept:'{broken';storage.clear();storage.set(source,original);
+localStorage.setItem=(k,v)=>{if(k===key||k===aside)throw Error('blocked');storage.set(k,v);};
+""")
+    assert result == [["先前的一句"] if valid else [], True, False]
+
+
 def test_a_line_has_the_same_time_from_the_browser_copy_as_from_the_file():
     # Both of a period that begins 10.123 s later; the end of a sentence is seldom a whole number of milliseconds.
     line = {"id": 1, "start": 20.982456140350877, "end": 23.19298245614035, "text": "先前的一句", "spk": "", "st": 0, "orig": "", "origNo": None, "ovl": False}
