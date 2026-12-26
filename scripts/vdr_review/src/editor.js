@@ -228,14 +228,14 @@ function projectPayload(){return {version:4,tool:'VDR核聽工具',
  t0_utc:isoAt(T0),tz_hours:LT/3600,coverage:ctx.coverage||null,
  saved_at:new Date().toISOString(),note:'播放時間＝本次時段開始後秒數；VDR檔名時間未經獨立校時',
  state,spks,uid,spkColor,extra:ctx.extra.get(),migration:migrationInfo,import_history:importHistory};}
-/** The case as a file would hold it now. */
+/** The file writer serializes data immediately. Only the content keys stay fixed as typing continues. */
 function asSaved(){
- const data=projectPayload(),list=VDRProject.replacedSince(replaced,leftAs,VDRProject.contents(data));
- return list.length?{...data,replaced:list}:data;
+ const data=projectPayload(),contents=VDRProject.contents(data),list=VDRProject.replacedSince(replaced,leftAs,contents);
+ return {data:list.length?{...data,replaced:list}:data,contents,replaced:list};
 }
 // Whether or not the file arrives where it is meant to: from here on somebody may have it.
-function handOver(){const data=/** @type {any} */(asSaved());replaced=data.replaced||[];leftAs=VDRProject.contents(data);keepLeft();return data;}
-function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs,filed:filed.join()===leftAs.join()?null:filed}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
+function handOver(){const outgoing=asSaved();replaced=outgoing.replaced;leftAs=outgoing.contents;keepLeft();return outgoing;}
+function keepLeft(){if(!cacheOff)try{localStorage.setItem(LEFT,JSON.stringify({replaced,leftAs,filed:filed===leftAs||filed.join()===leftAs.join()?null:filed}));}catch(_){try{localStorage.removeItem(LEFT);}catch(_){}}}
 /** The case file is found again after the page was reloaded. */
 function recallLater(){if(!cacheOff&&files.handle()&&opened)ctx.caseFile?.keep(files.handle(),opened);}
 function project(){return VDRProject.createProject(projectPayload());}
@@ -1221,7 +1221,7 @@ document.addEventListener('keydown',e=>{
 const projectName=()=>ctx.NAME+tr('projectSuffix');
 const handIn=HANDIN.create({$,rec:ctx,write:ownText,say:flash,named,
  sound:{gaps:GAPS,pending:PENDING},time:{elapsed:fmtT2,date:fmtDate,offset:OFS},
- work:{lines:()=>state,name:projectName,now:projectPayload,handOver,composing:()=>composeIME||writingIME,
+ work:{lines:()=>state,name:projectName,now:projectPayload,handOver:()=>handOver().data,composing:()=>composeIME||writingIME,
   finish(keep){finishCompose();if(keep)save();else flushTyping();}}});
 // ---- 儲存與開啟案件 ----
 // looking: a case file somebody else saved into is being read; nothing is saved until that is settled.
@@ -1230,7 +1230,7 @@ let looking=false;
 const goOn=()=>tr(cacheOff||!cacheOK?'goOnFile':'goOn');
 $('saveP').onclick=()=>{if(looking){flash(()=>tr('saveBusy'));return;}return saveCase();};
 async function saveCase(){finishCompose();save({anyway:true});
- try{const data=handOver(),result=await files.save(projectName(),data);
+ try{const {data,contents}=handOver(),result=await files.save(projectName(),data);
   if(result.interrupted)flash(()=>tr('saveInterrupted',{recover:tr('recover')}));
   else if(result.superseded)flash(()=>tr('saveSuperseded'));
   else if(result.changed){looking=true;try{await fileChanged(result);}finally{looking=false;}}
@@ -1239,7 +1239,7 @@ async function saveCase(){finishCompose();save({anyway:true});
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
   else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
-  if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
+  if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=contents;wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){
   if(e?.name==='NotFoundError'&&files.handle())lostFile();
   // A browser lets a page choose a file, or asks to write into one, only right after a click or a key in the same window: not after Ctrl+S in the second one.
@@ -1268,9 +1268,9 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  for(const ch of CH)if(!state[ch])state[ch]=[];
  active=picked=null;held=false;UNDO.length=0;times.forget();aside.clear();
  if(!adding)setSuggestions({});
- const payload=projectPayload();
- if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=VDRProject.contents(payload);}
- wentBack=unsure=false;replaced=d.replaced||[];leftAs=VDRProject.contents(payload);keepLeft();
+ const contents=VDRProject.contents(projectPayload());
+ if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=contents;}
+ wentBack=unsure=false;replaced=d.replaced||[];leftAs=contents;keepLeft();
  fileMessage=()=>tr('loadedFile');
  recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();recallLater();
 }
@@ -1341,7 +1341,7 @@ async function fileChanged({handle,text,mark}){
 }
 const plain=settingsOf({t0_utc:isoAt(T0),extra:ctx.defaultExtra});
 // own: the case file of this page, as somebody else has left it; same: the case file from here on.
-const mergeWith=(data,own,same=own)=>VDRProject.mergeProjects(asSaved(),data,{plain,same,...(own?{since:filed.length?filed:plain}:{})});
+const mergeWith=(data,own,same=own)=>VDRProject.mergeProjects(asSaved().data,data,{plain,same,...(own?{since:filed.length?filed:plain}:{})});
 const anyNews=s=>!!(s.added||s.updated||s.removed||s.marked||s.notes||s.settings||s.kept);
 /** What the case file holds now is known, and what the merge with it found out. */
 function looked({mark,data},merged){

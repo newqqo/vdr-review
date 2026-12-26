@@ -478,10 +478,19 @@ function keptUnder(cls, contents, identity, remember) {
     ? ReviewState.splitIdentity(() => localStorage, contents, identity, remember ? confirmLayout : null)
     : ReviewState.earlierIdentity(() => localStorage, contents, identity, remember);
 }
-/** The id of a recording whose files are all hashed, and the one under which work on it is kept. */
-async function knownAs(cls) {
-  const identity = S.identity || await VDRLocal.recordingIdentity(cls, sha256);
-  return { identity, recording: keptUnder(cls, await VDRLocal.recordingContents(cls, sha256), identity, false) };
+// Preview and load can overlap. Share the two inventories only for this selection,
+// never the storage lookup or the confirmation of a split recording's layout.
+const recordingIds = new WeakMap();
+async function knownAs(cls, remember = false, onProgress) {
+  let ids = recordingIds.get(cls);
+  if (!ids) {
+    ids = VDRLocal.recordingIdentity(cls, sha256, onProgress).then(async identity =>
+      ({ identity, contents: await VDRLocal.recordingContents(cls, sha256) }));
+    recordingIds.set(cls, ids);
+    ids.catch(() => recordingIds.delete(cls));
+  }
+  const { identity, contents } = await ids;
+  return { identity, contents, recording: keptUnder(cls, contents, identity, remember) };
 }
 
 $('loadbtn').onclick = async () => {
@@ -490,8 +499,8 @@ $('loadbtn').onclick = async () => {
   const { W0, W1 } = chosen, bar = $('loadbar'), blocks = blockJobs();
   try {
     text('loadmsg', 'hashStart');
-    if (!S.identity) S.identity = await VDRLocal.recordingIdentity(S.cls, sha256, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
-    if (!S.contents) { S.contents = await VDRLocal.recordingContents(S.cls, sha256); S.keptAs = keptUnder(S.cls, S.contents, S.identity, true); }
+    const ids = await knownAs(S.cls, true, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
+    S.identity = ids.identity; S.contents = ids.contents; S.keptAs = ids.recording;
     // Keep the index and the window for next time. Failure to remember never stops the review.
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
@@ -727,6 +736,7 @@ $('loadbtn').onclick = async () => {
     start.loaded(); S.csvTexts = null;
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
+    recordingIds.delete(S.cls);
     S.identity = S.contents = null; start.failed(err); console.error(err);
   } finally { blocks.close(); }
 };
@@ -934,7 +944,9 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   $('playbtn').onclick = () => { if (au.paused) play(); else au.pause(); };
   // ---- 進度條與總覽（view_seek.js）----
   const seek = VDRSeek.create({ ...view, au, sel, play, moved: playerControls });
-  for (const ev of ['timeupdate', 'seeked', 'play', 'pause', 'ended', 'loadedmetadata']) au.addEventListener(ev, playerControls);
+  // The player always sends timeupdate on a jump. Only listeners that need the reason for the jump
+  // (such as the editor) also need seeked, which the native audio element may repeat.
+  for (const ev of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata']) au.addEventListener(ev, playerControls);
   $('exportStart').value = fmtDT(W0); $('exportEnd').value = fmtDT(W1);
   playerControls();
 
@@ -998,7 +1010,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   }
   let lastUpdate = 0;
   const updatePlayback = () => { lastUpdate = performance.now(); tick(); };
-  au.addEventListener('timeupdate', updatePlayback); au.addEventListener('seeked', updatePlayback);
+  au.addEventListener('timeupdate', updatePlayback);
   setInterval(() => { if (!au.paused && performance.now() - lastUpdate >= 240) updatePlayback(); }, 250);
   // Step buttons only nudge the playhead, so a line being typed stays open and keeps focus.
   document.querySelectorAll('[data-j]').forEach((b) => {

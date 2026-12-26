@@ -255,6 +255,35 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
     }
 
 
+def test_typing_while_saving_keeps_the_written_lines_as_the_file_baseline():
+    result = in_editor(r"""
+(async()=>{
+ const input=$('edcompose'),add=text=>{input.value=text;input.events.input();$('edcomposeAdd').onclick();};
+ const written=[],contents=VDRProject.contents;
+ let scans=0;
+ VDRProject.contents=data=>{scans++;return contents(data);};
+ global.showSaveFilePicker=async()=>({name:'my-case.json',createWritable:async()=>({
+  write:async blob=>written.push(JSON.parse(await blob.text())),
+  close:async()=>{if(written.length===1){au.currentTime=12;add('第二句');}}
+ })});
+ async function save(){
+  scans=0;
+  await $('saveP').onclick();
+  const file=written.at(-1),{filed,leftAs}=JSON.parse(storage.get('bound-key_left'));
+  return {file:file.state.A1.map(c=>c.text),screen:editor.state().A1.map(c=>c.text),dirty:editor.dirty(),
+   matches:JSON.stringify(filed||leftAs)===JSON.stringify(contents(file)),scans};
+ }
+ add('第一句');
+ console.log(JSON.stringify([await save(),await save()]));
+})();
+""")
+    both = ["第一句", "第二句"]
+    assert result == [
+        {"file": ["第一句"], "screen": both, "dirty": True, "matches": True, "scans": 1},
+        {"file": both, "screen": both, "dirty": False, "matches": True, "scans": 1},
+    ]
+
+
 def test_only_a_blocked_save_picker_offers_a_copy_and_only_accepting_downloads_it():
     result = in_editor(r"""
 (async()=>{

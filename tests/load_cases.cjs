@@ -626,9 +626,24 @@ const cases = {
     for (const [c, text] of [['6', '{'], ['7', 'null'], ['8', '5'], ['9', '[]']]) saved.set('vdrreview4:' + other(c) + ':2030-01-01', text);
     saved.set('vdrreview4:' + own + ':2030-01-01_at', '{}');
     // The next day: before and after the folder is opened again, and in another language. Then another folder is chosen, and the first one by its files.
-    const next = open({ saved, local }), day = [await said(next)], before = [...saved].join(); await next.choose(); day.push(await said(next));
+    const next = open({ saved, local }), day = [await said(next)], before = [...saved].join();
+    // Previewing the saved period, finding earlier lines and loading should share one pair of ids per selection.
+    const index = vm.runInContext('VDRLocal', next.page), computed = new Map(), steps = ['recordingIdentity', 'recordingContents'];
+    for (const step of steps) {
+      const run = index[step];
+      index[step] = (cls, ...args) => {
+        if (!computed.has(cls)) computed.set(cls, []);
+        computed.get(cls).push(step);
+        return run(cls, ...args);
+      };
+    }
+    await next.choose(); day.push(await said(next)); const continued = next.S.cls;
     const same = before === [...saved].join(); next.page.VDRI18n.setLocale('en'); day.push(await said(next)); next.page.VDRI18n.setLocale('zh-TW');
     await next.pick(recorded(2, T + 90 * MIN)); day.push(await said(next)); await next.pick(recorded(3)); const back = [await next.load(), next.$('edsave').textContent];
+    const assert = require('node:assert/strict');
+    assert.deepEqual(computed.get(continued), steps);
+    assert.deepEqual(computed.get(next.S.cls), steps);
+    assert.equal(next.S.contents, first.S.contents);
     // Another folder, loaded before without typing: once it is known, there is nothing to say of it.
     const quiet = folder(recorded(2, T + 90 * MIN)), once = open({ saved, local }); await once.choose(quiet); await once.load(); await wait(5);
     const again = open({ saved, local }), elsewhere = [await said(again)]; await again.choose(quiet); elsewhere.push(await said(again));
