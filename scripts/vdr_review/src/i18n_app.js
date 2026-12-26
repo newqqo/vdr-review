@@ -749,6 +749,7 @@ const rows=[
  ['documentTitle','{name}｜VDR 核聽','{name} | VDR Audio Review','{name}｜VDR録音確認','{name}｜VDR 核听'],
  ['sourceTitle','{start} ～ {end} UTC{zone}｜來源 {identity}','{start} – {end} UTC{zone} | Source {identity}','{start} ～ {end} UTC{zone}｜原本 {identity}','{start} ～ {end} UTC{zone}｜来源 {identity}'],
  ['session.own','本船 AIS','Own ship AIS','自船 AIS','本船 AIS'],
+ ['session.exportName','匯出名稱','Export name','出力名','导出名称'],
  ['session.conflict','本船 AIS 資料不一致','Conflicting own ship AIS data','自船 AIS の情報が不一致','本船 AIS 数据不一致'],
  ['session.period','載入時段（VDR 時間）','Loaded period (VDR time)','読込範囲（VDR 時刻）','载入时段（VDR 时间）'],
  ['otherNone','（不模擬對方船）','(Do not model another vessel)','（相手船をモデル化しない）','（不模拟对方船）'],

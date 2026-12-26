@@ -55,6 +55,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         title.press("Enter")
         details = page.locator("#sessionDetails .layout-pop")
         assert details.is_visible() and "UTC+8" in details.inner_text()
+        assert SAMPLE.OWN_NAME in page.locator("#sessionShip").inner_text()
         title.press("Escape")
         assert not details.is_visible() and page.evaluate("__vdrReview.player.paused")
         labels = page.eval_on_selector_all("#ch option", "o => o.map(x => x.textContent)")
@@ -1461,7 +1462,14 @@ def carry_on(browser, html: Path, folder: Path) -> dict:
     try:
         page.set_viewport_size({"width": 1366, "height": 768})
         page.locator("#fdir").set_input_files(str(folder))
+        page.locator("#loadbtn:enabled").wait_for()
+        page.locator("#cname").evaluate("n => { n.closest('details').open = true; }")
+        page.locator("#cname").fill("SYNTHETIC CASE")
         finish_load(page)
+        page.locator("#sessionDetails > summary").click()
+        assert page.locator("#sessionName").inner_text() == "匯出名稱 · SYNTHETIC CASE"
+        assert SAMPLE.OWN_NAME in page.locator("#sessionShip").inner_text()
+        page.keyboard.press("Escape")
         enable_virtual_project_file(page)
         line("M1", "16:00:17", "Midships")
         line("V1", "16:00:51", "Pushing full holding there")

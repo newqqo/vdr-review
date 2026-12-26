@@ -752,14 +752,14 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
     document.title = tr('documentTitle', { name: heading });
     rawText('sessioninfo', heading + ' · ' + start + ' – ' + (end.startsWith(DAY) ? end.slice(11) : end));
     $('sessioninfo').title = tr('sourceTitle', { start, end, zone, identity: S.identity });
-    rawText('sessionName', heading);
+    rawText('sessionName', tr('session.exportName') + ' · ' + NAME);
     rawText('sessionTime', tr('session.period') + ' · ' + start + ' – ' + end + ' UTC' + zone);
     $('ownShip').hidden = $('sessionShip').hidden = !ownInfo;
     if (ownInfo) {
-      const shown = [tr(ownInfo.conflict ? 'session.conflict' : 'session.own'), ownInfo.name !== heading && ownInfo.name,
+      const shipLine = (vessel) => [tr(ownInfo.conflict ? 'session.conflict' : 'session.own'), vessel,
         ownInfo.mmsi && 'MMSI ' + ownInfo.mmsi, ownInfo.imo && 'IMO ' + ownInfo.imo].filter(Boolean).join(' · ');
-      rawText('ownShip', shown);
-      rawText('sessionShip', shown);
+      rawText('ownShip', shipLine(ownInfo.name !== heading && ownInfo.name));
+      rawText('sessionShip', shipLine(ownInfo.name));
     }
   }
   sessionTitle();

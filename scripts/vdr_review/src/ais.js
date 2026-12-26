@@ -128,8 +128,7 @@
         if (U(b, 38, 2) === 0) {
           d.name = T(b, 40, 120);
           if (own) identify(mmsi, d.name);
-        }
-        else if (U(b, 38, 2) === 1 && b.length >= 168) {
+        } else if (U(b, 38, 2) === 1 && b.length >= 168) {
           if (own) identify(mmsi);
           d.callsign = T(b, 90, 42);
           // 母船的附屬艇（MMSI 98 開頭）在這一段送的是母船的 MMSI，不是尺寸。
