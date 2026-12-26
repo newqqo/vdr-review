@@ -118,6 +118,14 @@ def test_two_ships_with_one_number_are_drawn_as_two_lines():
     assert case("otherLines") == {"both": [20, 100], "wrong": [99], "vdr": [20, 100]}
 
 
+def test_map_interpolates_while_ship_state_and_transcript_keep_received_positions():
+    rows = case("ownTrack")
+    assert [r[0] for r in rows] == [1.0005, 1.001, None, 1.002]
+    assert [r[1] for r in rows] == [0, 10000, None, 20000]
+    assert [r[2] for r in rows] == ["01°00.000′N 002°00.000′E", "01°00.060′N 002°00.000′E", "—", "01°00.120′N 002°00.000′E"]
+    assert all(strip == csv for _, _, strip, csv in rows)
+
+
 def test_the_own_ship_stays_on_the_map_between_two_positions():
     r = case("place")
     assert r["ais"] == ["position", "position", "missing", "position"]

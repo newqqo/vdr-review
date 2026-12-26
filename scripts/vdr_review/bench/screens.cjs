@@ -29,8 +29,10 @@ function screenFile(nals,unit,step,{epoch,counts,outputs,digest}){
     ...r,file,sha256:hash,path,member:'D'+unit,vendor:'hldb'
   }));
 }
-function cache({hlvDecode,hlvLane,section,counts},units=[]){
+function cache({createCache,hlvDecode,hlvLane,section,counts},units=[]){
   counts.screenReads=0;
+  if(createCache)return createCache(units);
+  // The comparison build may predate the view's cache API.
   return Function('hlvDecode','hlvLane','sha256','radarUnits','const radarBlobs=new Map();\n'+
     section('// Cache blobs rather than display URLs.', 'function clearImage(')+'\nreturn radarBlob;')(hlvDecode,hlvLane,VDRProject.sha256,units);
 }

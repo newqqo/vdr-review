@@ -25,6 +25,8 @@ declare const VDRLocal: typeof import('../src/local.js');
 declare const VDRCharts: typeof import('../src/charts.js');
 declare const AISCSV: typeof import('../src/gatehouse.js');
 declare const VDRWorkers: typeof import('../src/workers.js');
+declare const VDRJobs: typeof import('../src/jobs.js');
+declare const VDRSources: typeof import('../src/sources.js');
 declare const VDRMp3: typeof import('../src/mp3.js');
 declare const Editor: typeof import('../src/editor.js');
 // Written by build.py in front of the modules.
@@ -72,6 +74,96 @@ interface RegExpConstructor { escape?: (text: string) => string }
 interface Uint8ArrayConstructor { fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }
 interface Uint8Array<TArrayBuffer extends ArrayBufferLike> { toHex?: () => string }
 
+/** Only the file and content ids are shared between preview and load. */
+interface VDRRecordingIds {
+  /** Inventory with relative paths. */
+  identity: string;
+  /** Logical records and their channel assignment, independent of folder names. */
+  contents: string;
+}
+interface VDRKnownRecording extends VDRRecordingIds {
+  /** The id used to resume work in this browser, resolved on each lookup. */
+  recording: string;
+}
+
+/** Files classified by the selected reader. Record details vary by recorder. */
+interface VDRRecordingFiles {
+  audio: Record<string, any[] & { rate?: number }>;
+  logs: any[];
+  unsupportedLogs: any[];
+  channelInfo?: Record<string, any>;
+  config?: any;
+  screens?: any[];
+  screenTexts?: any[];
+  events?: any[];
+  checks?: any[];
+  unread?: any[];
+  outsideRoot?: string[];
+  skipped?: string[];
+  furuno?: any;
+  furunoBlocks?: any[];
+  hldb?: any;
+  dm100?: any;
+  itu?: any;
+  vee?: any;
+  veeDiagnostics?: any[];
+  veeSettings?: any[];
+}
+
+/** Cached by the screen file's relative path. */
+type VDRScreenIndex = Record<string, { size: number, modified: number, sha256: string, frame: any }>;
+
+/** One shared object. The start page may have only a preview, before any review is open. */
+interface VDRFolderState {
+  cls: VDRRecordingFiles | null;
+  cover?: [number, number] | null;
+  loading?: boolean;
+  identity?: string | null;
+  contents?: string | null;
+  keptAs?: string;
+  indexKey?: string | null;
+  indexReuse?: { files: number, computedAt: number } | null;
+  indexScreens?: VDRScreenIndex | null;
+
+  csv: ReturnType<typeof AISCSV.merge> | null;
+  csvNames: string[];
+  csvSources: { file: string, bytes: number, sha256: string }[];
+  csvTexts?: { name: string, text: string }[] | null;
+  csvZone?: number;
+  csvSelection?: number;
+  csvFailed?: { name: string, err: unknown }[];
+  csvReport?: () => string;
+  charts: any[];
+  addAis?: () => void;
+  addCharts?: (layers: any[], replaced?: any[]) => void;
+
+  logSources?: any[];
+  unreadWithin?: (from: number, to: number, offset: number) => any[];
+  veeDiagnostics?: any[];
+  screens?: any;
+  extras?: any;
+  inputs?: any;
+  streams?: any;
+  jrcConfig?: any;
+  jrcEvents?: any;
+  jrcChecks?: any;
+  raw?: any[];
+  conning?: any;
+  aisTexts?: any[];
+  fixChanges?: any[];
+  skippedChannels?: string[];
+  refresh?: (channel: string, changed?: number[]) => void;
+  refreshDigitalWindow?: (start: number, end: number) => void;
+  digitalMarks?: number[];
+  digitalMarkText?: (index: number) => string;
+  eventMarks?: number[];
+  eventMarkGroups?: ('conn' | 'alert')[];
+  eventMarkText?: (index: number) => string;
+}
+
+/** The main window requires all three ids, including the key chosen for saving progress. */
+type VDRLoadedFolder = VDRFolderState & VDRRecordingIds & { keptAs: string };
+
 /**
  * What app.js passes to every view's create(): page helpers, the loaded window and the shared clock.
  * Values that change while reviewing (time zone, clock correction, the editor) are functions, read when used.
@@ -107,7 +199,7 @@ interface VDRViewContext {
   chLabel: (channel: string, rate?: number, full?: boolean, bare?: boolean) => string;
   chInputs: (channel: string) => number[];
   /** State of the loaded folder (classified files, streams, screens, CSV ...). */
-  S: any;
+  S: VDRLoadedFolder;
   /** Audio channels of the loaded window. */
   CHS: Record<string, any>;
   /** Loaded window in UTC ms (W0, W1) and seconds (T0, DUR). */

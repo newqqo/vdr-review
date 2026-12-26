@@ -146,24 +146,37 @@ const cases = {
     const both = [...near, ...far].sort((p, q) => p[0] - q[0]);
     return { both: run('gatehouse', both).sort((p, q) => p - q), wrong: run('gatehouse', wrong), vdr: run('vdr', both).sort((p, q) => p - q) };
   },
+  // Under way with both AIS and GPS. Keep the reports as received for the strip and the transcript.
+  ownTrack() {
+    const { stateOf } = require(SRC + '/view_ship.js'), { queryMs } = require(SRC + '/view_util.js');
+    const messages = [0, 10, 16, 20].flatMap(t => recs(t, t === 16 ? ship(200000101, 91, 181, 60) : ship(200000101, 1 + t / 10000, 2, t), 'VDO'));
+    const ais = V.decodeAis(messages), gps = Array.from({ length: 21 }, (_, i) => ({ t: i * 1000, lat: 1, lon: 2, tag: 'GPGGA', port: 2 }));
+    const track = W.ownTrack({ vdo: ais.ownFixes, gps, changes: ais.fixChanges, from: 0, to: 20000 });
+    const state = stateOf({ ...track, nav: { series: [] }, queryMs, tr: (key, args) => args?.value ?? key, sourceLabel: String, conningRows: [], alerts: [] });
+    const csv = state.columns(0, () => 0);
+    return [5, 10, 16, 20].map(t => {
+      const position = state.items(t)[0];
+      return [track.ownAt(t * 1000)?.[0] ?? null, position[3]?.t ?? null, position[2], csv.at(t)[0]];
+    });
+  },
   // The own ship on the map between two positions: her AIS is up to 12 s apart, GPS comes every second. A jump to a position finds it, and AIS layers switched on again show that moment.
   place() {
-    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), part = (from, to) => { const a = view.indexOf(from); return view.slice(a, view.indexOf(to, a)); },
+    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), part = (from, to) => { const a = view.indexOf(from); return view.slice(a, view.indexOf(to, a)); },
       code = part('  function drawMap(t) {', '  // After a language change') + part('  // Switched on again, the AIS layers', '  return { map, ');
-    const app = require('node:fs').readFileSync(SRC + '/app.js', 'utf8'), a = app.indexOf('  const own = ownReports.map('), rule = Function('ownReports', 'ownGap', 'ownAge', 'DSP', 'VDRViewUtil', 'VDRVesselsView', app.slice(a, app.indexOf('\n  };\n', a) + 5) + ' return { own, ownAt };');
     const rest = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'length' ? 0 : rest, set: () => true, apply: () => rest });
-    const make = (reports, ownGap) => {
+    const make = (reports, source = 'vdo') => {
       const nodes = { map: { dataset: {} }, mapstatus: { dataset: {} } }, heard = [], drawn = [], targets = {}, stationLayer = {}, map = { on: (_, f) => heard.push(f), hasLayer: () => true, removeLayer() {} };
-      const { own, ownAt } = rule(reports.map(([t, lat, lon, lost]) => ({ t, lat, lon, lost })), ownGap, 12500, D, require(SRC + '/view_util.js'), W);
+      const fixes = reports.map(([t, lat, lon, lost]) => ({ t, lat, lon, lost }));
+      const { own, ownAt } = W.ownTrack({ vdo: [], gps: [], [source]: fixes, changes: [], from: fixes[0].t, to: fixes.at(-1).t });
       const own_ = { own, ownAt, targets, stationLayer, map, queryMs: t => Math.round(t * 1e6) / 1000, hAt: () => null, dims: () => null, near: (...p) => p, $: id => nodes[id] ||= {}, drawTargets: ms => drawn.push(ms), tNow: () => 7.5 };
       const page = new Proxy(own_, { has: (_, k) => typeof k === 'string' && !(k in globalThis), get: (o, k) => k === Symbol.unscopables ? undefined : k in o ? o[k] : rest });
       const drawMap = Function('page', 'with (page) {' + code + ' return drawMap; }')(page);
       return { at: t => { drawMap(t); return nodes.map.dataset.navState; }, seen: t => { drawMap(t); return nodes.map.dataset.shipLat ? [+nodes.map.dataset.shipLat, nodes.map.dataset.interpolated] : null; }, hull: t => W.placeAt(own, t * 1000)?.slice(0, 2) ?? null, switched() { drawn.length = 0; for (const layer of [targets, {}, stationLayer]) for (const f of heard) f({ layer }); return drawn; } };
     };
-    const ais = make([[0, 1, 2], [11900, 1, 2.001], [71800, 1, 2.002], [131900, 1, 2.003]], 60000), gps = make([[0, 1, 2], [10000, 1, 2], [20100, 1, 2]], 10000), fix = 1893484980380, lost = make([[0, 1, 2], [10000, 1, 2, 20000], [50000, 1, 2.001]], 60000);
+    const ais = make([[0, 1, 2], [11900, 1, 2.001], [71800, 1, 2.002], [131900, 1, 2.003]]), gps = make([[0, 1, 2], [10000, 1, 2], [20100, 1, 2]], 'gps'), fix = 1893484980380, lost = make([[0, 1, 2], [10000, 1, 2, 20000], [50000, 1, 2.001]]);
     // One wrong position, a tenth of a degree off.
-    const wrong = make([[0, 1, 2], [10000, 1.1, 2], [20000, 1, 2]], 60000), slow = make([[0, 1, 2], [50000, 1.1, 2], [100000, 1, 2]], 60000);
-    return { wrong: [5, 10, 15, 20].map(wrong.seen), slow: [5, 20, 55, 70, 100].map(slow.seen), hull: [5, 10, 15, 35, 50].map(lost.hull), ais: [5, 40, 100, 131.9].map(ais.at), gps: [5, 15].map(gps.at), lost: [19.9, 20, 35, 50].map(lost.at), jump: make([[fix, 1, 2], [fix + 180000, 1, 2]], 60000).at(1893484980.3799998), switched: ais.switched() };
+    const wrong = make([[0, 1, 2], [10000, 1.1, 2], [20000, 1, 2]]), slow = make([[0, 1, 2], [50000, 1.1, 2], [100000, 1, 2]]);
+    return { wrong: [5, 10, 15, 20].map(wrong.seen), slow: [5, 20, 55, 70, 100].map(slow.seen), hull: [5, 10, 15, 35, 50].map(lost.hull), ais: [5, 40, 100, 131.9].map(ais.at), gps: [5, 15].map(gps.at), lost: [19.9, 20, 35, 50].map(lost.at), jump: make([[fix, 1, 2], [fix + 180000, 1, 2]]).at(1893484980.3799998), switched: ais.switched() };
   },
   // Another source for the positions of the same ship: the sizes and the mark for a moored ship stay as they are.
   source() {

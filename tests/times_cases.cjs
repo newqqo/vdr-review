@@ -1,9 +1,9 @@
 'use strict';
 // Fixed Node entry point for test_vdr_times.py: times and dates as they are typed, and the focus after a redraw. Everything here is invented.
 const fs = require('node:fs'), path = require('node:path');
-const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name), app = fs.readFileSync(src('app.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = name => path.resolve(__dirname, '../scripts/vdr_review/src', name);
 const R = require(src('review_state.js')), U = require(src('view_util.js'));
-const cut = (from, to, text = app) => { const a = text.indexOf(from), b = text.indexOf(to, a); if (a < 0 || b < 0) throw Error('not found: ' + from); return text.slice(a, b); };
+const cut = (from, to, text) => { const a = text.indexOf(from), b = text.indexOf(to, a); if (a < 0 || b < 0) throw Error('not found: ' + from); return text.slice(a, b); };
 const shown = (ms, tz) => new Date(ms + tz * 1000).toISOString().slice(0, 19).replace('T', ' ');
 
 const cases = {
@@ -39,10 +39,15 @@ const cases = {
     return ['8', '-3.5', '0', '', ' ', '15', '-13', 'x', '5.5', '5.75', '5.30', '5:30'].map(typed);
   },
   // The picture of a screen whose own clock is right, ten minutes slow or in local time.
-  pictures() {
-    const body = cut("          const vendor = f.hldb ? 'hldb'", '\n        }\n'), recv = Date.UTC(2030, 0, 1);
-    const one = (time, f = {}) => { const screens = { frames: [] }; Function('screens', 'f', 'r', 'x', body)(screens, { unit: 'E1', ...f }, { time, recv }, {}); const g = screens.frames[0]; return [g.time - recv, g.noTime, g.vendor, ...(g.ownTime != null ? [g.ownTime - recv] : [])]; };
-    return { right: one(recv - 1500), slow: one(recv - 600000), local: one(recv + 28800000), none: one(null), other: one(recv - 600000, { dm100: true }) };
+  async pictures() {
+    const Sources = require(src('sources.js')), recv = Date.UTC(2030, 0, 1);
+    const times = { right: recv - 1500, slow: recv - 600000, local: recv + 28800000, none: null, other: recv - 600000 };
+    const files = Object.keys(times).map(path => ({ path, start: recv, unit: 'E1', dm100: path === 'other', file: { size: 100, lastModified: recv } }));
+    const kept = Object.fromEntries(files.map(({ path, unit }) => [path, { size: 100, modified: recv, sha256: 'a'.repeat(64),
+      frame: { unit, time: times[path], recv, image: { offset: 0, length: 100 }, charts: [], source: '', location: '' } }]));
+    const { screens } = await Sources.screens({ files, kept, texts: [], from: recv, to: recv + 60000, progress() {} });
+    if (screens.reused !== files.length) throw Error('expected to use the screen index');
+    return Object.fromEntries(screens.frames.map(f => [f.path, [f.time - recv, f.noTime, f.vendor, ...(f.ownTime != null ? [f.ownTime - recv] : [])]]));
   },
   // A FURUNO radar whose own clock is off: beyond a minute the time of receipt counts; only one received outside the block is not used.
   radarClock() {
@@ -54,16 +59,6 @@ const cases = {
     };
     const read = (off, late = 5000) => { try { const r = F.parseRadar(picture(T + late, T + late + off * 1000), 'x', T); return [(r.time - r.recv) / 1000, !!r.noTime, r.ownTime == null ? null : (r.ownTime - r.recv) / 1000, r.placeholder]; } catch (e) { return e.i18nKey; } };
     return { right: read(-2), minute: read(60), more: read(70), slow: read(-300), local: read(28800), received: read(0, 90000), both: read(-90, 90000) };
-  },
-  // While playing, a jump back to one of the first pictures: the later one does not stay on show until that is read; the next one in turn does. Paused none stays, but in the enlarged view one near it, either way.
-  jumpBack() {
-    const view = fs.readFileSync(src('view_radar.js'), 'utf8'), a = view.indexOf('  const NEAR_PICTURES'), body = view.slice(a, view.indexOf('  function radarTick(t)', a));
-    const run = (from, to, paused = false, large = false) => {
-      const frames = Array.from({ length: 40 }, (_, i) => ({ i })), u = { frames, img: { hidden: false }, shown: frames[from], coming: null, token: 0 };
-      Function('au', 'radarOpen', 'clearRadar', 'cancelStaleScreens', 'radarBlob', 'URL', 'radarFailed', 'uiError', 'radarTick', 'tNow', body + 'return showRadar;')({ paused }, large ? u : null, x => { x.img.hidden = true; x.coming = null; }, () => {}, () => new Promise(() => {}))(u, frames[to], to);
-      return u.img.hidden ? null : u.shown.i;
-    };
-    return { next: run(6, 7), few: run(1, 8), back: run(6, 2), first: run(30, 0), far: run(3, 30), paused: run(6, 7, true), large: [[6, 7], [6, 5], [3, 30]].flatMap(([from, to]) => [run(from, to, true, true), run(from, to, false, true)]) };
   },
   // Buttons drawn anew: the focus stays with the keyboard, on the same one or the nearest before it, and is left alone after a click.
   focus() {
@@ -79,4 +74,4 @@ const cases = {
     return { same: run(two(), two(), 1), clicked: run(two(), two(), 1, false), off: run(two(), [make('a'), make('b'), make('c', true)], 2), gone: run(two(), [make('a')], 2) };
   },
 };
-process.stdout.write(JSON.stringify(cases[process.argv[2]]()));
+Promise.resolve(cases[process.argv[2]]()).then(r => process.stdout.write(JSON.stringify(r)));

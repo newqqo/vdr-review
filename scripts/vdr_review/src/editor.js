@@ -267,26 +267,49 @@ function typingPaused(){
 let noRoom=0,owed=false,roomTimer=/** @type {any} */(0);
 /** The next pause in typing tries again, or this does when nothing is being typed. */
 function roomAgain(){noRoom=0;if(!cacheWritten&&pendingWrite===null&&!composeIME&&!writingIME)save();}
-function save({restoring=false,anyway=false}={}){if(applying)return;
+// A failed write can be retried even if the lines have not changed. A successful file save
+// also updates the browser copy so that the next visit knows which file holds these lines.
+function writeRecovery(anyway){
+ owed=!cacheWritten&&!anyway&&noRoom>0&&lastContent.length>=noRoom;
+ if(cacheOff||cacheWritten||owed)return;
+ try{
+  let text=recovery.serialize(projectPayload());
+  if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
+  // The copy of the lines comes first when there is no room for both.
+  try{localStorage.setItem(writeKey,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(writeKey,text);}
+  cacheWritten=cacheOK=true;noRoom=0;
+ }catch(e){
+  cacheOK=false;
+  if(e?.name==='QuotaExceededError'){noRoom=lastContent.length;clearTimeout(roomTimer);roomTimer=setTimeout(roomAgain,60000);}
+ }
+}
+// A load replaces the rows even when they read the same. The file session has already
+// decided whether the loaded case is saved or a merge still to be saved.
+function trackContent(loaded){
+ const extra=ctx.extra.get(),now=content(extra),changed=loaded||now!==lastContent;
+ if(changed){
+  if(!loaded)files.changed();
+  lastContent=now;lastState=reviewSnapshot();cacheWritten=false;
+ }
+ // Export receipts only need a fresh browser copy. They go in the next case file.
+ const sounds=JSON.stringify(extra.transcription_exports);
+ if(sounds!==lastSounds){lastSounds=sounds;cacheWritten=false;}
+ return changed;
+}
+/** @param {{from?:'edit'|'undo'|'load',anyway?:boolean}} [options] */
+function save({from='edit',anyway=false}={}){if(applying)return;
  indexes=new WeakMap();searching=false;
  unsynced=false;
  if(pendingWrite!==null){clearTimeout(pendingWrite);pendingWrite=null;}
- const reset=restoring?[]:settleTimings(lastState,state),extra=ctx.extra.get(),now=content(extra),sounds=JSON.stringify(extra.transcription_exports);
- if(now!==lastContent){files.changed();lastContent=now;lastState=reviewSnapshot();cacheWritten=false;}
- // Kept in the browser copy at once all the same, and in the case file from the next save on.
- if(sounds!==lastSounds){lastSounds=sounds;cacheWritten=false;}
- // Blur, explicit save and export may follow the same timer. A failed write
- // remains eligible for retry even when the transcript has not changed.
- // With the lines go the case file they belong to, and whether it holds them as they are here.
- owed=!cacheWritten&&!anyway&&noRoom>0&&now.length>=noRoom;
- if(!cacheOff&&!cacheWritten&&!owed)try{let text=recovery.serialize(projectPayload());if(opened)text='{"opened_file":"'+opened+(files.dirty()?'",':'","as_in_file":true,')+text.slice(1);
-  // The copy of the lines comes first when there is no room for both.
-  try{localStorage.setItem(writeKey,text);}catch(_){localStorage.removeItem(LEFT);localStorage.setItem(writeKey,text);}cacheWritten=cacheOK=true;noRoom=0;}
- catch(e){cacheOK=false;if(e?.name==='QuotaExceededError'){noRoom=now.length;clearTimeout(roomTimer);roomTimer=setTimeout(roomAgain,60000);}}
+ // Loaded and undone lines bring their own timing review flags.
+ const reset=from==='edit'?settleTimings(lastState,state):[];
+ const changed=trackContent(from==='load');
+ writeRecovery(anyway);
  // The input handler already updated the badge. Replacing innerHTML here
  // would destroy the active textarea, selection and its native undo stack.
  for(const c of reset)if(c!==typingCue)updRow(c);if(reset.length){updTool();drawStrip();}
- status();ctx.onChange?.();
+ status();
+ if(changed)ctx.onChange?.();
 }
 // validateImport has already detached every cue from the file or cache.
 // Reuse that private copy for matching time origins. Keep the addition
@@ -782,7 +805,7 @@ function undo(){
  if(!u.cue){times.restore(u);for(const ch of [u.ch,...(u.related||[]).map(([ch])=>ch)])sortCues(ch);}
  together=null;
  active=u.active;composerSelected=false;
- save({restoring:true});render();
+ save({from:'undo'});render();
  if(active)select(active,true);
  if(editing&&active)renderedRows.get(active)?.row.querySelector('.tx')?.focus({preventScroll:true});
  const [key,c]=LINES.undone(before,linesOn(u.ch)),line=c?brief(c,16):'';flash(()=>tr(key,{line}));
@@ -1257,7 +1280,7 @@ const recover=document.createElement('button');staticText(recover,'recover');rec
 $('edsave').insertAdjacentElement('afterend',recover);
 // mark: what tells the contents of the file it comes from; adding: lines were merged into what is on screen, so the case file stays;
 // whole: after the merge it is what that file holds, so that file is the case file; seen: the contents of the case file, when that was merged.
-function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false,whole=false,seen=null}={}){
+function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding=false,whole=false,seen=null,pendingHistory=false}={}){
  finishCompose();flushTyping();composerSelected=false;
  const before=project(),kept={replaced,leftAs,filed,opened,suggestions:SUG,file:files.keep()};applying=true;
  try{state=d.state;spks=d.spks;uid=d.uid;spkColor=d.spkColor;migrationInfo=d.migration||null;importHistory=d.import_history||[];ctx.extra.set(d.extra||ctx.defaultExtra,{tz_hours:source.tz_hours,t0_utc:source.t0_utc});}
@@ -1270,9 +1293,11 @@ function replaceProject(d,handle=null,keepPrevious=true,source=d,{mark='',adding
  if(!adding)setSuggestions({});
  const contents=VDRProject.contents(projectPayload());
  if(adding&&!whole){files.merged(mark);if(seen)filed=seen;}else{files.replace(handle,mark);opened=mark;filed=contents;}
+ // A newer file can contain all the lines but lack local import history. Mark that before writing the browser copy.
+ if(pendingHistory)files.changed();
  wentBack=unsure=false;replaced=d.replaced||[];leftAs=contents;keepLeft();
  fileMessage=()=>tr('loadedFile');
- recovery.clear();renderSpk();render();lastState=reviewSnapshot();lastContent=content();cacheWritten=false;save();recallLater();
+ recovery.clear();renderSpk();render();save({from:'load'});recallLater();
 }
 function setSuggestions(value){SUG=value;try{if(value.suggestions&&!cacheOff)localStorage.setItem(SKEY,JSON.stringify(value));else localStorage.removeItem(SKEY);}catch(_){}}
 recover.onclick=()=>{if(!previousProject)return;
@@ -1372,7 +1397,7 @@ async function takenUp({raw,data,handle,mark,saving,own},current){
  const news=anyNews(merged.stats);
  if(news&&!merged.ahead&&!wentBack){
   VDRProject.serializeProject(merged.project);
-  replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true});if(merged.more)files.changed();
+  replaceProject(merged.project,handle,true,merged.project,{mark,adding:true,whole:true,pendingHistory:merged.more});
   closeProjectImport();status();flash(()=>tr(saving?'fileReloaded':'progressLoaded')+(merged.stats.settings?tr('importSettings'):''));return true;
  }
  // Lines are gone from the file, and it does not say that somebody took them out: shown, not put back without a word.

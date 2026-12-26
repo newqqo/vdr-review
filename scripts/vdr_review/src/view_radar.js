@@ -3,17 +3,61 @@
 // Screen captures (radar, ECDIS) of every vendor; images are read when shown and the most recent ones are kept.
 const VDRRadarView = (() => {
 'use strict';
+/** @typedef {{ warmDisplay: (unit: number, units: number) => void,
+ *   hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} DisplayReader */
+/** @param {any[]} radarUnits @param {DisplayReader} reader */
+function createCache(radarUnits, { warmDisplay, hlvDecode, sha256 }) {
+  // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
+  const radarBlobs = new Map(), hlvPending = new Map();
+  function cancelStaleScreens(u, current, next) {
+    for (const [promise, { frame, key, controller }] of hlvPending) {
+      if (frame.member !== u.member || frame === current || frame === next) continue;
+      hlvPending.delete(promise);
+      if (radarBlobs.get(key) === promise) radarBlobs.delete(key);
+      controller.abort();
+    }
+  }
+  function radarBlob(f) {
+    const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
+    let p = radarBlobs.get(key);
+    if (p) radarBlobs.delete(key);
+    else {
+      if (f.vendor === 'hldb') {
+        const unit = radarUnits.findIndex(u => u.member === f.member);
+        warmDisplay(unit, radarUnits.length);
+        const controller = new AbortController(), signal = controller.signal;
+        p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
+          () => radarUnits[unit]?.shown === f || radarUnits[unit]?.coming === f, unit, radarUnits.length, signal), signal);
+        hlvPending.set(p, { frame: f, key, controller });
+        const done = () => hlvPending.delete(p);
+        p.then(done, done);
+      } else {
+        p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
+      }
+      p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
+    }
+    radarBlobs.set(key, p);
+    if (radarBlobs.size > 12) radarBlobs.delete(radarBlobs.keys().next().value);
+    return p;
+  }
+  function clear() {
+    for (const u of radarUnits) cancelStaleScreens(u);
+    radarBlobs.clear();
+  }
+  return { blob: radarBlob, cancel: cancelStaleScreens, clear };
+}
+
 /**
  * Builds the screen panel and returns tick(t), the clock choice (image time or received time) and the units.
- * @param {VDRViewContext & { au: any, htmlBindings: Map<string, () => string>, framesByMember: (frames: any[]) => Map<string, any[]>,
- *   hlvLane: (unit: number, units: number) => any, hlvDecode: (...args: any[]) => Promise<any>, sha256: (data: any) => Promise<string> }} deps
+ * @param {VDRViewContext & DisplayReader & { au: any, htmlBindings: Map<string, () => string>,
+ *   framesByMember: (frames: any[]) => Map<string, any[]> }} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, hlvLane, hlvDecode, sha256, seekReport, reviewStart, reviewEnd } = deps;
+  const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, saveExtra, au, htmlBindings, framesByMember, seekReport, reviewStart, reviewEnd } = deps;
   const { lastAtOrBefore } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
-  const radarUnits = [], radarBlobs = new Map(), radarDialog = $('radarDialog'), radarClock = $('radarClock');
+  const radarUnits = [], radarDialog = $('radarDialog'), radarClock = $('radarClock');
   let radarOpen = null, beside = [], arrange = () => {};   // beside: the pictures before and after the one in the enlarged view
   /** What a screen is called, after its first real picture. */
   const nameOf = (u) => screenLabel(u.frames.find((f) => !f.placeholder) || u.frames[0]);
@@ -50,39 +94,7 @@ function create(deps) {
       + (f.ownTime != null ? '<span class="rs-full"> · ' + esc(tr('radar.ownTime', { time: fmtDT(f.ownTime) })) + '</span>' : '')
       + (own ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
   }
-  // Cache blobs rather than display URLs. An evicted URL must never invalidate a visible frame.
-  const hlvPending = new Map();
-  function cancelStaleScreens(u, current, next) {
-    for (const [promise, { frame, key, controller }] of hlvPending) {
-      if (frame.member !== u.member || frame === current || frame === next) continue;
-      hlvPending.delete(promise);
-      if (radarBlobs.get(key) === promise) radarBlobs.delete(key);
-      controller.abort();
-    }
-  }
-  function radarBlob(f) {
-    const key = f.path + '|' + f.member + '|' + (f.picture ?? '');
-    let p = radarBlobs.get(key);
-    if (p) radarBlobs.delete(key);
-    else {
-      if (f.vendor === 'hldb') {
-        const unit = radarUnits.findIndex(u => u.member === f.member);
-        hlvLane(unit, radarUnits.length).pool.warm();
-        const controller = new AbortController(), signal = controller.signal;
-        p = VDRHldb.screenImage(f, sha256, job => hlvDecode(job,
-          () => radarUnits[unit]?.shown === f || radarUnits[unit]?.coming === f, unit, radarUnits.length, signal), signal);
-        hlvPending.set(p, { frame: f, key, controller });
-        const done = () => hlvPending.delete(p);
-        p.then(done, done);
-      } else {
-        p = f.vendor === 'jrc' ? VDR.screenImage(f, sha256) : f.vendor === 'dm100' ? VDRDm100.screenImage(f, sha256) : f.vendor === 'vee' ? VDRVee.screenImage(f, sha256) : VDRFuruno.radarImage(f, sha256);
-      }
-      p.catch(() => { if (radarBlobs.get(key) === p) radarBlobs.delete(key); });
-    }
-    radarBlobs.set(key, p);
-    if (radarBlobs.size > 12) radarBlobs.delete(radarBlobs.keys().next().value);
-    return p;
-  }
+  const cache = createCache(radarUnits, deps);
   function clearImage(img) {
     img.hidden = true;
     img.onerror = null;
@@ -154,18 +166,18 @@ function create(deps) {
     if (from >= 0 && (large || from < index) && Math.abs(index - from) <= NEAR_PICTURES) { if (u.coming) return; ++u.token; u.coming = f; }
     else { clearRadar(u); u.shown = f; u.error = null; }
     const next = f && !au.paused ? u.frames[index + 1] : null;
-    cancelStaleScreens(u, f, next);
+    cache.cancel(u, f, next);
     if (!f) return;
     const token = u.token;
     let url = '';
     try {
-      const pending = radarBlob(f);
-      if (next && f.vendor !== 'hldb') radarBlob(next).catch(() => {});
+      const pending = cache.blob(f);
+      if (next && f.vendor !== 'hldb') cache.blob(next).catch(() => {});
       const blob = await pending;
       if (token !== u.token) return;
       // Publish a read-ahead promise only when it can start. A new seek
       // to that frame must never wait on an obsolete, uncancellable read.
-      if (next && f.vendor === 'hldb' && !au.paused) radarBlob(next).catch(() => {});
+      if (next && f.vendor === 'hldb' && !au.paused) cache.blob(next).catch(() => {});
       url = URL.createObjectURL(blob);
       u.img.onerror = () => { if (token === u.token) radarFailed(u, uiError('radar.decode')); };
       u.img.src = url;
@@ -195,7 +207,7 @@ function create(deps) {
       // A hidden thumbnail should neither prefetch the next record nor retain
       // an in-flight decode that can overwrite the frame after a later seek.
       if (radarOpen !== u && (!$('radarDetails').open || u.img.parentElement.hidden)) {
-        if (u.shown !== undefined) { clearRadar(u); cancelStaleScreens(u); u.shown = undefined; u.error = null; }
+        if (u.shown !== undefined) { clearRadar(u); cache.cancel(u); u.shown = undefined; u.error = null; }
         continue;
       }
       const i = lastAtOrBefore(u.frames, ms, field), f = u.frames[i] || null;
@@ -208,12 +220,12 @@ function create(deps) {
       if (radarOpen === u) showRadarBig();
     }
     // Paused in the enlarged view, the pictures its two buttons lead to are made ready while this one is looked at.
-    if (radarOpen?.url && !radarOpen.coming && au.paused) for (const f of [beside[1], beside[0]]) if (f) radarBlob(f).catch(() => {});
+    if (radarOpen?.url && !radarOpen.coming && au.paused) for (const f of [beside[1], beside[0]]) if (f) cache.blob(f).catch(() => {});
   }
   window.addEventListener('pagehide', e => {
     if (e.persisted) return;
-    for (const u of radarUnits) { clearRadar(u); cancelStaleScreens(u); }
-    radarBlobs.clear();
+    for (const u of radarUnits) clearRadar(u);
+    cache.clear();
   });
   function setRadarClock(value) {
     const field = value === 'recv' ? 'recv' : 'time';
@@ -389,7 +401,7 @@ function create(deps) {
     for (const u of radarUnits) u.img.title = tr('radar.enlarge');
     if (radarUnits.length) $('radarCount').title = tr('radar.sourceCount', { count: radarUnits.length });
   }
-  return { tick: radarTick, blob: radarBlob, arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
+  return { tick: radarTick, blob: cache.blob, arrange: () => arrange(), setClock: setRadarClock, clock: radarClock, units: radarUnits, refreshLanguage };
 }
 /** The pictures to go to before and after the one shown at a time, null where the period has none: of several with one time only the last is ever shown, and one from before the period only at its start. */
 function neighbours(frames, ms, field, start, end) {
@@ -430,5 +442,5 @@ function captioned(picture, w, h, lines) {
   rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
   return new Promise(done => canvas.toBlob(done, 'image/png'));
 }
-return { create, neighbours, columnsFor, wrapText, captioned };
+return { create, createCache, neighbours, columnsFor, wrapText, captioned };
 })();

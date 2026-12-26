@@ -17,10 +17,10 @@
   }
 
   /**
-   * @param {Pick<VDRViewContext, '$' | 'tr' | 'esc' | 'html' | 'text' | 'errorText' | 'fileError' | 'firstFiles' | 'fmtDT' | 'chLabel' | 'tz' | 'S'> & {
+   * @param {Pick<VDRViewContext, '$' | 'tr' | 'esc' | 'html' | 'text' | 'errorText' | 'fileError' | 'firstFiles' | 'fmtDT' | 'chLabel' | 'tz'> & {
    *   parseDT: (s: string) => number | null, setTz: (seconds: number) => void, zoneChanged: (hours: number) => void, redrawTexts: () => void,
    *   codecName: (codec: string) => string, blockJobs: () => { run: any, close: () => void }, warmAudio: (audio: any) => void,
-   *   knownAs: (cls: any) => Promise<{ identity: string, recording: string }> }} deps
+   *   S: VDRFolderState, knownAs: (cls: VDRRecordingFiles) => Promise<VDRKnownRecording> }} deps
    *   S: what loading and the other parts read of the recording chosen is written here, and dropped with every new choice: `cls` (its files by kind),
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
    *   setTz: the time zone of the page, in seconds; zoneChanged: it was set, so the AIS files follow it; redrawTexts: every text shown is written

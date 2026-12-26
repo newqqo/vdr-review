@@ -332,16 +332,18 @@ def test_unchanged_case_skips_repeated_cache_writes_but_retries_after_failure():
     result = in_workbench(r"""
 (async()=>{
  let writes=0;
+ const updates=[];ctx.onChange=()=>updates.push(editor.state().A1[0].text);
  // The second change finds no room, not even with the notes of the last save out of the way.
  localStorage.setItem=(key,value)=>{if(key==='bound-key'&&(++writes===2||writes===3))throw Error('quota');storage.set(key,value);};
  await load(doc());editor.changed();const initial=writes;
  editor.state().A1[0].text='updated';editor.changed();const failed=!editor.caching();
  editor.changed();editor.changed();
  const cached=JSON.parse(storage.get('bound-key')).state.A1[0].text;
- console.log(JSON.stringify({initial,writes,failed,ok:editor.caching(),cached,alerts}));
+ console.log(JSON.stringify({initial,writes,failed,ok:editor.caching(),cached,alerts,updates}));
 })();
 """)
-    assert result == {"initial": 1, "writes": 4, "failed": True, "ok": True, "cached": "updated", "alerts": []}
+    assert result == {"initial": 1, "writes": 4, "failed": True, "ok": True, "cached": "updated", "alerts": [],
+                      "updates": ["loaded", "updated"]}
 
 
 def test_a_copy_without_room_is_not_written_again_at_every_change_but_when_shorter_saved_or_left():
