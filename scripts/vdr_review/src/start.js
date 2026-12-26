@@ -189,6 +189,8 @@
       if (restore && !fresh) { const same = ofRecording(restore); restoreZone(same ? restore : { tz: zoneBefore }); if (!same) restore = null; }
       const ok = bad < ch.length;
       const logsCount = S.cls.logs.length, unsupportedCount = S.cls.unsupportedLogs.length, fu = S.cls.furuno;
+      // A JRC Audio folder by itself works for sound. The navigation data is in its sibling Log.
+      const noLogs = ch.some(c => /(^|[\\/])Audio[\\/]\d{12}[\\/][^\\/]+$/i.test(S.cls.audio[c][0]?.path || '')) ? 'logsBesideAudio' : 'logsAbsent';
       // Files that are empty or cut short: named here, and their time shows as a gap.
       const unread = S.cls.unread || [], unreadLine = () => unread.length ? '<br><span class="warn">' + esc(tr('unreadFiles', { count: unread.length, list: firstFiles(unread) })) + '</span>' : '';
       for (const f of unread.slice(0, 20)) lines.push(() => esc(fileError(f.path, f.error)));
@@ -259,7 +261,7 @@
         + unreadLine() + silentLine() + furunoLines() + hldbLines() + dm100Lines() + veeLines() + ituLines()
         + (S.cls.outsideRoot?.length ? '<br><span class="warn">' + esc(tr('outsideRoot', { count: S.cls.outsideRoot.length })) + '</span>' : '')
         + (pictures ? '<br><span class="ok">' + esc(tr('picturesFound')) + '</span>' : '')
-        + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : 'logsAbsent', { count: unsupportedCount })) + '</span>')
+        + '<br>' + (logsCount ? '<span class="ok">' + esc(tr('logsFound')) + '</span>' : '<span class="warn">' + esc(tr(unsupportedCount ? 'logsUnsupported' : noLogs, { count: unsupportedCount })) + '</span>')
         + (emptyLogs ? '<br><span class="warn">' + esc(tr('logsEmpty', { count: emptyLogs })) + '</span>' : '')
         + (probs.length ? '<br><span class="warn">⚠ ' + esc(probs.map(read => read()).join('; ')) + '</span>' : '')
         + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')

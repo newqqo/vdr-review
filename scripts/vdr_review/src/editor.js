@@ -175,7 +175,7 @@ function parseT(value){
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let uid=1,state=/** @type {Record<string,any[]>} */({}),spks=DEFAULT_SPK.slice(),spkColor={};
 let flashUntil=0,applying=false,previousProject=null,cacheOK=true,cacheOff=false,shared=false,leaving=false,migrationInfo=null,importHistory=[];
-const files=createFileSession(args=>VDRProject.saveProject(args));
+const files=createFileSession(args=>VDRProject.saveProject({...args,askDownload:()=>confirm(tr('downloadInstead'))}));
 const recovery=VDRProject.createRecoveryWriter();
 // opened: the case file, by its contents, that what is on screen came from. Kept with the browser copy, for the time after a crash.
 let opened='';
@@ -1232,7 +1232,7 @@ async function saveCase(){finishCompose();save({anyway:true});
   else if(result.refused)flash(()=>tr('fileRefused',{name:result.handle.name||projectName()}));
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
-  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
+  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
   if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){
@@ -1509,9 +1509,14 @@ $('loadP').onclick=async()=>{
  if(typeof window.showOpenFilePicker!=='function'){$('imJson').click();return;}
  // Claim the request before awaiting either the picker or a slow file system.
  closeProjectImport();const generation=projectImportGeneration;
- try{const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:tr('masterDescription'),accept:{'application/json':['.json']}}]});
+ let handle;
+ try{[handle]=await window.showOpenFilePicker({multiple:false,types:[{description:tr('masterDescription'),accept:{'application/json':['.json']}}]});
   if(generation===projectImportGeneration)await importFile(await handle.getFile(),handle,generation);}
- catch(e){if(generation===projectImportGeneration&&e.name!=='AbortError')alert(tr('masterOpenFailed',{message:errorText(e)}));}
+ catch(e){
+  if(generation!==projectImportGeneration||e.name==='AbortError')return;
+  if(!handle&&e.name==='NotAllowedError'){$('imJson').click();return;}
+  alert(tr('masterOpenFailed',{message:errorText(e)}));
+ }
 };
 $('imSrtBtn').onclick=()=>$('imSrt').click();$('imSugBtn').onclick=()=>$('imSug').click();
 $('imJson').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)return importFile(f);};

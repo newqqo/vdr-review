@@ -53,8 +53,9 @@ You need Chrome or Edge.
 1. Press "Choose VDR folder" and choose the folder in the table above, or drag it in. The browser calls this an "upload", but it only lets the tool read the files.
 2. Enter the incident time if you know it (leave it empty for the whole recording) and press "Load recording". If the ship's clock and this computer use different time zones, first open "Custom range / time zone / case name" and change "Display time zone".
 3. Press "Play" and type what you hear in the typing box. Enter finishes a line.
-4. Press "Save case" to save one JSON case file, and keep updating that file. To continue later or on another computer, load the same VDR folder first, then press "Open case".
-5. To hand your work in, press "Export": "Printable transcript" to read or print, "Copy for Word/Excel" to paste into a report, or "Export investigation results (ZIP)" to send the audio along. Only this tool can open the JSON case file.
+4. Press "Save case" to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
+5. Next time, press "Continue: folder name" if you see it. Otherwise, choose the same VDR folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest JSON case file.
+6. To hand your work in, press "Export": "Printable transcript" to read or print, "Copy for Word/Excel" to paste into a report, or "Export investigation results (ZIP)" to send the audio along. Only this tool can open the JSON case file.
 
 The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the exports and [troubleshooting](scripts/vdr_review/GUIDE.en.md#troubleshooting). "Manual" at the top right of the tool opens the same text offline.
 

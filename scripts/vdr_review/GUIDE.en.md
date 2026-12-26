@@ -12,17 +12,17 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 3. Enter the incident time if you know it, otherwise leave it empty, and press "Load recording".
 4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
-5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
+5. Press "Save case" (Ctrl+S) to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
 6. For your manager, press "[Printable transcript](#printable-transcript)" in "Export", open the file in a browser, and print it or save it as PDF.
 
-To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
+Next time, even on another computer, load the same VDR folder first. If your lines are missing, press "Open case" and choose the latest JSON case file.
 
 ### Find it by question
 
 | What you want | What to do | More |
 | --- | --- | --- |
-| Go on tomorrow | Open the tool, press "Continue: folder name", then "Load recording" | [Picking up next time](#picking-up-next-time) |
-| Go on with another computer | Load the same recording, press "Open case" and choose the case file | [Saving the case](#saving-the-case) |
+| Go on tomorrow | Press "Continue: folder name" if shown, or choose the same folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest case file | [Picking up next time](#picking-up-next-time) |
+| Go on with another computer | Load the same recording, press "Open case" and choose the latest case file | [Saving the case](#saving-the-case) |
 | The time of a line is wrong | Click the line, play to the right place and press "Start = playhead" or "End = playhead" | [Selecting and editing](#selecting-and-editing) |
 | A line was left out | Click the line after it and press "+ Line above" | [Selecting and editing](#selecting-and-editing) |
 | Something was deleted or changed by mistake | Press "Undo" above the transcript | [Selecting and editing](#selecting-and-editing) |
@@ -100,8 +100,8 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ### Picking up next time
 
-- To go on tomorrow, open the tool on the same computer and load the same recording again: the lines you typed are back. On another computer or in another browser, load the same recording, press "Open case" and choose the file stored with "Save case".
-- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow", or choose the same folder again or drop it on the window: the last incident time, time range, time zone and case name are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in when the folder holds another recording by now. Other browsers do not remember folders, but fill these in as well when you choose the same folder; clearing the browser copy removes them. "Remove from list" drops a folder from the list and deletes no files.
+- Load the same recording first. If your lines are missing, press "Open case" and choose the latest JSON case file. Follow the same steps on another computer, in another browser or after clearing the browser copy.
+- Chrome and Edge can remember up to 5 folders. If you see "Continue: folder name", press it and choose "Allow" if asked. Otherwise, choose the same folder again or drop it on the window. If the browser still has a local copy, the tool fills in the last incident time, time range, time zone and case name. Check them and press "Load recording" to return to the channel and time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in if the folder now holds another recording. "Remove from list" drops a folder from the list and deletes no files.
 - When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.
@@ -123,7 +123,7 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 11. The timeline: lines, gaps and events.
 12. The ship's state at this moment.
 
-- The playback bar has play/pause, −10, −3, +3, +10, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
+- The playback bar has play/pause, buttons to skip back or forward 3 or 10 seconds, the channel, the speed (0.5×–8×) and the jump field. The speed is kept when you change channel or segment. 4× and 8× are for running quickly through the track, radar screens and curves; use 2× or slower to transcribe.
 - A channel that the settings of the recording give as a microphone or as VHF has "Bridge" or "Radio" after its code, followed by the place of the microphone and the inputs; where nothing is given there is only the code.
 - The menu to the right of the speed is the playback mode: "Continuous" plays on; "Skip silence" jumps over two seconds or more without sound; "Stop after each" stops when a stretch of speech ends, see "[Typing stretch by stretch](#typing-stretch-by-stretch)".
 - In the jump field, enter "2026-01-01 00:10:00", or the time alone ("0010" and "001000" work too). "+1:20" means 1 minute 20 seconds from the start of the range. After the jump the cursor is in the typing box, so Space plays.
@@ -244,8 +244,8 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Saving the case
 
-- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished.
-- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)". To go on in the same browser on the same computer, just load the same recording: the transcript comes back without opening the case file.
+- "Save case" writes one JSON case file and later updates the same file. A yellow dot on the button means unsaved changes. In a browser that cannot write into files, such as Firefox, it downloads a new copy each time; go on with the newest one. The case is saved only when the download has finished. If the browser blocks the save dialog, the tool asks whether to download a copy. Cancelling leaves the file unchanged and starts no download.
+- The case file is for going on with the work later, by you or whoever takes over, with "Open case"; only this tool can open it. For a reader there is the "[Printable transcript](#printable-transcript)". If this browser still has a local copy, loading the original recording restores your transcript. On another computer or browser, or if the transcript is missing, load the original recording, choose "Open case" and select the case file you saved.
 - The case file also notes which audio files were exported, for the import of subtitles. That note alone does not count as unsaved: the button shows no yellow dot, and the next save takes it along.
 - The browser's own copy is for recovery after a crash. It is not a saved case. When nothing was changed since the last save, the next visit says that the lines are the same as in the saved case file, and there is nothing to save; "not saved yet" means there is. Type a recording in one tab only; with two tabs open, a warning shows beside the save status. A copy this version cannot read is kept aside, not written over, and comes back in a version that can read it.
 - When the case file is in a shared folder and somebody has saved into it since you opened it, "Save case" does not write over it. If nothing was changed here since the last save, the new content of the file is loaded. If both sides have something new, what was added, changed or removed in the file is shown first, and "Merge and save" saves all of it. After "Cancel", saving once more replaces the file with what is on screen. After the page was reloaded, saving goes to the case file of the last visit as well, with the same check. The browser asks once more whether the page may write into it; if this is not allowed, nothing is saved, and pressing the button again asks again.

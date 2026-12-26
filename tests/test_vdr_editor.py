@@ -247,6 +247,40 @@ def test_editor_real_save_handler_uses_same_file_and_never_marks_cancel_as_saved
     }
 
 
+def test_only_a_blocked_save_picker_offers_a_copy_and_only_accepting_downloads_it():
+    result = in_editor(r"""
+(async()=>{
+ let prompts=0,accept=false;
+ global.confirm=()=>{prompts++;return accept;};
+ editor.state().A1.push({...cue});editor.changed();
+ const attempt=async name=>{
+  global.showSaveFilePicker=async()=>{throw Object.assign(Error(),{name});};
+  await $('saveP').onclick();return [prompts,downloads.length,editor.dirty()];
+ };
+ const cancel=await attempt('AbortError'),decline=await attempt('NotAllowedError');
+ accept=true;const accepted=await attempt('NotAllowedError');
+ console.log(JSON.stringify({cancel,decline,accepted,name:downloads[0],message:$('edsave').textContent}));
+})();
+""")
+    assert result["cancel"] == [0, 0, True] and result["decline"] == [1, 0, True]
+    assert result["accepted"] == [2, 1, False] and result["name"].endswith(".vdr.json")
+    assert result["name"] in result["message"] and "開啟案件" in result["message"]
+
+
+def test_open_with_file_input_only_when_the_picker_itself_is_blocked():
+    result = in_editor(r"""
+(async()=>{
+ let picks=0;
+ $('imJson').click=()=>picks++;
+ const denied=async()=>{throw Object.assign(Error('denied'),{name:'NotAllowedError'});};
+ const attempt=async picker=>{window.showOpenFilePicker=picker;await $('loadP').onclick();return [picks,alerts.length];};
+ console.log(JSON.stringify([await attempt(async()=>{throw Object.assign(Error(),{name:'AbortError'});}),
+  await attempt(denied),await attempt(async()=>[{getFile:denied}])]));
+})();
+""")
+    assert result == [[0, 0], [1, 0], [1, 1]]
+
+
 def test_saving_from_the_second_window_says_where_the_file_is_chosen():
     result = in_editor(r"""
 (async()=>{
@@ -260,7 +294,7 @@ def test_saving_from_the_second_window_says_where_the_file_is_chosen():
 })();
 """)
     where = "還沒存檔。請在主視窗按「儲存案件」選擇檔案"
-    assert result == [[where, True], ["已儲存：my-case.json。下次載入同一份錄音就能接著做", False], [where, True]]
+    assert result == [[where, True], ["已儲存。載入原錄音後，若未自動接續，按「開啟案件」（my-case.json）", False], [where, True]]
 
 
 def test_saving_says_how_to_go_on_the_next_day():
@@ -273,7 +307,7 @@ def test_saving_says_how_to_go_on_the_next_day():
  console.log(JSON.stringify(said));
 })();
 """)
-    assert result == ["已儲存：my-case.json。下次載入同一份錄音就能接著做", "已儲存：my-case.json。下次載入同一份錄音，再用「開啟案件」接著做"]
+    assert result == ["已儲存。載入原錄音後，若未自動接續，按「開啟案件」（my-case.json）", "已儲存。下次載入同一份錄音，再用「開啟案件」接著做（my-case.json）"]
 
 
 def test_every_export_names_its_file_above_the_buttons_and_long_enough_to_be_read():

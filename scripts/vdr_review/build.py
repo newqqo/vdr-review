@@ -203,7 +203,8 @@ English, 日本語, 简体中文: see below.
 1. 將 ZIP 完整解壓縮，不要在壓縮檔內直接執行。
 2. 用 Chrome 或 Edge 開啟「vdr-review.html」。不需安裝、不需 Python。
 3. 選 VDR 匯出的最上層資料夾，按「開始載入」。瀏覽器寫「上傳」只是讀取授權，檔案不會傳到網路。
-4. 關閉前按「儲存案件」，把進度存成 JSON 主檔。
+4. 關閉前按「儲存案件」，把進度存成 JSON 主檔。若瀏覽器改用下載，每次儲存都會多一份，請確認下載完成。
+5. 下次若看到「繼續：資料夾名稱」就按它，否則重選原資料夾。按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 JSON 主檔。
 
 操作手冊在工具右上角的「手冊」，離線可看：各廠牌要選的資料夾、核聽、校時、交接與疑難排解都在裡面。
 
@@ -215,7 +216,8 @@ English
 1. Extract the whole ZIP.
 2. Open the HTML file in Chrome or Edge. No installation or Python is needed. Choose English at the top right.
 3. Choose the top folder of the VDR export, then press "Load recording". Files are only read; nothing is uploaded.
-4. Before closing, press "Save case" to save your progress to a JSON file.
+4. Before closing, press "Save case" to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
+5. Next time, press "Continue: folder name" if shown, or choose the same folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest JSON case file.
 The user manual is under "Manual" at the top right and works offline.
 To update, press "Check for updates" and save the new version over this HTML file in the same folder.
 On a shared computer, press "Clear all case copies in this browser" in "About" when you are done.
@@ -225,7 +227,8 @@ Keep the original VDR data separately. This tool is not a certified forensic res
 1. ZIP をすべて展開してください。
 2. HTML ファイルを Chrome または Edge で開きます。インストールや Python は不要です。右上で日本語を選べます。
 3. VDR エクスポートの最上位フォルダーを選んで読み込みます。ファイルは読み取るだけで、アップロードされません。
-4. 閉じる前に案件を JSON ファイルへ保存してください。
+4. 閉じる前に「案件を保存」を押して JSON ファイルに保存します。ダウンロードの場合は、保存するたびにファイルが増えます。ダウンロードの完了を確認してください。
+5. 次回は「続ける：フォルダー名」があれば押し、なければ同じフォルダーを選び直します。「読み込み開始」を押します。前回の文が表示されない場合は「案件を開く」で最新の JSON ファイルを選んでください。
 操作マニュアル（英語）は右上の「マニュアル」にあり、オフラインで読めます。
 更新するときは「更新を確認」を押し、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 共用パソコンでは、終了後に「情報」からこのブラウザーの案件データを消去してください。
@@ -235,7 +238,8 @@ VDR 原本は別途保管してください。認証済みの鑑定結果では�
 1. 完整解压 ZIP。
 2. 用 Chrome 或 Edge 打开 HTML 文件，无需安装或 Python。右上角可选择简体中文。
 3. 选择 VDR 导出的最上层文件夹后加载。文件只读取，不会上传。
-4. 关闭前将案件保存为 JSON 文件。
+4. 关闭前按“保存案件”，将进度保存为 JSON 文件。如果浏览器采用下载方式，每次保存都会多一份，请确认下载已完成。
+5. 下次如果看到“继续：文件夹名称”就按它，否则重新选择原文件夹。按“开始加载”。如果没看到上次写的句子，按“打开案件”选择最新的 JSON 文件。
 操作手册（繁体中文）在右上角的“手册”，离线可看。
 更新时按“检查更新”，把新版保存到同一个文件夹并替换这个 HTML 文件。
 共用电脑用完后，在“关于”里清除此浏览器的案件暂存。

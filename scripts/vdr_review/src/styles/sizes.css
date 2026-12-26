@@ -8,7 +8,7 @@
 }
 @media(max-width:1520px){
  #playbackBar .bar{gap:5px 7px}
- #playbackBar .step-buttons button{padding:4px 8px}
+ #playbackBar .step-buttons button{padding:4px}
  #playbackBar .go{min-width:74px;padding:6px 10px}
  #go{width:144px}
 }
@@ -53,9 +53,10 @@
  .reviewing h1{font-size:16px}
  .reviewing .app-tools{padding-left:5px;gap:2px}
  #playbackBar{padding-inline:10px}
- #playbackBar .bar{gap:4px 6px;font-size:13px}
- #playbackBar .step-buttons button{padding-inline:6px}
- #ch{max-width:15vw}
+ #playbackBar .bar{gap:4px;font-size:13px}
+ #playbackBar :is(#ch,#edrate,#playMode,#mark,#gobtn,#soundBox>summary){padding-inline:4px}
+ #playbackBar .step-buttons button{padding-inline:3px}
+ #ch{min-width:96px;max-width:15vw}
  #go{width:125px}
 }
 /* There the ship's state takes one line of the bar, which stays, with the alarms first; the rest is scrolled to. */

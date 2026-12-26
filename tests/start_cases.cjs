@@ -37,6 +37,14 @@ function page(sound, folder = null) {
 const off = p => INPUTS.filter(id => p.$(id).disabled);
 
 const cases = {
+  async soundAlone() {
+    const summary = async path => {
+      const p = page([{ ...minutes(1)[0], path }]);
+      await p.pick();
+      return [p.$('dirsum').textContent, p.$('loadbtn').disabled];
+    };
+    return [await summary('Audio/203001010000/A1'), await summary('OTHER/Audio/sound')];
+  },
   // The choice as it was typed, or the reason why it cannot be loaded; then the page is not locked either.
   async choice() {
     const run = async (typed = {}, work = () => {}, sound = minutes(12)) => { const p = page(sound); await p.pick(); for (const [id, value] of Object.entries(typed)) await p.type(id, value); work(p); const r = p.begin(); return typeof r[0] === 'string' ? [...r, off(p)] : r; };

@@ -71,6 +71,10 @@ def assert_controls(page) -> dict:
         exportSrt:document.querySelector('#exSrt').textContent};
       if(labels.delete!==t('action.delete')||labels.undo!==t('ui.undo')||
          labels.importSrt!==t('srt.import')||labels.exportSrt!==t('ui.srtExport'))throw Error('Untranslated primary controls');
+      for (const [step,key] of [[-10,'back10'],[-3,'back3'],[3,'forward3'],[10,'forward10']]) {
+        const b=document.querySelector('[data-j="'+step+'"]');
+        if(!b.innerText.endsWith(t('ui.seconds')) || b.getAttribute('aria-label')!==t('ui.'+key))throw Error('Unlabelled skip '+step);
+      }
       return labels;
     }""")
 
