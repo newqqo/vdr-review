@@ -124,6 +124,28 @@ function earlierIdentity(getStorage,contents,identity,remember=true){
  return identity;
 }
 /**
+ * A split recording can use different channels for the very same files. Keep each layout under its own content id.
+ * Older browser copies live under the file id. Only use one after checking the layout, never write over it on Cancel.
+ * @param {() => Storage} getStorage @param {string} contents @param {string} identity
+ * @param {(() => boolean) | null} verify null for a read-only preview
+ */
+function splitIdentity(getStorage,contents,identity,verify){
+ try{
+  const storage=getStorage(),alias='vdrreview4:'+contents+'_same',stored=id=>storage.getItem(copyKey(getStorage,id,''));
+  if(stored(contents)!==null)return contents;
+  const previous=JSON.parse(stored(identity)||'null'),known=storage.getItem(alias);
+  const matches=copy=>copy?.content_id_version===2&&copy.content_id===contents;
+  // A copy upgraded under the original name is usable from a parent folder only after saving the channel mapping.
+  if(!matches(previous)&&known&&known!==identity&&/^[0-9a-f]{64}$/.test(known)&&matches(JSON.parse(stored(known)||'null')))return known;
+  const older=previous&&(previous.version===4||previous.version===5)&&previous.recording_id===identity&&previous.content_id_version==null;
+  if(matches(previous)||older&&(!verify||verify())){
+   if(verify&&known!==identity)try{storage.setItem(alias,identity);}catch(_){/* optional */ }
+   return identity;
+  }
+ }catch(_){/* a browser without a readable copy */}
+ return contents;
+}
+/**
  * The recordings with lines in this browser, the last one worked on first: of each the newest copy with any line. A copy that is damaged,
  * of another format or larger than can be read holds nothing that would come back.
  * @param {() => Storage} getStorage gives the browser storage; with site data blocked, even naming it throws
@@ -145,6 +167,6 @@ function keptLines(getStorage,check){
  }catch(_){/* a browser that keeps nothing */}
  return [...kept.values()].sort((a,b)=>b.saved-a.saved);
 }
-const api={copyKey,earlierIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
+const api={copyKey,earlierIdentity,splitIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

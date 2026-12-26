@@ -363,13 +363,20 @@ async function recordingIdentity(cls, sha256, onProgress) {
   return sha256(new TextEncoder().encode(JSON.stringify({ version: 2, inventory })));
 }
 
-// The id of the same files whatever their folder is called: a recording that was copied, renamed or opened one folder higher up is
-// still that recording. The files have been hashed for the id above.
+// A copy or a renamed folder keeps its lines. A different assignment of the same sound to the
+// channels does not. Keep one row per logical record, including duplicates and the separate
+// channels of a shared block. recordingIdentity has already read the files.
 async function recordingContents(cls, sha256) {
-  const rows = new Set();
-  for (const f of Object.values(cls.audio).flat().concat(cls.vee ? cls.logs.filter(l => l.member !== 'network') : cls.logs))
-    rows.add(f.sha256 + ' ' + (f.block ? f.furunoBlock.time : f.start));
-  return sha256(new TextEncoder().encode([...rows].sort().join('\n')));
+  const rows = [], pause = root.VDRProject?.createYieldPoint?.();
+  for (const [channel, files] of [...Object.entries(cls.audio), ['', cls.logs]]) for (const f of files) {
+    if (!channel && cls.vee && f.member === 'network') continue;
+    const wait = pause?.(); if (wait) await wait;
+    // In a minute-folder export the name of a serial log specifies its port.
+    const port = f.format === 'itu' ? f.name.toLowerCase() : null;
+    rows.push(JSON.stringify([channel, f.codec || f.format, f.start, f.furunoBlock?.time,
+      f.member, f.side, f.channelId, f.rate, port, f.sha256]));
+  }
+  return sha256(new TextEncoder().encode(rows.sort().join('\n')));
 }
 const api = { MAX_FOLDERS, MAX_INDEXES, MAX_INDEXED_SCREENS, indexFiles, validScreenEntry, recordingIdentity, recordingContents, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
   getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), rememberCase: ordered(rememberCase), caseFile: ordered(caseFile), listFolders: ordered(listFolders),

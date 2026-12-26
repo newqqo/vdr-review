@@ -513,7 +513,7 @@ console.log(JSON.stringify({of,alone}));
     for name, file in result["of"].items():
         where.setdefault(file, set()).add(name)
     assert where == {
-        "case_file.js": {"validateImport", "createProject", "migrateLegacyV2", "checkRepetitions", "serializeProject", "createRecoveryWriter", "MAX_PROJECT_BYTES"},
+        "case_file.js": {"contentBinding", "validateImport", "createProject", "migrateLegacyV2", "checkRepetitions", "serializeProject", "createRecoveryWriter", "MAX_PROJECT_BYTES"},
         "merge.js": {"mergeProjects", "contents", "replacedSince"},
         "package.js": {"sha256", "withChecksums", "zipEntries", "crc32", "extendCrc32", "Sha256", "createChecksums", "createWavBuilder",
                        "yieldTask", "createYieldPoint", "sortIndexRows", "encodeIndex"},

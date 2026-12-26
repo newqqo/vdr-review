@@ -91,7 +91,7 @@ async function saveProject(options) {
   try { a.click(); } finally { root.setTimeout(() => root.URL.revokeObjectURL(url), 10000); }
   return { saved: false, downloaded: true, mode: 'download', handle: null, name, mark: await fileMark(text) };
 }
-const api = { validateImport, createProject, migrateLegacyV2, mergeProjects, contents, replacedSince, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
+const api = { contentBinding: CASE_FILE.contentBinding, validateImport, createProject, migrateLegacyV2, mergeProjects, contents, replacedSince, saveProject, fileMark, serializeProject, createRecoveryWriter, checkRepetitions,
   MAX_PROJECT_BYTES, sha256, withChecksums, zipEntries, crc32, extendCrc32, Sha256, createChecksums, createWavBuilder, yieldTask, createYieldPoint, sortIndexRows, encodeIndex };
 if (inNode) module.exports = api; else root.VDRProject = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

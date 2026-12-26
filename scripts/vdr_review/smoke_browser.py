@@ -815,13 +815,16 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚未儲存')", timeout=20000)
         page.locator("#toolDock [data-tab=navigation]").click()
         page.screenshot(path=str(out / "02_review.png"), full_page=True)
-        # Wrong-source import is refused before modifying the current text.
-        main["recording_id"] = "f" * 64
+        # A changed channel assignment is refused even if the same files are still at the same paths.
+        assert main["content_id_version"] == 2 and len(main["content_id"]) == 64
+        main["content_id"] = "f" * 64
         wrong = out / "synthetic-wrong-source.json"
         wrong.write_text(json.dumps(main), encoding="utf-8")
         page.evaluate("window.showOpenFilePicker=undefined")
-        page.locator("#imJson").set_input_files(str(wrong))
-        page.wait_for_timeout(100)
+        with page.expect_event("dialog", timeout=10000) as rejected:
+            page.locator("#imJson").set_input_files(str(wrong))
+        assert rejected.value.type == "alert" and "已停止載入" in rejected.value.message
+        assert page.locator("#projectImportPanel").is_hidden()
         assert page.locator("#edlist .tx").first.input_value() == "SYNTHETIC final"
         result["wrong_source_preserves_current"] = True
         # File origin again, clean browser context: AAC uses actual Chrome decoder.

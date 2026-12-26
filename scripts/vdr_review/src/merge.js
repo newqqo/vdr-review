@@ -173,7 +173,7 @@ function joinNotes(mine, theirs) {
 function mergeProjects(current, incoming, { since, plain = [], same = !!since } = {}) {
   if (!current || current.version !== 4 || !incoming || (incoming.version !== 4 && incoming.version !== 5))
     fail('project.mergeVersion');
-  const base = createProject(current), other = validateImport(incoming, base.recording_id, { contentId: base.content_id });
+  const base = createProject(current), other = validateImport(incoming, base.recording_id, { contentId: base.content_id_version === 2 ? base.content_id : undefined });
   const t0 = Date.parse(base.t0_utc), theirT0 = Date.parse(other.t0_utc), timeShiftSeconds = (theirT0 - t0) / 1000;
   const idMap = {}, duplicates = [], conflicts = [], added = [], changes = [], clashes = [];
   const starts = new Map(), nodes = new Map(), dependants = new Map(), ready = [], here = new Map();

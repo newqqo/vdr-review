@@ -395,8 +395,8 @@ def test_lines_of_an_earlier_visit_are_announced_before_loading():
     before = "上次的逐字稿還在（EXPORT，3 句，最後修改 2030-01-02 11:04）。按「繼續：EXPORT」，載入後就會回來。"
     assert r["none"] == [None, None]
     # "This recording" only once it is known to be this one.
-    assert r["day"] == [before, "這份錄音上次的逐字稿還在（3 句，最後修改 2030-01-02 11:04），按「開始載入」就會回來。",
-                        "Your transcript of this recording is still here (lines: 3; last changed 2030-01-02 11:04). Press “Load recording” to get it back.", before]
+    assert r["day"] == [before, "找到逐字稿暫存（3 句，最後修改 2030-01-02 11:04）。按「開始載入」核對錄音並接續。",
+                        "Browser copy found (3 lines, last changed 2030-01-02 11:04). Press “Load recording” to check the source and resume.", before]
     assert r["elsewhere"] == [before, None]
     assert r["same"] and r["back"] == ["完成", "已復原本機暫存 3 句，還沒存檔"]                     # reading them changes nothing, and they do come back
     # Without a remembered folder it has the time of its beginning for a name.

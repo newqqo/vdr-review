@@ -168,6 +168,30 @@ const recordingIdentity=(cls,onProgress)=>Local.recordingIdentity(cls,sha256,onP
     assert data["progress"] == [[1, 4], [2, 4], [3, 4], [4, 4]]
 
 
+def test_recording_contents_keep_roles_and_duplicates_without_preserving_the_folder():
+    code = "const Local=" + LOCAL + ";" + r"""
+const sum=async bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+const file=(sha,more={})=>({start:1000,sha256:sha.repeat(64),...more});
+const A=file('a'),B=file('b'),L=file('c',{format:'offset'});
+const id=(audio,logs=[L],extra={})=>Local.recordingContents({audio,logs,...extra},sum);
+(async()=>{
+ const base=await id({A1:[A],A2:[B]});
+ const same=await id({A2:[{...B,path:'copy/right'}],A1:[{...A,path:'copy/left'}]});
+ const pair=(one,two)=>id({M1:[file('d',{member:'audio0',side:one,codec:'vorbis',block:{},furunoBlock:{time:0}})],
+                            M2:[file('d',{member:'audio0',side:two,codec:'vorbis',block:{},furunoBlock:{time:0}})]});
+ const serial=(one,two)=>id({A1:[A]},[file(one,{name:'m01',format:'itu'}),file(two,{name:'m02',format:'itu'})]);
+ const variant=await Promise.all([id({A1:[B],A2:[A]}),id({A1:[A],A2:[B,B]}),id({A1:[A],A2:[B]},[L,L]),
+   id({A1:[L],A2:[B]},[A]),id({A1:[A],V1:[B]}),id({A1:[{...A,codec:'pcm'}],A2:[B]})]);
+ const extra=await id({A1:[A],A2:[B]},[L,file('d',{member:'network'})],{vee:{}});
+ console.log(JSON.stringify({same:same===base,network:extra===base,different:variant.map(x=>x!==base),
+    order:(await id({A1:[A,B]}))===(await id({A1:[B,A]})),sides:(await pair(0,1))!==(await pair(1,0)),
+    ports:(await serial('b','c'))!==(await serial('c','b'))}));
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    result = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True).stdout)
+    assert result == {"same": True, "network": True, "different": [True] * 6, "order": True, "sides": True, "ports": True}
+
+
 def test_the_same_files_in_a_renamed_folder_are_the_same_recording():
     code = "const Local=" + LOCAL + ",ReviewState=require(" + json.dumps((SRC / "review_state.js").as_posix()) + ");" + r"""
 const crypto=require('node:crypto'),sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).digest('hex');

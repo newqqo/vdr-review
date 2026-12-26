@@ -5,6 +5,8 @@
 (function (/** @type {any} */ root) {
 'use strict';
 const inNode = typeof module !== 'undefined' && !!module.exports;
+/** @type {typeof import('./case_file.js')} */
+const CASE_FILE = inNode ? require('./case_file.js') : root.VDRCaseFile;
 /** @type {typeof VDRI18n} */
 const I18N = inNode ? (require('./i18n_editor.js'), require('./i18n.js')) : root.VDRI18n;
 const tr = (/** @type {string} */ key, params = {}) => I18N.t('editor.' + key, params);
@@ -71,8 +73,7 @@ function receiptUtc(value, labelKey) {
 function validateTranscriptionReceipt(data, recordingId, channels, same = null) {
   const object = (/** @type {any} */ v) => v && typeof v === 'object' && !Array.isArray(v), hash = /^[a-f0-9]{64}$/i;
   if (!object(data) || data.kind !== 'vdr-transcription-export' || data.version !== 1) throw editorError('receiptUnsupported');
-  if (!hash.test(recordingId || '') || !hash.test(data.recording_id || '') || ![recordingId.toLowerCase(), same?.keptAs].includes(data.recording_id.toLowerCase())
-    && !(same?.contentId && data.content_id === same.contentId)) throw editorError('receiptForeign');
+  if (!CASE_FILE.matchesRecording(data, recordingId, same)) throw editorError('receiptForeign');
   if (typeof data.channel !== 'string' || !/^[ACMV][1-9][0-9]?$/.test(data.channel) || !Array.isArray(channels) || !channels.includes(data.channel)) throw editorError('receiptChannelMissing');
   const start = receiptUtc(data.source_start_utc, 'sourceStart'), end = receiptUtc(data.source_end_utc, 'sourceEnd');
   if (end <= start) throw editorError('receiptRangeInvalid');
@@ -144,7 +145,7 @@ function namedSound(file) {
  * @param {object} deps
  * @param {(id: string) => any} deps.$
  * @param {(node: any, say: () => string) => any} deps.write writes a text that follows the language
- * @param {{ id: string, same: any, channels: string[], start: number, zone: number, duration: number | undefined, receipts: () => any }} deps.rec
+ * @param {{ id: string, same: any, confirmLayout?: (() => boolean) | null, channels: string[], start: number, zone: number, duration: number | undefined, receipts: () => any }} deps.rec
  *   the recording: start of the period in seconds UTC, zone in seconds, and the records of the sound files exported here
  * @param {{ offset: () => number, basis: () => string, date: (time: number, offset: number) => string }} deps.clock the correction of its clock and what it rests on
  * @param {{ channel: () => string, of: (ch: string) => any[], add: (ch: string, lines: any[]) => void }} deps.lines the transcript; `add` changes all or, with an error, nothing
@@ -264,6 +265,7 @@ function create({ $, write, rec, clock, lines }) {
       let data; try { data = JSON.parse(text); } catch (_) { throw editorError('receiptUnsupported'); }
       const r = validateTranscriptionReceipt(data, rec.id, rec.channels, rec.same);
       if (read !== reading || readReceipt !== readingReceipt || !pending) return;
+      if (data.content_id_version == null && rec.confirmLayout && !rec.confirmLayout()) { refresh(); return; }
       // The record says of which channel its sound is.
       attached.push(r); channel.value = r.channel; refresh(r);
     } catch (error) { if (read === reading && readReceipt === readingReceipt) refuse(() => tr('receiptNotUsed', { message: I18N.errorText(error) })); }

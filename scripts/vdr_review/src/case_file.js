@@ -118,6 +118,22 @@ function validateTimingReview(value, cue) {
     fail('project.timingMismatch');
   if (cue.st !== 0) fail('project.timingUnreviewed');
 }
+// The first content id did not say which channel played each file. It cannot by itself
+// establish that a renamed folder holds the right source. Older cases still open by
+// their original recording id. A current channel mapping takes precedence even when
+// the file paths are unchanged (a different configuration of a split recording).
+function contentBinding(contentId) {
+  return contentId ? { content_id: contentId, content_id_version: 2 } : {};
+}
+function matchesRecording(data, recordingId, options) {
+  if (!HASH.test(recordingId || '') || !HASH.test(data.recording_id || '')) return false;
+  if (data.content_id_version != null) {
+    if (data.content_id_version !== 2 || !HASH.test(data.content_id || '')) return false;
+    if (options?.contentId) return data.content_id === options.contentId;
+  }
+  const id = data.recording_id.toLowerCase();
+  return id === recordingId.toLowerCase() || id === options?.keptAs;
+}
 /**
  * A case file for the recording that is open, checked. contentId: the id of the recording's files whatever their folder is called;
  * keptAs: the id that an earlier name of the folder gave, when this browser knows the recording under it.
@@ -127,13 +143,12 @@ function validateImport(data, recordingId, options) {
   record(data, label('label.project'));
   if (!HASH.test(recordingId || '')) fail('project.unverifiedImport');
   const expected = recordingId.toLowerCase(), legacy = data.version === 3, content = options?.contentId || '';
-  const same = id => id === expected || !!options?.keptAs && id === options.keptAs;
   if (legacy && !(options && options.allowLegacy === true)) fail('project.legacyConfirmation');
   // Version 5 marks a shared srt_sources table. Releases before 1.8.1 read only version 4 and would
   // keep the table indexes without the table, so they must refuse these files.
   if (data.version !== 4 && data.version !== 5 && !legacy) fail('project.version');
-  if (!legacy && (!HASH.test(data.recording_id || '') || !same(data.recording_id.toLowerCase()) && !(content && data.content_id === content)))
-    fail(content && !data.content_id ? 'project.sourceMismatchOlder' : 'project.sourceMismatch');
+  if (!legacy && !matchesRecording(data, expected, options))
+    fail(content && data.content_id_version == null ? 'project.sourceMismatchOlder' : 'project.sourceMismatch');
   if (legacy && own(data, 'recording_id') && (!HASH.test(data.recording_id || '') || data.recording_id.toLowerCase() !== expected)) fail('project.legacySourceMismatch');
   const t0 = isoTime(data.t0_utc);
   const source = record(data.state, label('label.channels')), state = {}, ids = new Set();
@@ -194,10 +209,12 @@ function validateImport(data, recordingId, options) {
   }
   delete out.srt_sources;
   out.version = 4; out.recording_id = expected; out.t0_utc = t0; out.state = state;
-  if (content) out.content_id = content; else if (own(out, 'content_id') && !HASH.test(out.content_id)) delete out.content_id;
+  if (content) Object.assign(out, contentBinding(content)); else if (own(out, 'content_id') && !HASH.test(out.content_id)) delete out.content_id;
   // The sounds exported from it are of this recording too, whatever its folder was called then.
   const exported = out.extra?.transcription_exports;
-  if (content && !legacy && Array.isArray(exported)) for (const e of exported) if (e && !e.content_id && e.recording_id === data.recording_id) e.content_id = content;
+  if (content && !legacy && Array.isArray(exported)) for (const e of exported)
+    if (e && e.recording_id === data.recording_id && (!e.content_id || e.content_id === data.content_id))
+      Object.assign(e, contentBinding(content));
   out.uid = Math.max(data.uid < LAST_ID ? data.uid : 1, maxId + 1);
   if (legacy) out.migration = { from_version: 3, source_binding: 'explicit_user_confirmation', note: '舊版主檔未記錄錄音指紋；來源由使用者人工確認' };
   return out;
@@ -385,7 +402,7 @@ function serialize(payload, stringify) {
   }
   return text;
 }
-const api = { validateImport, createProject, migrateLegacyV2, checkRepetitions, serializeProject, createRecoveryWriter, MAX_PROJECT_BYTES,
+const api = { matchesRecording, contentBinding, validateImport, createProject, migrateLegacyV2, checkRepetitions, serializeProject, createRecoveryWriter, MAX_PROJECT_BYTES,
   // The checks and errors that merge.js, package.js and project.js share.
   fail, label, record, string, jsonCopy, sameOrder };
 if (inNode) module.exports = api; else root.VDRCaseFile = api;
