@@ -6,7 +6,7 @@ Review the recording of a ship's Voyage Data Recorder (VDR) in Chrome or Edge: l
 
 **Recordings and case files stay on your computer. Nothing is uploaded.**
 
-**[Open it online](https://newqqo.github.io/vdr-review/)** · **[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [Does it open my recording?](#supported-vdr-data) · [Quick guide](https://newqqo.github.io/vdr-review/manual.en.html#quick) · [Full manual](scripts/vdr_review/GUIDE.en.md)
+**[Open it online](https://newqqo.github.io/vdr-review/)** · **[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [Does it open my recording?](#supported-vdr-data) · [Quick guide](https://newqqo.github.io/vdr-review/manual.en.html#quick) · [Full manual](https://newqqo.github.io/vdr-review/manual.en.html)
 
 ![The tool with the synthetic sample open: the own ship and another vessel on the map, a radar and an ECDIS screen, the waveforms of two channels and the transcript editor](docs/vdr-review.png)
 
@@ -58,7 +58,14 @@ You need Chrome or Edge.
 6. Next time, press "Continue: folder name" if shown, or choose the same VDR folder again. Check the time range and press "Load recording". If your lines are missing, press "Open case" and choose the latest `.vdr.json` file. Press "Review by ear" to resume checking subtitles.
 7. To share your work, open "Export". Choose "Printable transcript" to read or print, "Copy for Word/Excel" to paste into a report, or "Export investigation results (ZIP)" to include audio from channels with transcript lines.
 
-The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the exports and [troubleshooting](scripts/vdr_review/GUIDE.en.md#troubleshooting). "Manual" at the top right of the tool opens the same text offline.
+Choose **Manual** at the top right to read the quick guide or the full instructions offline in the language of the tool. The [user manual](scripts/vdr_review/GUIDE.en.md) covers every screen, the exports and [troubleshooting](scripts/vdr_review/GUIDE.en.md#troubleshooting). The web editions below include screenshots from the synthetic sample.
+
+| Language | One printable page | Full manual with screenshots |
+| --- | --- | --- |
+| 繁體中文 | [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) | [完整手冊](https://newqqo.github.io/vdr-review/manual.html) |
+| English | [Quick guide](https://newqqo.github.io/vdr-review/manual.en.html#quick) | [Full manual](https://newqqo.github.io/vdr-review/manual.en.html) |
+| 日本語 | [クイックガイド](https://newqqo.github.io/vdr-review/manual.ja.html#quick) | [操作マニュアル](https://newqqo.github.io/vdr-review/manual.ja.html) |
+| 简体中文 | [一页速查](https://newqqo.github.io/vdr-review/manual.zh-CN.html#quick) | [完整手册](https://newqqo.github.io/vdr-review/manual.zh-CN.html) |
 
 **To update the offline version**, press "Check for updates", "Download new version" and "Save file", and replace the HTML file you have open. The tool refuses a download whose SHA-256 does not match. The online version has "Download offline version" instead.
 

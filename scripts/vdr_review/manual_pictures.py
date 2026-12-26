@@ -1,7 +1,7 @@
-"""Make the pictures of the user manual: the synthetic sample opened in the built tool, in Chinese and in English.
+"""Make the manual pictures from the synthetic sample in each of the four interface languages.
 
 They are made anew for every release and are not kept in the repository, so they always show the version they come
-with. manual.py has the list of names; GUIDE.md and GUIDE.en.md say where each one goes. Synthetic data only: the
+with. manual.py has the list of names. Each GUIDE*.md says where the pictures go. Synthetic data only: the
 script never takes a path to a recording.
 """
 from __future__ import annotations
@@ -23,6 +23,8 @@ VIEWPORT = {"width": 1280, "height": 800}
 SPOKEN = {
     "en": LINES,
     "zh": [(4, "合成範例：這些句子是虛構的。"), (8, "半速前進。"), (21, "半速前進，回覆。"), (33.5, "右舵十五。"), (41, "右舵十五，舵在右十五。")],
+    "ja": [(4, "合成サンプルです。会話は架空のものです。"), (8, "半速前進。"), (21, "半速前進、了解。"), (33.5, "面舵十五度。"), (41, "面舵十五度、舵角右十五度。")],
+    "zh-CN": [(4, "合成示例，以下内容均为虚构。"), (8, "半速前进。"), (21, "半速前进，收到。"), (33.5, "右舵十五。"), (41, "右舵十五，舵角右十五。")],
 }
 # What the numbers in a picture point at; the manual explains them in the same order. A number stands on the corner of
 # its part; "^" puts it above the part and "<" to the left, where the corner would hide a letter or a digit.
@@ -42,7 +44,8 @@ FRAME_JS = """async data => { const bytes = Uint8Array.from(atob(data), c => c.c
 
 
 def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict:
-    context = browser.new_context(timezone_id=TAIPEI, locale={"zh": "zh-TW", "en": "en-US"}[language], viewport=VIEWPORT, device_scale_factor=1.5)
+    locale = {"zh": "zh-TW", "en": "en-US", "ja": "ja-JP", "zh-CN": "zh-CN"}[language]
+    context = browser.new_context(timezone_id=TAIPEI, locale=locale, viewport=VIEWPORT, device_scale_factor=1.5)
     page = context.new_page()
     page.set_default_timeout(60000)
     errors, made = [], {}
@@ -56,13 +59,14 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
 
     def shot(name: str, *around: str, badges=(), margin=8) -> None:
         """The whole window, or the part that holds the given elements."""
-        page.mouse.move(0, VIEWPORT["height"] - 1)
+        viewport = page.viewport_size
+        page.mouse.move(0, viewport["height"] - 1)
         page.wait_for_timeout(300)
         clip = None
         if around:
             boxes = [page.locator(selector).bounding_box() for selector in around]
             left, top = (max(0, min(b[k] for b in boxes) - margin) for k in ("x", "y"))
-            right, bottom = (min(VIEWPORT[size], max(b[k] + b[size] for b in boxes) + margin) for k, size in (("x", "width"), ("y", "height")))
+            right, bottom = (min(viewport[size], max(b[k] + b[size] for b in boxes) + margin) for k, size in (("x", "width"), ("y", "height")))
             clip = {"x": left, "y": top, "width": right - left, "height": bottom - top}
         page.evaluate(BADGES_JS, list(badges))
         keep(name, page.screenshot(clip=clip) if clip else page.screenshot())
@@ -78,7 +82,7 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
 
     try:
         page.goto(html.resolve().as_uri())
-        assert page.evaluate("document.documentElement.lang") == {"zh": "zh-Hant", "en": "en"}[language]
+        assert page.evaluate("document.documentElement.lang") == MANUAL.WORDS[language]["lang"]
         page.locator("#fdir").set_input_files(str(folder))
         wait_until(page, lambda: page.locator("#dirsum").is_visible() and page.locator("#loadbtn").is_enabled(), "source index")
         shot("start", "#loadpane")
@@ -103,15 +107,19 @@ def capture(browser, html: Path, folder: Path, out: Path, language: str) -> dict
         page.locator("#toolDock [data-tab=event]").click()
         # A clip: the sheet, and a picture of the video it makes. A click outside the sheet closes it.
         page.locator("#radarTabs [data-k='0']").click()
+        # Long channel names wrap in some languages. Show the whole sheet, including the first export option.
+        page.set_viewport_size({**VIEWPORT, "height": 1100})
         open_part(page)
         page.locator("#exportStart").fill("2030-01-01 16:00:30")
         page.locator("#exportEnd").fill("2030-01-01 16:00:45")
         page.locator("#exportEnd").blur()
+        assert page.locator("#exportOptions .sheet-body").evaluate("el => el.scrollHeight <= el.clientHeight")
         shot("clip", "#exportOptions > summary", "#exportOptions > .sheet")
         with page.expect_download() as download:
             page.locator("#exportVideo").click()
         keep("video", base64.b64decode(page.evaluate(FRAME_JS, base64.b64encode(Path(download.value.path()).read_bytes()).decode())))
         page.wait_for_function("document.querySelector('#exportstatus').textContent === ''", timeout=30000)  # "Video downloaded" goes by itself
+        page.set_viewport_size(VIEWPORT)
         page.locator("#radarTabs [data-k='all']").click()
         layout("conning")
         at(75)

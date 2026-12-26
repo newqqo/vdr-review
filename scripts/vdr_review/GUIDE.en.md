@@ -1,6 +1,6 @@
 # User manual
 
-[繁體中文](GUIDE.md)
+[繁體中文](GUIDE.md) · [日本語](GUIDE.ja.md) · [简体中文](GUIDE.zh-CN.md)
 
 The chapters follow the screens of the tool. "Manual" at the top right of the tool opens this same text; it works offline and always matches your version.
 
@@ -428,7 +428,7 @@ The tab is under "More". The first line is about the recording of the selected c
 
 The chart below it, "Recorded periods by source", has one row for each channel, position, speed over ground and through the water, heading, rudder angle, engine or shaft speed, rate of turn, depth, wind, AIS and each radar or ECDIS screen. Colored means data, white means no data, and the share with data is on the right. A source that the recording has but that gave nothing in the loaded period is listed with 0.0%; for instruments and screens, only data within 70 minutes of the period counts. A source with no data at all is not listed.
 
-- The red line is the playback position. Click a gap to go to its start, or a colored part to go to that time.
+- The red line is the playback position. Click a gap button to jump to its start. Each row has buttons for up to 40 of the longest gaps. Click elsewhere on the bar to go to the time you clicked.
 - Two reports are a gap apart only when they are much further apart than usual for that source (more than 3 times, and over 10 seconds), so a slow instrument does not look broken. For sound, the actual missing parts of the files are shown.
 - White means only that the VDR received no data, not that the equipment did nothing. Signals sent only when they change, such as the telegraph, are not listed.
 
@@ -464,7 +464,7 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-"Handover check" in "Export" checks transcript lines only for the loaded period and channels. It lists how many lines need confirmation, have no text or have no speaker, and which event notes have no clear date or time. Unclear lines have been listened to and may have no text. They do not count as lines to confirm. When you cannot tell who is speaking, choose "Unknown" as the speaker.
+"Handover check" in "Export" checks transcript lines only for the loaded period and channels. It lists how many lines need confirmation, have no text or have no speaker, and which event notes have no clear date or time. Lines marked unclear may have no text. This mark alone does not add a line to the pending count. A line still counts if its timing or readback source needs confirmation. When you cannot tell who is speaking, choose "Unknown" as the speaker.
 
 **The case file and review CSV in the ZIP keep the entire transcript.** If any lines fall outside the period or belong to unloaded channels, or if event notes fall outside the period or have unclear times, "Export investigation results (ZIP)" opens the handover check first. Review what the ZIP includes, then press "Export investigation results (ZIP)" in the dialog to continue or "Close" to cancel. The check says "Ready to hand over" only when no scope warnings or open items remain.
 
@@ -600,13 +600,13 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-Read each channel's lines under `state`. Each line has `id`, `start`, `end`, `spk` (speaker), `text`, `st` (mark) and `ovl` (overlap). For a readback, `repOf` points to the other line's `id`. For imported subtitles, `orig` is the original text, `origNo` the optional subtitle number and `srt_range` the original start and end in seconds on the audio sent for transcription. If a merged line has `srt_parts`, read the source and original range of each part separately. Use `start` and `end` for the current line.
+Read each channel's lines under `state`. Each line has `id`, `start`, `end`, `spk` (speaker), `text`, `st` (mark) and `ovl` (overlap). For a readback, `repOf` points to the other line's `id`. For imported subtitles, `orig` is the original text, `origNo` the optional subtitle number and `srt_range` the original start and end in seconds on the audio sent for transcription. If a merged line has `srt_parts`, read the source and original range of each part separately. The parts may cover only some of the words. Attribute only those words to the listed subtitles. Use `start` and `end` for the current line.
 
 The source can appear inside the line as `srt_source` or as an index `srt_source_ref` into the top-level `srt_sources` table. Version 5 can contain both forms. The source field `omitted_past_end` counts subtitles skipped on import because they ran past the end of the WAV. `extra.transcription_exports` keeps up to 100 recent audio export records and may omit the WAVs in the current results package. The SRT in a results package already matches the corresponding WAV. Use that WAV’s own time-alignment JSON. Do not reapply an earlier transcription map.
 
 ### Identifying pending lines
 
-- **Not yet heard.** First require `st` equal to 0. Then look for a source object in `srt_source`, a non-null `srt_source_ref` or a non-null `origNo`. Any one of these is enough. For example, a line with `st` 0, no subtitle number and `srt_source_ref` 0 refers to the first source and still needs review.
+- **Not yet heard.** First require `st` equal to 0. Then look for a source object in `srt_source`, a non-null `srt_source_ref` or a non-null `origNo`. Any one of these is enough. A subtitle number of 0 also counts. For example, a line with `st` 0, no subtitle number and `srt_source_ref` 0 refers to the first source and still needs review.
 - **Pending review.** Include the lines above and any line with `timing_review` (timing) or `repetition_review` (readback source), whatever its `st`. A `timing_review.reason` of `srt_join` means the line crosses a cut. Check the original audio.
 - **Unclear.** Flag `st` 2 or 3 separately. Keep both flags if the line also needs review.
 - **Limits.** A typed line can also have `st` 0. In ordinary editing, changing text or timing can set `st` to 1, as can confirmation. This value alone cannot establish that someone listened. During [review by ear](#confirming-imported-lines), editing the words still leaves the line awaiting confirmation.

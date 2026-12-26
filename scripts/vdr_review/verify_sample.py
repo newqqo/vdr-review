@@ -426,20 +426,31 @@ def manual_opens_offline(browser, html: Path) -> dict:
         manual.locator("nav a", has_text="校時").first.click()
         assert manual.locator("h2:target").inner_text() == "校時"
         chapters = manual.locator("main h2").count()
-        page.locator("#uiLanguage").select_option("en")
-        page.locator("#openManual").click()
-        manual.locator("html[lang=en] h1", has_text="User manual").wait_for()
-        assert manual.locator("main h2").count() == chapters >= 14, chapters
         manual.set_viewport_size({"width": 390, "height": 844})
-        assert not manual.locator("nav").is_visible()
-        manual.get_by_role("link", name="Quick guide", exact=True).click()
-        assert manual.locator(".start ol li").count() == 3 and not manual.locator(".reference").is_visible()
-        manual.get_by_role("link", name="Full manual", exact=True).click()
-        assert manual.locator(".reference").is_visible()
-        manual.get_by_role("link", name="Contents", exact=True).click()
-        manual.locator("nav a", has_text="Time correction").first.click()
-        assert manual.locator("h2:target").inner_text() == "Time correction" and not manual.locator("nav").is_visible()
-        assert len(context.pages) == 2, "the second click reuses the tab"
+        for locale, lang, title, quick, full, contents, correction in (
+            ("en", "en", "User manual", "Quick guide", "Full manual", "Contents", "Time correction"),
+            ("ja", "ja", "操作マニュアル", "クイックガイド", "操作マニュアル", "目次", "録音時刻の補正"),
+            ("zh-CN", "zh-Hans", "操作手册", "一页速查", "完整手册", "目录", "校时"),
+            ("zh-TW", "zh-Hant", "操作手冊", "一頁速查", "完整手冊", "目錄", "校時"),
+        ):
+            page.locator("#uiLanguage").select_option(locale)
+            assert page.locator("#openManual").get_attribute("title") == title
+            page.locator("#openManual").click()
+            manual.locator(f'html[lang="{lang}"] h1', has_text=title).wait_for()
+            assert manual.locator("h1").inner_text() == title
+            assert manual.locator("main h2").count() == chapters >= 14, chapters
+            assert not manual.locator("nav").is_visible()
+            manual.get_by_role("link", name=quick, exact=True).click()
+            assert manual.locator(".start ol li").count() == 3 and not manual.locator(".reference").is_visible()
+            # Chromium writes one /Type /Page dictionary per printed page, plus a /Pages tree.
+            paper = manual.pdf(format="A4", margin=dict.fromkeys(("top", "bottom", "left", "right"), "15mm"))
+            assert len(re.findall(rb"/Type\s*/Page\b", paper)) == 1, f"{locale}: quick guide must fit on one A4 page"
+            manual.get_by_role("link", name=full, exact=True).click()
+            assert manual.locator(".reference").is_visible()
+            manual.get_by_role("link", name=contents, exact=True).click()
+            manual.get_by_role("link", name=correction, exact=True).first.click()
+            assert manual.locator("h2:target").inner_text() == correction and not manual.locator("nav").is_visible()
+            assert len(context.pages) == 2, "each click reuses the tab"
         assert not requests and not evidence["page_errors"] and not evidence["console_errors"], (requests, evidence)
     finally:
         context.close()

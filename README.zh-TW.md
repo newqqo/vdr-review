@@ -6,7 +6,7 @@
 
 **錄音與案件檔只留在你的電腦，不會上傳。**
 
-**[開啟線上版](https://newqqo.github.io/vdr-review/)** · **[下載離線版](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [能開我的錄音嗎？](#支援的-vdr-資料) · [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) · [完整手冊](scripts/vdr_review/GUIDE.md)
+**[開啟線上版](https://newqqo.github.io/vdr-review/)** · **[下載離線版](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [能開我的錄音嗎？](#支援的-vdr-資料) · [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) · [完整手冊](https://newqqo.github.io/vdr-review/manual.html)
 
 ![工具開啟合成範例：地圖上的本船與對方船、雷達與 ECDIS 畫面、兩個聲道的波形與逐字稿編輯區](docs/vdr-review.png)
 
@@ -58,7 +58,14 @@
 6. 下次看到「繼續：資料夾名稱」就按它，否則重選原來的 VDR 資料夾。核對時段後按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 `.vdr.json`。要接著核對字幕，再按「逐句核聽」。
 7. 交付時按「匯出」，選「可列印核聽表」給人看或列印、「複製到 Word／Excel」貼進報告，或「匯出調查成果（ZIP）」連同有逐字稿的聲道錄音一起交。
 
-[操作手冊](scripts/vdr_review/GUIDE.md)說明每個畫面、匯出檔與[疑難排解](scripts/vdr_review/GUIDE.md#疑難排解)。工具右上角的「手冊」是同一份內容，離線可看。
+點工具右上角的「手冊」，就能離線看目前介面語言的速查和完整說明。[操作手冊](scripts/vdr_review/GUIDE.md)涵蓋每個畫面、匯出檔與[疑難排解](scripts/vdr_review/GUIDE.md#疑難排解)。下方各語言的線上版另附合成範例的操作截圖。
+
+| 語言 | 可列印一頁 | 完整圖文版 |
+| --- | --- | --- |
+| 繁體中文 | [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) | [完整手冊](https://newqqo.github.io/vdr-review/manual.html) |
+| English | [Quick guide](https://newqqo.github.io/vdr-review/manual.en.html#quick) | [Full manual](https://newqqo.github.io/vdr-review/manual.en.html) |
+| 日本語 | [クイックガイド](https://newqqo.github.io/vdr-review/manual.ja.html#quick) | [操作マニュアル](https://newqqo.github.io/vdr-review/manual.ja.html) |
+| 简体中文 | [一页速查](https://newqqo.github.io/vdr-review/manual.zh-CN.html#quick) | [完整手册](https://newqqo.github.io/vdr-review/manual.zh-CN.html) |
 
 **更新離線版**：依序按「檢查更新」、「下載新版」、「儲存檔案」，取代目前開著的 HTML 檔。下載檔的 SHA-256 不符時，工具會拒絕。線上版的同一個按鈕是「下載離線版」。
 

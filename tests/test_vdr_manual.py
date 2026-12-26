@@ -45,6 +45,7 @@ def test_the_page_is_self_contained_and_its_links_lead_somewhere(language):
     page = MANUAL.page(language, "1.2.3", REPO, SITE)
     assert "<script" not in page and not re.search(r"<(?:img|link|iframe|object|embed)\b", page) and "@import" not in page and "url(" not in page
     assert "default-src 'none'" in page and "1.2.3" in page
+    assert f'<html lang="{MANUAL.WORDS[language]["lang"]}">' in page
     ids = re.findall(r' id="([^"]+)"', page)
     assert len(ids) == len(set(ids))
     links = re.findall(r'href="([^"]+)"', page)
@@ -63,8 +64,9 @@ def test_quick_guide_uses_the_manual_opening_and_links_back_to_detail(language):
     _, body = MANUAL.source(name)
     opening = body[body.index("## "):body.index("### ")]
     expected, _ = MANUAL.render(opening, lambda target: MANUAL.page_link(target, name, REPO))
-    readme = (ROOT / ("README.md" if language == "en" else "README.zh-TW.md")).read_text(encoding="utf-8")
-    assert f"/{MANUAL.PAGES[language]}#quick)" in readme
+    for path in ("README.md", "README.zh-TW.md"):
+        readme = (ROOT / path).read_text(encoding="utf-8")
+        assert all(f"/{MANUAL.PAGES[language]}{part})" in readme for part in ("", "#quick"))
     for pictures in (False, True):
         page = MANUAL.page(language, "1.2.3", REPO, SITE, pictures=pictures)
         start = page.split('<section class="start">')[1].split("</section>")[0].strip()
@@ -87,6 +89,10 @@ def test_every_picture_has_its_place_on_the_site_and_none_inside_the_tool(langua
     assert re.findall(r'<img src="([^"]+)"', page) == [f"manual/{name}.{language}.png" for _, name, _ in placed]
     assert "img-src 'self'" in page and "default-src 'none'" in page
     assert f'{SITE}{MANUAL.PAGES[language]}"' in plain and f'{SITE}{MANUAL.PAGES[language]}"' not in page
+    for other in set(MANUAL.LANGUAGES) - {language}:
+        tag = MANUAL.WORDS[other]["lang"]
+        for part in ("", "#quick"):
+            assert f'href="{MANUAL.PAGES[other]}{part}" lang="{tag}" hreflang="{tag}"' in page
 
 
 def test_without_a_known_site_the_page_has_no_site_links():
@@ -94,21 +100,24 @@ def test_without_a_known_site_the_page_has_no_site_links():
     assert 'href="manual' not in page and "llms.txt" not in page[:page.index("<h2")]
 
 
-def test_both_languages_have_the_same_chapters_tables_and_keys():
+@pytest.mark.parametrize("sources", [MANUAL.GUIDES, MANUAL.FORMATS])
+def test_all_languages_have_the_same_chapters_tables_and_lists(sources):
     def shape(name):
         text = (HERE / name).read_text(encoding="utf-8")
-        return ([len(h) for h in re.findall(r"^(#+) ", text, re.M)], len(re.findall(r"^\| ", text, re.M)),
+        return ([len(h) for h in re.findall(r"^(#+) ", text, re.M)], [row.count("|") for row in text.splitlines() if row.startswith("| ")],
                 re.findall(r"^- |^\d+\. ", text, re.M))
-    assert shape("GUIDE.md") == shape("GUIDE.en.md")
+    for name in sources.values():
+        assert shape(name) == shape(sources["en"]), name
 
 
 def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
     source = "".join((HERE / "src" / name).read_text(encoding="utf-8")
                      for name in ("editor.js", "handin.js", "i18n_editor.js", "i18n_app.js", "report.js", "export_wav.js", "case_file.js", "merge.js", "package.js",
                                   "project.js", "app.js", "srt.js", "heard.js", "lines.js"))
-    for name, language in (("GUIDE.md", 0), ("GUIDE.en.md", 1)):
+    headings = {"zh": "匯出檔的內容", "en": "Contents of the exports", "ja": "出力ファイルの内容", "zh-CN": "导出文件的内容"}
+    for language, name in MANUAL.GUIDES.items():
         text = (HERE / name).read_text(encoding="utf-8")
-        chapter = text[text.index("## 匯出檔的內容" if language == 0 else "## Contents of the exports"):]
+        chapter = text[text.index("## " + headings[language]):]
         chapter = chapter[:chapter.index("\n## ", 3)]
         files = re.findall(r"^\| `([^`]+)` \|", chapter[:chapter.index("### ", chapter.index("SHA256SUMS.txt"))], re.M)
         assert len(files) == 10
@@ -118,26 +127,34 @@ def test_the_manual_names_the_files_columns_and_keys_the_tool_writes():
         keys = set(re.findall(r"`([a-z0-9]+(?:_[a-z0-9]+)+)`", chapter))
         assert {"srt_source", "srt_source_ref", "srt_sources", "timing_review", "repetition_review", "time_map", "srt_range", "srt_parts"} <= keys
         assert len(keys) >= 12 and all(re.search(r"\b" + key + r"\b", source) for key in keys), (name, keys)
-        assert "FULL ASTERN" in text or language
+        assert "FULL ASTERN" in text.upper()
 
 
-def test_english_pages_have_no_chinese_but_the_link_to_the_chinese_one():
+def test_english_pages_only_use_other_languages_in_links_to_the_other_editions():
     for path in (ROOT / "README.md", HERE / "GUIDE.en.md", HERE / "FORMATS.en.md"):
         text = path.read_text(encoding="utf-8")
-        assert text.count("繁體中文") == 1 and not re.search(r"[\u3000-\u9fff\uff01-\uffee]", text.replace("繁體中文", "")), path.name
+        if path == ROOT / "README.md":
+            text = text.replace("[繁體中文](README.zh-TW.md)", "")
+            text = re.sub(r"^\| (?:繁體中文|日本語|简体中文) \| .*manual.*\.html\) \|$", "", text, flags=re.M)
+        else:
+            assert text.splitlines()[2] == MANUAL.translations(path.name)
+            text = text.replace(MANUAL.translations(path.name), "")
+        assert not re.search(r"[\u3000-\u9fff\uff01-\uffee]", text), path.name
 
 
 def test_the_few_keys_on_the_page_are_the_ones_in_the_manual():
     page, editor, handin = ((HERE / "src" / name).read_text(encoding="utf-8") for name in ("app.html", "editor.js", "handin.js"))
     shown = re.findall(r"<kbd>([^<]+)</kbd>", page[page.index('<p id="keyHints">'):page.index("</p>", page.index('<p id="keyHints">'))])
     assert shown == ["Enter", "Esc", "Alt+←"]
-    for name, heading in (("GUIDE.md", "### 快捷鍵\n"), ("GUIDE.en.md", "### Keyboard shortcuts\n")):
+    headings = {"zh": "快捷鍵", "en": "Keyboard shortcuts", "ja": "キーボードショートカット", "zh-CN": "快捷键"}
+    for language, name in MANUAL.GUIDES.items():
+        heading = f"### {headings[language]}\n"
         text = (HERE / name).read_text(encoding="utf-8")
         chapter = text[text.index(heading) + len(heading):]
         rows = re.findall(r"^\| ([^|]+) \| ", chapter[:chapter.index("\n## ")], re.M)[2:]
         # A key added to the tool must be one of these: the tool is used every few months, so nobody learns more.
         assert len(rows) == 6 and all(any(key in row for row in rows) for key in (*shown, "Ctrl+S", "Ctrl+Z")), (name, rows)
-        used = set(re.findall(r"(?:Alt|Ctrl)\+[^\s|，。,.、）)（(／/;；]+", text))
+        used = set(re.findall(r"(?:Alt|Ctrl)\+(?:[A-Za-z0-9+]+|[^\s])", text))
         assert used == {"Alt+←", "Alt+→", "Ctrl+S", "Ctrl+Z", "Ctrl+P"}, (name, used)
     assert not re.search(r"(?:Alt|Ctrl)\+", re.sub(r"Alt\+(?:←|Arrow|arrows)|Ctrl\+[SZ]", "", page + editor + handin))
 
@@ -150,7 +167,8 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
     embedded = json.loads(re.search(r"\nconst MANUAL=(\{.*?\});\n", html).group(1))
     def words(page):  # all but the pictures and the line with the links to the other editions
         return re.sub(r"<figure>.*?</figure>\n|<p class=\"edition\">.*?</p>\n", "", page[page.index("<nav"):])
-    for language, file in (("zh", "manual.html"), ("en", "manual.en.html")):
+    assert set(embedded) == {"zh", "en", "ja", "zh-CN"}
+    for language, file in MANUAL.PAGES.items():
         shown = (site / file).read_text(encoding="utf-8")
         assert words(embedded[language]) == words(shown) and shown.count("<img") == len(MANUAL.PICTURES) and "<img" not in embedded[language]
     published = {path.name for path in site.iterdir()}
@@ -159,7 +177,8 @@ def test_the_tool_and_the_site_carry_the_same_manual(tmp_path, monkeypatch):
     assert all(f"{SITE}{file}#quick" in index for file in MANUAL.PAGES.values())
     assert all("#" + chapter + ")" in index for chapter in ("identifying-pending-lines", "case-file-json", "converting-times", "rules-for-processing"))
     assert f"https://github.com/{REPO}/blob/main/AGENTS.md" in index
-    for name in ("llms.txt", "manual.md", "manual.en.md", "formats.md", "formats.en.md"):
+    assert all(f"{SITE}{file})" in index for file in MANUAL.MARKDOWN.values())
+    for name in ("llms.txt", *MANUAL.MARKDOWN.values()):
         for target in re.findall(r"\]\(([^)]+)\)", (site / name).read_text(encoding="utf-8")):
             assert target.startswith(("https://", "#")), (name, target)
             if target.startswith(SITE):

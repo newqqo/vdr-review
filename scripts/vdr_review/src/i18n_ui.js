@@ -62,7 +62,7 @@ const rows={
  'ui.filterShown':['顯示 {shown}／{total} 句','Showing {shown} of {total}','{total} 件中 {shown} 件を表示','显示 {shown}／{total} 句'],
  'ui.clearFilter':['清除篩選','Clear filter','絞り込みを解除','清除筛选'],
  'layout.manual':["手冊","Manual","マニュアル","手册"],
- 'ui.manual':["操作手冊","User manual","操作マニュアル（英語）","操作手册（繁体中文）"],
+ 'ui.manual':["操作手冊","User manual","操作マニュアル","操作手册"],
  'layout.about':["關於","About","情報","关于"],
  'layout.chart':["航跡","Tracks","航跡","航迹"],
  'layout.map':["AIS 與航跡","AIS & tracks","AIS・航跡","AIS 与航迹"],

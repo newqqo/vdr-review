@@ -79,7 +79,8 @@ python scripts/vdr_review/browser_checks.py --html output/vdr-review.html
 - [ ] Switch cases while a staged write is pending. Verify that the old write aborts before close. If close has already begun, inspect the resulting file. When two import previews resolve out of order, the latest choice must win.
 - [ ] Cross midnight with clock correction. Check date-required jumps, off-window timestamps, event filters and the last page. Verify that a collapsed radar decodes no new images and an expanded one shows the current time.
 - [ ] Interleave over 2,000 reports from one engine with a quiet second engine. Verify that its last report remains visible with its own age. Check the order and answer timestamps independently in the CSV.
-- [ ] Open the offline manual in both languages. Check its quick reference and full instructions against the same tasks in the web edition. Verify that `manual.html#quick` and `manual.en.html#quick` open the matching quick references.
+- [ ] Switch the tool to Traditional Chinese, English, Japanese and Simplified Chinese. In each, open Manual offline, print the quick guide on one A4 page and follow a link into the full instructions. Check the matching web editions at `manual.html#quick`, `manual.en.html#quick`, `manual.ja.html#quick` and `manual.zh-CN.html#quick`.
+- [ ] For each web manual, compare its nine synthetic screenshots with the interface, captions and numbered instructions in that language. Verify that the offline manual opens without fetching pictures or any other files.
 - [ ] Confirm the packaged HTML is byte-identical to the tested build. Archive the SHA-256, version and source commit outside the public repository. Record synthetic results separately from model acceptance.
 
 ## Minimum real-source checks
