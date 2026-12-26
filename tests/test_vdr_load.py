@@ -345,6 +345,13 @@ def test_a_folder_chosen_again_goes_on_like_the_day_before():
     assert r["cleared"] == ["已清除 1 份案件暫存和 0 個記住的資料夾", 0] and r["anew"] == r["first"][0]
 
 
+def test_leaving_during_a_seek_keeps_the_place_once_and_respects_the_back_forward_cache():
+    r = case("leaveSeeking")
+    assert r["failed"] == r["done"] == [70, False, []]
+    # Going back still plays. If a second visit cleared the copies in between, going forward must not put the place back.
+    assert r["back"] == [70, 70, False, False]
+
+
 def test_the_channel_menu_says_where_several_channels_are_heard_together():
     r = case("channelMenu")
     channels = [["option", "A1"], ["option", "C1"]]

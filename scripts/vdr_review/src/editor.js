@@ -1593,7 +1593,7 @@ if(opened)ctx.caseFile?.get().then(last=>{if(last?.mark!==opened||files.handle()
 window.addEventListener('beforeunload',e=>{finishCompose();flushTyping(true);if(!leaving&&(files.dirty()||ctx.exporting?.())){e.preventDefault();e.returnValue=tr('unloadUnsaved');}});
 // Where this visit stops, for the next one: in this browser only, never in the case file.
 const PERIOD=[T0,ctx.dur].join();
-function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));}catch(_){}}
+function keepPlace(){if(!cacheOff)try{localStorage.setItem(PLACE,JSON.stringify({period:PERIOD,ch:sel.value,t:au.currentTime||0}));return true;}catch(_){}return false;}
 /** Back to the channel and time where the last visit stopped, when it was of the same period. */
 function goBack(){
  let last;try{last=JSON.parse(localStorage.getItem(PLACE)||'null');}catch(_){}
@@ -1603,7 +1603,14 @@ function goBack(){
  const found=resumed;resumed=()=>(found?found()+tr('backThere',{time:fmtLT(last.t)}):tr('backAt',{time:fmtLT(last.t)}));flash(resumed);
 }
 au.addEventListener('pause',keepPlace);
-window.addEventListener('pagehide',()=>{flushTyping(true);keepPlace();});
+let placeOnLeave=false;
+window.addEventListener('pagehide',()=>{flushTyping(true);placeOnLeave=keepPlace();});
+// A later visit may have cleared this case while the browser kept the page for Back.
+window.addEventListener('pageshow',e=>{
+ if(e.persisted&&placeOnLeave&&!cacheOff)try{
+  if(localStorage.getItem(PLACE)===null){cacheOff=true;recovery.clear();status();}
+ }catch(_){}
+});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){flushTyping(true);keepPlace();}});
 const oldBox=$('legacyProgress');oldBox.hidden=oldProgress.length===0;
 if(oldProgress.length){

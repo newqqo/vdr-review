@@ -1074,6 +1074,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
     caseFile: { get: () => VDRLocal.caseFile(KEY), keep: (handle, mark) => VDRLocal.rememberCase(KEY, { identity: S.keptAs, handle, mark }, Date.now()).catch(() => {}) }, ofs: clock.offset, legacy, dur: DUR, gaps: (ch) => (CHS[ch] ? CHS[ch].qa.gaps : []), pending: ch => CHS[ch]?.qa.pending_records || 0, envKnown: ch => CHS[ch]?.envKnown, tones: ch => CHS[ch]?.tones, coverage: coverageInfo,
     requestWaveforms, analyse, exporting, channelLabels: ch => chLabel(ch),
     shipState, channelDetails: ch => [chPlaces(ch), CHS[ch]?.rate ? tr('channel.rateOnly', { rate: CHS[ch].rate / 1000 }) : ''].filter(Boolean).join(tr('channel.listSep')), onChange: () => { seek.draw(); queueSeq(); plot.transcriptChanged(); } });
+  // After the editor has saved the last position, ignore late reads from a page that cannot return.
+  window.addEventListener('pagehide', e => { if (!e.persisted) au.destroy(); });
   const layout = VDRLayout.init($, () => { radar.arrange(); radarTick(tNow()); }, () => editor.refreshMedia());
   // Keep the activity bands and exportable coverage synchronous.
   S.refresh = (ch, changed) => {
@@ -1107,6 +1109,6 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }) {
   };
   if (activeLanguageRefresh) languageRefresh.delete(activeLanguageRefresh);
   activeLanguageRefresh = refreshMainLanguage; languageRefresh.add(refreshMainLanguage);
-  window.addEventListener('pagehide', () => languageRefresh.delete(refreshMainLanguage));
+  window.addEventListener('pagehide', e => { if (!e.persisted) languageRefresh.delete(refreshMainLanguage); });
 }
 })();
