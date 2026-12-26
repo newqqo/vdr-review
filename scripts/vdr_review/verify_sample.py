@@ -736,7 +736,19 @@ def check_radar_window(page):
             assert page.locator("[data-i18n='layout.popupBlocked']").is_visible() and button.is_visible()
         finally:
             page.evaluate("() => { window.open = window.realOpen; }")
+        page.locator("#layoutMenu > summary").click()
+        page.locator("[data-layout=conning]").click()
+        page.locator("#toolDock [data-tab=radar]").click()
+        assert page.locator(".radar-top #radarWindow").is_visible()
+        with page.expect_popup() as opened:
+            button.click()
+        second = opened.value
+        assert list(second.evaluate(SECOND_JS)) == ["radarDetails"]
+        second.close()
+        page.locator("#layoutMenu > summary").click()
+        page.locator("[data-layout=typing]").click()
         page.locator("#resetLayout").click()
+        assert button.is_visible() and not page.locator(".radar-top #radarWindow").count()
     finally:
         page.set_viewport_size(before)
 

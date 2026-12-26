@@ -156,9 +156,7 @@ const VDRLayout = (() => {
         if (tool.open !== want[id]) tool.open = want[id];
         // A tab has no title row. Keep the same button beside the screen choices there.
         if (id === 'radar' && tab !== tool.classList.contains('tabbed')) {
-          const button = $('radarWindow');
-          if (tab) $('radarAbout').before(button);
-          else tool.querySelector('.tool-window').before(button);
+          $(tab ? 'radarWindowTab' : 'radarWindowHome').append($('radarWindow'));
         }
         tool.classList.toggle('tabbed', tab);
         tabButtons[id].hidden = !inRow(id);
