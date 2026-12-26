@@ -1,6 +1,6 @@
 """The user manual: one text, as a page inside the tool, a page on the site and Markdown for programs.
 
-GUIDE.md and GUIDE.en.md are the source, with the format notes as an appendix. Only the Markdown those files use is
+Each language has its GUIDE*.md with its FORMATS*.md as an appendix. Only the Markdown those files use is
 understood. Anything else raises, so a page never goes out half-converted.
 
 Pictures are on the site only: manual_pictures.py makes them from the synthetic sample for every release. The page
@@ -15,25 +15,32 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FOLDER = "scripts/vdr_review"
-LANGUAGES = ("zh", "en")
-GUIDES = {"zh": "GUIDE.md", "en": "GUIDE.en.md"}
-FORMATS = {"zh": "FORMATS.md", "en": "FORMATS.en.md"}
-PAGES = {"zh": "manual.html", "en": "manual.en.html"}
-# Source file -> its name on the site.
-MARKDOWN = {"GUIDE.md": "manual.md", "GUIDE.en.md": "manual.en.md", "FORMATS.md": "formats.md", "FORMATS.en.md": "formats.en.md"}
+# Keep the original unsuffixed Chinese URLs and the .zh.png names of their pictures.
+SUFFIXES = {"zh": "", "en": ".en", "ja": ".ja", "zh-CN": ".zh-CN"}
+LANGUAGES = tuple(SUFFIXES)
+GUIDES = {key: f"GUIDE{suffix}.md" for key, suffix in SUFFIXES.items()}
+FORMATS = {key: f"FORMATS{suffix}.md" for key, suffix in SUFFIXES.items()}
+PAGES = {key: f"manual{suffix}.html" for key, suffix in SUFFIXES.items()}
+MARKDOWN = {name: f"{stem}{SUFFIXES[key]}.md" for sources, stem in ((GUIDES, "manual"), (FORMATS, "formats"))
+            for key, name in sources.items()}
 INDEX = "llms.txt"
 PICTURES = ("start", "typing", "playbar", "events", "conning", "clip", "video", "overview", "layout")
 PICTURE_FOLDER = "manual"
 PICTURE_SITE = "https://newqqo.github.io/vdr-review/"  # written in the source files, so GitHub shows the pictures too
 SITE_FILES = {*PAGES.values(), *MARKDOWN.values(), INDEX}
 WORDS = {
-    "zh": {"lang": "zh-Hant", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：", "other": "English", "pictures": "線上附圖版",
-           "quick": "一頁速查", "full": "完整手冊", "product": "VDR 核聽工具"},
-    "en": {"lang": "en", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ", "other": "繁體中文", "pictures": "Online, with pictures",
-           "quick": "Quick guide", "full": "Full manual", "product": "VDR Audio Review"},
+    "zh": {"lang": "zh-Hant", "name": "繁體中文", "title": "VDR 核聽工具 操作手冊", "version": "版本", "contents": "目錄", "appendix": "附錄：",
+           "pictures": "線上附圖版", "quick": "一頁速查", "full": "完整手冊", "product": "VDR 核聽工具"},
+    "en": {"lang": "en", "name": "English", "title": "VDR Audio Review user manual", "version": "Version", "contents": "Contents", "appendix": "Appendix: ",
+           "pictures": "Online, with pictures", "quick": "Quick guide", "full": "Full manual", "product": "VDR Audio Review"},
+    "ja": {"lang": "ja", "name": "日本語", "title": "VDR 音声確認ツール 操作マニュアル", "version": "バージョン", "contents": "目次", "appendix": "付録：",
+           "pictures": "図解付きオンライン版", "quick": "クイックガイド", "full": "操作マニュアル", "product": "VDR 音声確認ツール"},
+    "zh-CN": {"lang": "zh-Hans", "name": "简体中文", "title": "VDR 核听工具 操作手册", "version": "版本", "contents": "目录", "appendix": "附录：",
+              "pictures": "在线图文版", "quick": "一页速查", "full": "完整手册", "product": "VDR 核听工具"},
 }
 INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\[\]]+)\]\(([^()\s]+)\)|<(https?://[^\s<>]+)>")
-PICTURE = re.compile(r"!\[([^\[\]]+)\]\(" + re.escape(f"{PICTURE_SITE}{PICTURE_FOLDER}/") + r"([a-z]+)\.(zh|en)\.png\)")
+PICTURE = re.compile(r"!\[([^\[\]]+)\]\(" + re.escape(f"{PICTURE_SITE}{PICTURE_FOLDER}/")
+                     + r"([a-z]+)\.(" + "|".join(map(re.escape, LANGUAGES)) + r")\.png\)")
 LINK = re.compile(r"(\]\()([^()\s]+)(\))")
 UNSUPPORTED = re.compile(r"\s|>|```|~~~|[*+] |#{5,}|#+[^# ]|-{3,}$|={3,}$|!\[|<(?!https?://)|\d+\) ")
 
@@ -57,7 +64,7 @@ header,.actions{display:flex;align-items:center;justify-content:space-between;fl
 .actions a:hover,.actions a:focus-visible{background:var(--soft);text-decoration:underline}
 .toc,.quick-only,.paper{display:none}
 .page:target{display:block;max-width:880px}
-.page:target :is(nav,.intro,.reference,.full-only,.toc,.edition span){display:none}
+.page:target :is(nav,.intro,.reference,.full-only,.toc){display:none}
 .page:target .quick-only{display:inline-block}
 .start h2{margin-top:20px;border-color:var(--acc)}
 .start ol{padding-left:1.6em}
@@ -87,10 +94,10 @@ th{background:var(--soft)}
 }
 @media print{
   :root{color-scheme:light;--bg:white;--fg:black;--acc:#06465b;--dim:#333;--line:#bbb;--soft:#f5f5f5}
-  nav,.actions,.edition span{display:none}.page{display:block}main{padding:0}
+  nav,.actions,.edition span,.page:target .edition .quick-only{display:none}.page{display:block}main{padding:0}
   h2,h3,h4{break-after:avoid}tr,li{break-inside:avoid}body{font-size:11pt;line-height:1.45}
   .page:target .start{font-size:11.5pt;line-height:1.5}
-  html:lang(zh-Hant) .page:target .start{font-size:12pt;line-height:1.65}
+  html:lang(zh) .page:target .start{font-size:12pt;line-height:1.65}
   .page:target .start li{margin-block:9pt}
   .page:target .start a{color:inherit;text-decoration:none}
   .page:target .edition .paper{display:inline;color:inherit;text-decoration:none}
@@ -213,16 +220,20 @@ def render(markdown: str, link, prefix: str = "", deeper: int = 0, pictures: boo
     return "\n".join(out), headings
 
 
+def translations(name: str, site: str = "") -> str:
+    """The corresponding chapters or format notes in the other languages, in the repository or on Pages."""
+    sources = GUIDES if name in GUIDES.values() else FORMATS
+    return " · ".join(f"[{WORDS[key]['name']}]({site + MARKDOWN[path] if site else path})"
+                      for key, path in sources.items() if path != name)
+
+
 def source(name: str) -> tuple[str, str]:
-    """Title and body of a source file, without the line that links to the other language."""
+    """Title and body of a source file, without its language links."""
     lines = (HERE / name).read_text(encoding="utf-8").splitlines()
-    other = MARKDOWN_PAIR[name]
-    if not lines[0].startswith("# ") or not re.fullmatch(r"\[[^\]]+\]\(" + re.escape(other) + r"\)", lines[2]):
-        raise ValueError(f"{name} must start with its title and the link to {other}")
+    links = translations(name)
+    if not lines[0].startswith("# ") or lines[2] != links:
+        raise ValueError(f"{name} must start with its title and the language links: {links}")
     return lines[0][2:], "\n".join(lines[3:]).strip() + "\n"
-
-
-MARKDOWN_PAIR = {GUIDES["zh"]: GUIDES["en"], GUIDES["en"]: GUIDES["zh"], FORMATS["zh"]: FORMATS["en"], FORMATS["en"]: FORMATS["zh"]}
 
 
 def contents(headings: list[tuple[int, str, str]]) -> str:
@@ -262,13 +273,22 @@ def page(language: str, version: str, repo: str | None, site: str | None, pictur
             raise ValueError(f"{guide}: no heading for the link #{html.unescape(target)}")
     edition = f"{words['version']} {html.escape(version)}"
     if site:
-        other = next(key for key in LANGUAGES if key != language)
         away = 'target="_blank" rel="noopener noreferrer"'
-        edition += f'<a class="paper" href="{site}{PAGES[language]}#full" {away}> · {words["full"]} · {site}{PAGES[language]}</a><span>'
+        edition += f'<a class="paper" href="{site}{PAGES[language]}#full" {away}> · {words["full"]} · {site}{PAGES[language]}</a>'
+        edition += '<span class="full-only">'
         if not pictures:
             edition += f' · <a href="{site}{PAGES[language]}" {away}>{words["pictures"]}</a>'
-        edition += (f' · <a href="{site}{PAGES[other]}" {away}>{words["other"]}</a>'
-                    f' · <a href="{site}{MARKDOWN[guide]}" {away}>Markdown</a> · <a href="{site}{INDEX}" {away}>{INDEX}</a></span>')
+        others = [key for key in LANGUAGES if key != language]
+
+        def languages(fragment: str) -> str:
+            base = "" if pictures else site
+            return "".join(f' · <a href="{base}{PAGES[k]}{fragment}" lang="{WORDS[k]["lang"]}" hreflang="{WORDS[k]["lang"]}" {away}>{WORDS[k]["name"]}</a>'
+                           for k in others)
+
+        edition += languages("")
+        edition += f' · <a href="{site}{MARKDOWN[guide]}" {away}>Markdown</a> · <a href="{site}{INDEX}" {away}>{INDEX}</a></span>'
+        if pictures:
+            edition += f'<span class="quick-only">{languages("#quick")}</span>'
     return (f'<!DOCTYPE html>\n<html lang="{words["lang"]}"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' + ("img-src 'self'; " if pictures else "") + 'style-src \'unsafe-inline\'">\n'
@@ -296,15 +316,20 @@ def markdown_file(name: str, version: str, repo: str, site: str) -> str:
         where = site + MARKDOWN[path] + ("#" + part if part else "") if path in MARKDOWN else repository_link(target, repo)
         return match[1] + where + match[3]
     title, body = source(name)
-    other = MARKDOWN[MARKDOWN_PAIR[name]]
     return (f"# {title}\n\n{WORDS[language]['title']} · {WORDS[language]['version']} {version} · "
-            f"[{WORDS[language]['other']}]({site}{other}) · [HTML]({site}{PAGES[language]})\n\n" + LINK.sub(replace, body))
+            f"{translations(name, site)} · [HTML]({site}{PAGES[language]})\n\n" + LINK.sub(replace, body))
 
 
 def index(version: str, repo: str, site: str) -> str:
     """llms.txt: what the tool is, what an agent should read, and the limits it has to respect."""
     code = f"https://github.com/{repo}/blob/main/"
     anchor = lambda name: f"{site}{MARKDOWN['GUIDE.en.md']}#{name}"  # noqa: E731
+    editions = []
+    for key in LANGUAGES:
+        guide, formats = GUIDES[key], FORMATS[key]
+        editions.append(f"- {WORDS[key]['name']} · [{WORDS[key]['quick']}]({site}{PAGES[key]}#quick) · "
+                        f"[{source(guide)[0]}]({site}{MARKDOWN[guide]}) · [{source(formats)[0]}]({site}{MARKDOWN[formats]})")
+    edition_links = "\n".join(editions)
     return f"""# VDR Audio Review (VDR 核聽工具)
 
 > A single offline HTML page for reviewing voyage data recorder (VDR) exports: audio, transcript, AIS tracks, radar and ECDIS screens, and instrument data. Version {version}. Interface in Traditional Chinese, English, Japanese and Simplified Chinese.
@@ -315,22 +340,22 @@ It runs only in Chrome or Edge, needs no installation, and uploads nothing. It h
 
 Read authorized files only. Use the .vdr.json case file for line status. A subtitle can lack a number and srt_source_ref 0 is a valid source. Check pending timing and readback flags separately. An edit alone does not establish that a person listened. Keep uncertain content marked for human review.
 
-- [Contents of the exports]({anchor('contents-of-the-exports')}) and [匯出檔的內容]({site}{MARKDOWN['GUIDE.md']}#匯出檔的內容) cover file scope and include sample instructions.
+- [Contents of the exports]({anchor('contents-of-the-exports')}) covers file scope and includes sample instructions. See also [匯出檔的內容]({site}{MARKDOWN['GUIDE.md']}#匯出檔的內容), [出力ファイルの内容]({site}{MARKDOWN['GUIDE.ja.md']}#出力ファイルの内容) and [导出文件的内容]({site}{MARKDOWN['GUIDE.zh-CN.md']}#导出文件的内容).
 - [Case file]({anchor('case-file-json')}) and [Identifying pending lines]({anchor('identifying-pending-lines')}) explain state, source references and review flags.
 - [Converting times]({anchor('converting-times')}) explains how to map subtitles from a transcription WAV. Case start and end seconds already refer to the recording. Do not apply time_map again.
 - [Rules for processing]({anchor('rules-for-processing')}) cover permissions, uncertainty and attribution.
 
 ## Helping an operator
 
-- [Quick guide]({site}{PAGES['en']}#quick) and [一頁速查]({site}{PAGES['zh']}#quick) are the printable first steps.
-- [User manual]({site}{MARKDOWN['GUIDE.en.md']}) and [操作手冊]({site}{MARKDOWN['GUIDE.md']}) cover every screen.
-- [Resume work]({anchor('picking-up-next-time')}), [prepare a transcription WAV]({anchor('starting-from-a-transcription-tool')}) or [review imported lines by ear]({anchor('confirming-imported-lines')}).
+Use the operator's interface language. Each edition has a printable quick guide, a full manual in Markdown and technical format notes.
+
+{edition_links}
+
+[Resume work]({anchor('picking-up-next-time')}), [prepare a transcription WAV]({anchor('starting-from-a-transcription-tool')}) or [review imported lines by ear]({anchor('confirming-imported-lines')}).
 
 ## Formats
 
-- [Format notes]({site}{MARKDOWN['FORMATS.en.md']}): how each VDR export is read, what is inferred, and the known limits
-- [格式說明]({site}{MARKDOWN['FORMATS.md']}): the same notes in Traditional Chinese
-- [Validation report]({code}{FOLDER}/VALIDATION.md#validation-report-english): what each format was compared with, and what has not been checked
+Read the format notes above for how each VDR export is read and what is inferred. Check the [validation report]({code}{FOLDER}/VALIDATION.md#validation-report-english) for what each format was compared with and what remains unverified.
 
 ## Tool
 

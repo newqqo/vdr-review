@@ -21,7 +21,7 @@ VDR 核聽工具：瀏覽器內單一 HTML，離線讀取 VDR 錄音、AIS 航�
 
 ## 先分清要讀的說明
 
-- **協助操作**從 [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick)開始。離線用工具右上角「手冊」切換「一頁速查」與「完整手冊」，內容對應手上的版本。
+- **協助操作**先用操作者的介面語言，從 [繁中](https://newqqo.github.io/vdr-review/manual.html#quick)、[English](https://newqqo.github.io/vdr-review/manual.en.html#quick)、[日本語](https://newqqo.github.io/vdr-review/manual.ja.html#quick) 或[简体中文](https://newqqo.github.io/vdr-review/manual.zh-CN.html#quick)的速查開始。離線時先選介面語言，再點右上角「手冊」讀取同版本的速查與完整說明。
 - **處理匯出檔**先讀 [llms.txt](https://newqqo.github.io/vdr-review/llms.txt) 和[匯出檔的內容](scripts/vdr_review/GUIDE.md#匯出檔的內容)。以授權的副本唯讀查詢，核對[待確認的句子](scripts/vdr_review/GUIDE.md#判斷待確認的句子)和[時間換算](scripts/vdr_review/GUIDE.md#時間怎麼換算)。不要把案件資料帶進開發環境或公開討論。
 - **修改工具**遵守本檔及 [CONTRIBUTING.md](CONTRIBUTING.md)，先查[程式架構](scripts/vdr_review/ARCHITECTURE.md)與[驗收清單](scripts/vdr_review/ACCEPTANCE.md)。案件格式見 `src/case_file.js`，待確認判斷見 `src/heard.js`，字幕時間對照見 `src/export_wav.js` 與 `src/srt.js`，均在 `scripts/vdr_review/` 下。
 
@@ -45,8 +45,8 @@ py -3.13 -m venv .venv
 - 仍是單一 HTML，從 `file://` 離線開啟，在 Chrome 與 Edge 執行；不引入外部框架、CDN 或網路字型。
 - 版面偏好只存在瀏覽器的 `localStorage`，鍵名以 `vdrreview:` 開頭，並且要能還原預設；不得寫進案件主檔或匯出檔。
 - 改介面不得改變任何輸出：案件主檔、匯出 ZIP、WAV、CSV、SRT 須與改動前逐位元組相同（建置資訊除外）。
-- 操作手冊是 `scripts/vdr_review/GUIDE.md` 與 `GUIDE.en.md`，建置時內嵌進工具並發布到網站。改了操作方式、按鈕名稱、快捷鍵或匯出檔的檔名與欄位，兩份要一起改；詳細說明寫在手冊，不寫在介面上。`manual.py` 只認得標題、段落、清單、表格、連結、粗體與行內程式碼，其他語法會讓建置失敗。
-- 速查由兩份手冊第一個二級標題到第一個三級標題之前的內容產生，保持能印在一張 A4 上。更動入門流程或資料欄位時，一併檢查兩份 README、`build.py` 的 `write_package`（四語同事版）、`manual.py` 的 `index`（`llms.txt`）及驗收說明。用 `tests/test_vdr_manual.py` 和 `verify_sample.py` 核對兩種閱讀方式。
+- `scripts/vdr_review/` 下的 `GUIDE*.md` 和 `FORMATS*.md` 各有四份。繁中不加後綴，英文用 `.en`、日文用 `.ja`、簡中用 `.zh-CN`。操作、按鈕、快捷鍵、欄位、檔名或格式說明有變時，同步更新四語並核對實際介面及匯出檔。詳細說明寫在手冊。`manual.py` 支援標題、段落、清單、表格、連結、指定的截圖、粗體與行內程式碼。
+- 各語速查取自手冊第一個二級標題到第一個三級標題之前的內容，應可印在一張 A4 上。更動入門流程或資料欄位時，一併檢查兩份 README、`build.py` 的 `write_package`、`manual.py` 的 `index`（`llms.txt`）及驗收說明。用 `tests/test_vdr_manual.py` 和 `verify_sample.py` 核對網站與離線版。`manual_pictures.py` 發版時只用合成範例產生各語截圖，檢查圖中文字、編號與圖說是否相符。
 - 新字串四語系同步。快捷鍵只留常用的幾個（空白鍵、Enter、Esc、Alt+←／→、Ctrl+S、Ctrl+Z）：使用者兩三個月才用一次，新功能一律做成按鈕，不加快捷鍵。每個按鈕都能用 Tab 走到，並有可讀的名稱。
 - 瀏覽器檢查用 `python scripts/vdr_review/browser_checks.py --html <建好的 HTML> [組名]`（需 Playwright 與本機 Chrome），依元素 id 操作；每個 PR 由 CI 分組跑完全部。改 id 或結構時同步更新檢查，檢查項目不能變少。`smoke_browser.py` 會用合成資料存截圖到 `output/playwright/vdr/`，可用來對照改動前後。
 

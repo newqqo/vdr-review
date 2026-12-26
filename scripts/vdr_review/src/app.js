@@ -53,11 +53,10 @@ if (typeof VDRNight !== 'undefined') { // from the page's head; absent where onl
   button.onclick = () => { VDRNight.set(!VDRNight.isOn()); show(); VDRI18n.refresh(); };
   show();
 }
-// The manual is part of this file: it opens offline and always matches this version. It exists in Chinese and
-// English: Chinese for both Chinese interfaces, English otherwise. One tab is reused.
+// The manual opens offline in the interface language. Keep the original "zh" edition for Traditional Chinese.
 const manualUrls = {};
 $('openManual').onclick = () => {
-  const written = VDRI18n.getLocale().startsWith('zh') ? 'zh' : 'en';
+  const locale = VDRI18n.getLocale(), written = locale === 'zh-TW' ? 'zh' : locale;
   manualUrls[written] ||= URL.createObjectURL(new Blob([MANUAL[written]], { type: 'text/html;charset=utf-8' }));
   window.open(manualUrls[written], 'vdr-manual')?.focus();
 };

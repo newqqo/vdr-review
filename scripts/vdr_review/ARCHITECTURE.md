@@ -109,7 +109,7 @@ English version below.
 ## 建置
 
 - `python scripts/vdr_review/build.py` 產出 `output/vdr-review.html` 與同事版 ZIP；`--site <目錄>` 產出 GitHub Pages 目錄。
-- 一頁速查與完整手冊共用同一份來源，中文改 `GUIDE.md`，英文改 `GUIDE.en.md`。`manual.py` 加上對應的 `FORMATS*.md` 附錄，各產生一頁 HTML。網站的一頁速查在 `manual.html#quick` 和 `manual.en.html#quick`。
+- 各語的一頁速查與完整手冊共用一份 `GUIDE*.md`，`manual.py` 加上對應的 `FORMATS*.md` 附錄。繁中、英文、日文與簡中分別產生 `manual.html`、`manual.en.html`、`manual.ja.html`、`manual.zh-CN.html`，網址末尾加 `#quick` 可直接開啟一頁速查。
 - `build.py` 以 `MANUAL` 常數內嵌離線手冊，右上角「手冊」用 Blob URL 開啟，無須執行腳本或載入外部資源。`--site` 另寫出網站版、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
 - Worker 也要用的模組各有自己的 `<script data-module="檔名">`；只有 Worker 用的（例 `g726.js`、`h264.js`）型別是 `text/plain`，頁面本身不執行。`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC` 只是大綱，`{{檔名}}` 代表那個模組的內容；`workers.js` 的 `source()` 從頁面取出內容填入，再用 Blob URL 啟動。在 Node 裡讀建好的頁面用 `bench/page.cjs`。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
@@ -124,7 +124,7 @@ English version below.
 - `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
-- `manual_pictures.py`：用合成範例產生手冊的圖，中英文各一套，名稱列在 `manual.py` 的 `PICTURES`。每次發布重新產生並放到網站的 `manual/`，不進版本庫；工具內的手冊不含圖。圖上的號碼要和手冊的編號清單順序相同。
+- `manual_pictures.py` 在每次發布時用合成範例產生四語截圖，放到網站的 `manual/`。每種語言各有 `manual.py` 的 `PICTURES` 列出的九張圖。圖檔語言代碼依序為 `zh`、`en`、`ja`、`zh-CN`。圖上編號與各語手冊的清單順序一致。截圖僅供網站使用，不寫入版本庫或工具。
 
 ## 新增一種 VDR 格式
 
@@ -135,7 +135,7 @@ English version below.
 5. 在 `view_radar.js` 的 `createCache` 裡加入解碼分派，在 `view_streams.js` 提供設定說明。
 6. `export_wav.js` 的來源清單（`manifest`）加上 `source_format`、時間對齊規則與依據；這段文字是證據說明，要寫明是推定還是原廠文件。
 7. 新模組加進 `MAIN_MODULES`（需要時也加進 Worker 清單），介面文字的鍵在四種語言都加上。
-8. 測試與文件：`<格式>_fixture.py` 產生合成資料、`tests/test_vdr_<格式>.py`、`verify_<格式>.py`（加進 `browser_checks.py`）；更新 FORMATS.md、ACCEPTANCE.md 與 README 的支援表。不要放任何真實錄音或案件資料。
+8. 測試與文件：`<格式>_fixture.py` 產生合成資料、`tests/test_vdr_<格式>.py`、`verify_<格式>.py`（加進 `browser_checks.py`）；更新四語 `FORMATS*.md` 與 `GUIDE*.md`、`ACCEPTANCE.md` 和兩份 README 的支援表。不要放任何真實錄音或案件資料。
 
 ---
 
@@ -275,9 +275,9 @@ Views are created in the same order as before the split, so event listeners are 
 ## Build
 
 - `build.py` writes `output/vdr-review.html` and the colleague ZIP; `--site <dir>` writes the GitHub Pages directory.
-- The one-page quick reference and full manual share a source per language. Edit `GUIDE.md` for Chinese and
-  `GUIDE.en.md` for English. `manual.py` appends the matching `FORMATS*.md` to each HTML page. The quick references
-  on the site are at `manual.html#quick` and `manual.en.html#quick`.
+- Each language shares one `GUIDE*.md` between its quick guide and its full manual. `manual.py` appends the matching
+  `FORMATS*.md`. Traditional Chinese, English, Japanese and Simplified Chinese use `manual.html`, `manual.en.html`,
+  `manual.ja.html` and `manual.zh-CN.html` respectively. Append `#quick` to open the one-page guide directly.
 - `build.py` embeds the offline manual as `MANUAL`. "Manual" at the top right opens it from a Blob URL without
   scripts or outside resources. `--site` also writes the web edition, Markdown versions with working links and `llms.txt`.
 - `MAIN_MODULES` is the order of the page modules: dependencies first, `app.js` last, views after `layout.js`.
@@ -303,9 +303,9 @@ Views are created in the same order as before the split, so event listeners are 
   `*_fixture.py` scripts. `browser_checks.py` runs them in groups, side by side for every pull request
   (`.github/workflows/vdr-browser.yml`), beside the tests of `vdr-ci.yml`; releases run `verify_integrity.py` and `verify_sample.py` once more, which loads the synthetic
   sample that `sample_export.py` writes and every release attaches. `readme_screenshot.py` makes the README picture
-  (`docs/vdr-review.png`) from the same sample. `manual_pictures.py` makes the pictures of the manual from it, in both
-  languages, listed in `PICTURES` of `manual.py`: anew for every release, on the site under `manual/` and not in the
-  repository; the manual inside the tool has none. The numbers in a picture follow the numbered list below it.
+  (`docs/vdr-review.png`) from the same sample. Each release runs `manual_pictures.py` in all four languages.
+  It writes the nine views in `manual.py`'s `PICTURES` under `manual/`, with suffixes `.zh.png`, `.en.png`, `.ja.png` and
+  `.zh-CN.png`. The pictures stay on the site. Each numbered list follows the labels in the corresponding picture.
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` with the TypeScript compiler API, writing nothing.
   The modules of the views, typing, playing, exporting and reading sentences all do, and so do `vdr.js` and `jrc.js`; not yet the formats of the other vendors and the decoders, `stream.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
   checked as well, except for what the DOM types cannot tell (which kind of element): names that do not exist, functions a module does not have, wrong arguments and names that are never used are found. TypeScript comes from `VDR_TYPESCRIPT` (a
@@ -326,4 +326,4 @@ Views are created in the same order as before the split, so event listeners are 
    evidence; say whether it is inferred or from vendor documentation.
 7. Register the module in `MAIN_MODULES` (and a worker list if needed) and add UI keys in all four locales.
 8. Tests and docs: a `<format>_fixture.py` for synthetic data, `tests/test_vdr_<format>.py`, optionally
-   `verify_<format>.py`; update FORMATS.md, ACCEPTANCE.md and the README table. Never add real recordings or case data.
+   `verify_<format>.py`. Update `FORMATS*.md` and `GUIDE*.md` in all four languages, `ACCEPTANCE.md` and both README tables. Never add real recordings or case data.
