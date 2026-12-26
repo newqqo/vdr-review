@@ -207,6 +207,26 @@ console.log(JSON.stringify({keys,said:['zh-TW','en','ja','zh-CN'].map(locale=>ke
     assert texts["imports"] == ["匯入", "Import", "読み込み", "导入"] and markup.nodes["edreset"]["attrs"]["data-i18n"] == "ui.clearChannel"
 
 
+def test_transcription_is_named_before_opening_other_formats_and_the_next_steps_follow_the_language():
+    source = Path(SRC, "app.html").read_text(encoding="utf-8")
+    summary = source.split('<details id="exportMore">', 1)[1].split("</summary>", 1)[0]
+    assert 'data-i18n="ui.asrFormat"' in summary and "WAV · SRT · CSV · MP4" in summary
+    result = in_workbench(r"""
+const name='VDR-ASR_A1_0123456789abcdef.zip';
+editor.downloaded(name,'appui.asrDownloaded');
+const items=['zh-TW','en','ja','zh-CN'].map(locale=>{
+ VDRI18n.setLocale(locale);
+ return [VDRI18n.t('ui.asrFormat'),VDRI18n.t('ui.exportAsr'),$('exportSaid').textContent];
+});
+editor.downloaded('SYNTHETIC_A1.zip');
+console.log(JSON.stringify({items,plain:$('exportSaid').textContent,name}));
+""")
+    for (label, button, message), save in zip(result["items"], ["儲存案件", "Save", "案件を保存", "保存案件"], strict=True):
+        assert "WAV" in label and label in button
+        assert all(word in message for word in [result["name"], save, "Ctrl+S", "WAV", "SRT"])
+    assert "SYNTHETIC_A1.zip" in result["plain"] and "SRT" not in result["plain"]
+
+
 def test_newer_file_selection_wins_while_first_handle_is_still_reading():
     result = in_workbench(r"""
 (async()=>{
@@ -1813,3 +1833,33 @@ def test_a_line_added_or_taken_out_at_the_end_stays_inside_the_recording():
 """)
     # The open options do not stay over the line that was added.
     assert result == {"blank": [599.6, 600, "", True], "covered": False, "taken": [599.6, 600, "Port ten now.", True]}
+
+
+def test_clicking_another_line_during_joined_playback_preserves_play_or_pause():
+    result = in_row_workbench(r"""
+(async()=>{
+ await rowFixture();
+ // The first line keeps 10–10.5 and 11.5–12 seconds. Its middle was omitted from the transcription WAV.
+ const receipt={kind:'vdr-transcription-export',version:2,recording_id:ctx.recordingId,channel:'A1',
+  source_start_utc:doc().t0_utc,source_end_utc:new Date((ctx.T0+ctx.dur)*1000).toISOString(),audio_sha256:'0'.repeat(64),
+  display_tz_hours:8,time_correction:{offset_s:0,basis:''},
+  time_map:{sample_rate:8000,output_samples:8000,intervals:[[80000,84000],[92000,96000]]}};
+ receipt.audio_file=require(SRC+'/srt.js').compactName(receipt);ctx.exports=()=>[receipt];
+ Object.assign(editor.state().A1.find(c=>c.id===1),{st:0,srt_range:[0,1],
+  timing_review:{reason:'srt_join',original_start:10,original_end:12,origin_t0_utc:doc().t0_utc},
+  srt_source:{method:'compact_receipt',audio_file:receipt.audio_file,audio_sha256:receipt.audio_sha256}});
+ editor.render();
+ const out=[],status=()=>[au.currentTime,au.paused,$('edJoin').hidden];
+ for(const pause of [false,true]){
+  selectCue(1);$('edJoin').onclick();await settle();
+  if(pause)$('edpp').onclick();
+  const before=status();clickSubtitle(2);await settle();
+  out.push([before,status()]);
+ }
+ console.log(JSON.stringify(out));
+})();
+""")
+    assert result == [
+        [[10, False, False], [29.85, False, True]],
+        [[10, True, False], [29.85, True, True]],
+    ]

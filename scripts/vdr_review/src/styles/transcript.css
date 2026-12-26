@@ -6,6 +6,8 @@
 #edstrip{width:100%;flex-basis:100%;height:46px;border:1px solid var(--grid);border-radius:6px;cursor:pointer;background:#f1f4f3}
 #edtool{display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--soft);border:1px solid var(--grid);border-radius:6px;padding:5px;margin-top:6px}
 #edtool.off{display:none}#edtool button{font-size:12.5px;padding:1px 7px;border:1px solid var(--grid);border-radius:5px;background:var(--paper);cursor:pointer}
+#edtool #edJoin{background:#e1f4ef;border-color:#6cafa0;color:#09584c;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+#edtool #edJoin:hover{background:#cceae3}
 #edtool button:hover{background:#e9f2f0}#edtool .sep{width:1px;height:20px;background:var(--grid);margin:0 3px}
 #edtool input:not([type=checkbox]){width:76px;font:12.5px ui-monospace,Consolas,monospace;padding:2px 4px;border:1px solid var(--grid);border-radius:5px}
 #tlabel{font:12px ui-monospace,Consolas,monospace;color:var(--mut);margin-right:4px}

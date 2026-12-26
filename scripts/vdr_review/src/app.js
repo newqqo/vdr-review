@@ -890,7 +890,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   const exportRange = VDRExportRange.create({ ...view, au, sel, parseDT: clock.read });
 
   // ---- 匯出聲道 WAV ＋ 來源清單（export_wav.js）----
-  const downloaded = (/** @type {string} */ name) => editor?.downloaded(name);
+  /** @param {string} name @param {string} [key] */
+  const downloaded = (name, key) => editor?.downloaded(name, key);
   const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, decoderLimit: workerLimit, range: exportRange, downloaded,
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });

@@ -8,7 +8,7 @@ const VDRExportWav = (() => {
  * Wires the export buttons; returns what the transcript editor calls (bundle, clip, large-file download).
  * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, radarClock: any, radarUnits: any[],
  *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void,
- *   decoderLimit: number, downloaded: (name: string) => void }} deps decoderLimit: how many decoders the page has; downloaded: says which file the buttons in "Export" made
+ *   decoderLimit: number, downloaded: (name: string, key?: string) => void }} deps decoderLimit: how many decoders the page has; downloaded: says which file the buttons in "Export" made
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, uiError, fmtDT, chInputs, S, CHS, W0, W1, DUR, NAME, tz, ofs, ofsBasis, reviewStart, reviewEnd, saveExtra,
@@ -365,7 +365,7 @@ function create(deps) {
     try { channels = range.channels(); part = times(); }
     catch (e) { html('exportstatus', () => esc(tr('exportFailed', { message: errorText(e) }))); return undefined; }
     if (compact) part = part.map(Math.round); // the JSON origin and the decoded window must be identical
-    return downloadAudio(channels, part[0], part[1], { compact }).then(downloaded, () => {});
+    return downloadAudio(channels, part[0], part[1], { compact }).then(name => downloaded(name, compact ? 'appui.asrDownloaded' : undefined), () => {});
   };
   $('exportRange').onclick = () => picked(range.times);
   $('exportAsr').onclick = () => picked(range.times, true);

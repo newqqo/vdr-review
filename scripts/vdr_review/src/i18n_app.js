@@ -1104,6 +1104,7 @@ const rows=[
  ['exportPacking','封裝 WAV 與轉錄時間對照…','Packaging WAV and transcription alignment…','WAVと文字起こし時刻対照を梱包中…','正在打包 WAV 与转录时间对照…'],
  ['asrQuiet','這段沒有偵測到聲音。可匯出原音 WAV 複核。','No sound detected. Export the original WAV to check.','音を検出できません。元の WAV を書き出して確認してください。','这段没有检测到声音。可导出原音 WAV 复核。'],
  ['asrShorter','請縮短轉錄時段後再匯出。','Select a shorter interval for transcription.','文字起こしの区間を短くして書き出してください。','请缩短转录时段后再导出。'],
+ ['asrDownloaded','已下載 {name}。按 Ctrl+S 儲存案件。只送 WAV 轉錄，再匯入同名 SRT。','Downloaded {name}. Save the case with Ctrl+S. Transcribe only the WAV and import the SRT with the same name.','{name} をダウンロードしました。Ctrl+S で案件を保存し、WAV だけを文字起こしして、同名の SRT を読み込んでください。','已下载 {name}。按 Ctrl+S 保存案件。只送 WAV 转录，再导入同名 SRT。'],
  ['asrReady','轉錄用 WAV 已打包，略過長靜音後共 {time}。請保留時間對照 JSON。','Transcription WAV files ready. Total after skipping long silences: {time}. Keep the timing JSON.','文字起こし用 WAV を作成しました。長い無音を除いた合計は {time} です。時刻対照 JSON を保管してください。','转录用 WAV 已打包，跳过长静音后共 {time}。请保留时间对照 JSON。'],
  ['asrSkipped','轉錄用 WAV 共 {time}。未偵測到聲音，未匯出 {channels}。','Transcription WAV total {time}. Omitted {channels} because no sound was detected.','文字起こし用 WAV は計 {time}。音を検出できなかった {channels} は含まれません。','转录用 WAV 共 {time}。未检测到声音，未导出 {channels}。'],
  ['exportReady','ZIP 已下載','ZIP downloaded','ZIP をダウンロードしました','ZIP 已下载'],

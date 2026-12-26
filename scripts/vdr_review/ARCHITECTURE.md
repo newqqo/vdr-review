@@ -49,11 +49,11 @@ English version below.
 | | `editor.js` | 逐字稿編輯面板。`trackContent` 判斷內容變更，`writeRecovery` 寫入瀏覽器暫存或安排重試。只有內容改變或載入案件時才通知其他面板。單純存檔仍更新狀態與檔案識別。 |
 | | `lines.js` | 句子的編輯：分割、合併、依標點或聲音拆句、抽出、補覆誦、疊話、修剪，覆誦與原句的關係，以及復原時改了什麼。只改句子；按鈕、選取、訊息與存檔在 `editor.js`。純函式，可在 Node 測試。 |
 | | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
-| | `srt.js` | 匯入字幕：讀 SRT 檔、依音檔說明、手動起點或轉錄用 WAV 的樣本區間對回錄音時間，以及加入前確認的面板。句子由 `editor.js` 一次加進逐字稿。可在 Node 載入。 |
+| | `srt.js` | 讀 SRT 檔，依音檔說明、手動起點或轉錄用 WAV 的樣本區間對回錄音時間。匯入前先預覽，再由 `editor.js` 一次加進逐字稿。連聽跨段字幕時以相同規則核對案件的匯出紀錄與句子起訖。可在 Node 載入。 |
 | | `heard.js` | 一段聲音裡有哪幾句話，以及幾句文字怎麼分這段時間。純函式，可在 Node 測試。 |
 | | `typed.js` | 聽打的時間：記住每個聲道播過哪些、打了哪幾句，決定每句的起訖；倒回、換聲道、同時說話、改聲道與復原也在這裡。不碰畫面，可在 Node 測試。 |
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
-| | `piece.js` | 只播放一段：一句、波形上點的一段或剛聽到的聲音，到結尾停下，或按「重複」從頭再播。可在 Node 測試。 |
+| | `piece.js` | 播放一句、波形上點的一段或剛聽到的聲音。跨段字幕可依 `srt.js` 給的原音區間連聽，播完停下或按「重複」從頭再播。連聽段次只留在記憶體。可在 Node 測試。 |
 | | `view_util.js` | 畫面共用小工具：時間與長度的文字、依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
 | | `view_vessels.js` | `ownTrack` 按時段涵蓋選本船 AIS 或 GPS，提供地圖插值與已收到的船位。船況和逐字稿只用當時已收到的船位。AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。對方船某一刻的位置與船體距離只在這裡算，曲線與「AIS 目標」共用。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
@@ -181,11 +181,11 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `editor.js` | The transcript editor. `trackContent` identifies edits and `writeRecovery` updates the browser copy or schedules a retry. Other panels get a notification on a content change or a case load. A save alone still updates the status and file identity. |
 | | `lines.js` | What an edit does to the lines: splitting, joining, by punctuation or by sound, words taken out, readbacks, two people at once, silence cut off, the link from a readback to its line, and what a step back changed. The buttons, the selection, the messages and saving are in `editor.js`. Pure functions, testable in Node. |
 | | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
-| | `srt.js` | Subtitles read in: the SRT file, its place in the recording (from the record beside an exported sound file, or a start typed by hand), and the panel to check before they are added. `editor.js` puts the lines into the transcript, all at once. Loads in Node. |
+| | `srt.js` | Reads an SRT, aligns it to the recording using a manual start or an export record (including a transcription WAV sample map), and previews the lines before `editor.js` adds them together. The same checks verify the export record and line endpoints for playback across cuts. Loads in Node. |
 | | `heard.js` | Which phrases a piece of sound holds, and how several lines share it. Pure functions, testable in Node. |
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
-| | `piece.js` | One piece played by itself: a line, a part picked above the waveforms or what was just heard. It stops at its end or, with "Repeat" on, begins again. Testable in Node. |
+| | `piece.js` | Plays one line, a part picked above the waveforms or what was just heard. A line across cuts can play the original intervals supplied by `srt.js` in order. It stops at the end or repeats the sequence. The sequence position stays out of the case. Testable in Node. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. `ownTrack` selects own AIS or GPS by coverage in the review window. The map can interpolate positions. The ship strip and transcript use only reports already received. Both modules load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map, time plot, radar and ECDIS screens. `createCache` keeps recent images and cancels obsolete HLD-B reads when seeking or hiding a screen. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |

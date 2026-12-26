@@ -1538,13 +1538,27 @@ def check_asr(page) -> dict:
 
     viewport = page.viewport_size
     page.set_viewport_size({"width": 1093, "height": 614})
-    open_part(page)
+    page.locator("#exportOptions > summary").click()
+    entry = page.locator("#exportMore > summary")
+    assert entry.is_visible() and "轉錄用 WAV" in entry.inner_text()
+    entry.click()
+    assert page.locator("#exportRange").is_visible()
     page.wait_for_function("""() => {
         const button = document.querySelector('#exportAsr'), r = button.getBoundingClientRect();
         return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
     }""")
     assert ticked_channels(page) == ["M1"]
     default, _ = export("exportAsr", "M1")["M1"]
+    page.wait_for_function("""() => {
+        const text = document.querySelector('#exportSaid').textContent;
+        return ['VDR-ASR_', 'Ctrl+S', '儲存案件', '同名 SRT'].every(x => text.includes(x));
+    }""")
+    assert page.evaluate("""() => {
+        const rect = sel => document.querySelector(sel).getBoundingClientRect();
+        const message = rect('#exportSaid'), status = rect('#exportJob'), body = rect('.sheet-body'), button = rect('#exportAsr');
+        return (status.right <= message.left || status.bottom <= message.top) &&
+            button.top >= body.top - 1 && button.bottom <= body.bottom + 1;
+    }"""), "The download hint, duration and export button must all stay readable"
     page.set_viewport_size(viewport)
     assert default["source_start_utc"] == "2030-01-01T08:00:00.000Z" and default["source_end_utc"] == "2030-01-01T08:02:00.000Z"
     tick_channels(page, "M1", "V1")
@@ -1554,6 +1568,7 @@ def check_asr(page) -> dict:
     page.locator("#exportEnd").fill("2030-01-01 16:00:53")
     compact = export("exportAsr", "M1", "V1")
     plain = export("exportRange", "M1", "V1")
+    assert "同名 SRT" not in page.locator("#exportSaid").inner_text()
     page.locator("#exportOptions > summary").click()
     for ch, (receipt, pcm) in compact.items():
         original, source = plain[ch]
@@ -1591,10 +1606,31 @@ def check_asr(page) -> dict:
     for line, (start, end) in zip(lines, expected):
         assert abs(line["start"] - start) < 0.001 and abs(line["end"] - end) < 0.001, line
     assert [line.get("timing_review", {}).get("reason") for line in lines] == [None, "srt_join", None], lines
+    # #603: review just the two pieces, including the shortened first and last, from the original recording.
+    listen = page.locator("#edJoin")
+    page.locator(f"#edlist .er[data-id='{lines[0]['id']}'] .tx").click()
+    assert listen.is_hidden()
+    page.locator("#nextReview").click()
+    assert listen.is_visible() and "連聽 2 段" in listen.inner_text()
+    page.evaluate("""() => {
+        const player = __vdrReview.player;
+        window.__asrSeeks = [];
+        player.addEventListener('timeupdate', e => {
+            if (e.reason === 'jump') __asrSeeks.push(player.currentTime);
+        });
+    }""")
+    listen.click()
+    page.wait_for_function("() => __asrSeeks.length >= 2 && __vdrReview.player.paused", timeout=20000)
+    jumps, stop = page.evaluate("[__asrSeeks, __vdrReview.player.currentTime]")
+    assert len(jumps) == 2 and abs(jumps[0] - expected[1][0]) < .12 and abs(jumps[1] - resume) < .12, jumps
+    assert abs(stop - expected[1][1]) < .5, stop
+    assert listen.is_visible() and "連聽 2 段" in listen.inner_text()
+    assert save_project(page, previous=1)["state"] == saved["state"]
     # A review can legitimately keep both endpoints. Confirm explicitly without inventing a timing change.
     page.locator(f"#edlist .er[data-id='{lines[1]['id']}'] .tx").click()
     page.locator("#edConfirm").click()
-    confirmed = save_project(page, previous=1)["state"]["V1"][1]
+    assert listen.is_hidden()
+    confirmed = save_project(page, previous=2)["state"]["V1"][1]
     assert "timing_review" not in confirmed and confirmed["st"] == 1
     assert confirmed["timing_origin"]["resolution"] == "time_confirmed_in_editor"
     assert (confirmed["start"], confirmed["end"]) == (lines[1]["start"], lines[1]["end"])

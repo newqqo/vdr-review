@@ -3,6 +3,9 @@
 'use strict';
 const api=typeof module!=='undefined'&&module.exports?require('./i18n.js'):root.VDRI18n;
 const rows={
+ listenParts:['▶ 連聽 {count} 段','▶ Play {count} parts','▶ {count} 区間を連続再生','▶ 连听 {count} 段'],
+ restartParts:['↺ 從頭連聽（{index}/{count}）','↺ Restart ({index}/{count})','↺ 最初から（{index}/{count}）','↺ 从头连听（{index}/{count}）'],
+ listenPartsHint:['只連播這句轉錄時保留的片段。按句首時間可聽完整原音。','Play the parts of this line kept for transcription. Click the time at the start of the line to hear the full recording.','この文の文字起こし用に残した区間を続けて再生します。元の録音を通して聞くには、文頭の時刻を押します。','只连播这句转录时保留的片段。按句首时间可听完整原音。'],
  skipAhead:['接下來 {span} 約聽 {time}','Next {span} in about {time}','次の {span} を約 {time} で再生','接下来 {span} 约听 {time}'],
  skipRest:['剩下 {span} 約聽 {time}','Remaining {span} in about {time}','残り {span} を約 {time} で再生','剩下 {span} 约听 {time}'],
  skipAll:['可略過接下來的 {span}','Skip the next {span}','次の {span} をスキップ','可略过接下来的 {span}'],

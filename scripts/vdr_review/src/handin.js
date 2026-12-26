@@ -58,9 +58,15 @@ function create({ $, rec, write, say, named, sound, time, work }) {
 
   // ---- What became of it ----
   // It stands above the buttons of "Export" too, until the next one is pressed: a page shows nothing of a download by itself.
-  const answer = (/** @type {() => string} */ message) => { say(message, 12); write($('exportSaid'), message); };
+  function answer(/** @type {() => string} */ message) {
+    const note = $('exportSaid'), body = note.nextElementSibling;
+    // Keep the last row in view when a two-line answer leaves less room for the buttons.
+    const atEnd = body && body.scrollTop > 0 && body.scrollHeight - body.clientHeight - body.scrollTop < 1;
+    say(message, 12); write(note, message);
+    if (atEnd) body.scrollTop = body.scrollHeight;
+  }
   $('exportOptions').addEventListener('click', (/** @type {any} */ e) => { if (e.target.closest('button,#exportOptions>summary')) write($('exportSaid'), ''); }, true);
-  const downloaded = (/** @type {string} */ name, key = 'exported') => answer(() => tr(key, { name }));
+  const downloaded = (/** @type {string} */ name, key = 'editor.exported') => answer(() => ui(key, { name }));
   /** @param {string} name @param {string} text @param {string} type @param {string} [key] the message, when it is not the usual one */
   const save = (name, text, type, key) => { UTIL.download(name, new Blob(['\uFEFF' + text], { type })); downloaded(name, key); };
 
@@ -73,7 +79,7 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     work.finish(); const sheet = reviewSheet(work.now());
     // An empty sheet would look as if the work were lost.
     if (!sheet.rows.some(REPORT.filled)) { answer(() => tr('copyNone')); return; }
-    save(rec.NAME + '_' + sheet.text('sheet'), REPORT.printable(sheet), 'text/html;charset=utf-8', 'sheetExported');
+    save(rec.NAME + '_' + sheet.text('sheet'), REPORT.printable(sheet), 'text/html;charset=utf-8', 'editor.sheetExported');
   };
   async function copyLines(/** @type {any} */ sheet) {
     const table = REPORT.table(sheet), count = table.count;
