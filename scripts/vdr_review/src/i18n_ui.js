@@ -355,6 +355,8 @@ const rows={
  'ui.keyBack':['倒回 3 秒','back 3 s','3 秒戻る','后退 3 秒'],
  'ui.playheadHere':['此刻','Now','現在位置','此刻'],
  'ui.playheadHint':['填入播放位置的時間','Fill in the playback position','再生位置の時刻を入れます','填入播放位置的时间'],
+ 'ui.exportAsr':['轉錄用 WAV（ZIP）','Transcription WAV (ZIP)','文字起こし用 WAV（ZIP）','转录用 WAV（ZIP）'],
+ 'ui.exportAsrHelp':['轉錄用 WAV 會略過長靜音。請保留 JSON，匯回同名 SRT 時還原時間。','Transcription WAV skips long silences. Keep the JSON and use the same name for the SRT.','文字起こし用は長い無音を省きます。JSON を保管し、SRT は WAV と同名にします。','转录用 WAV 会跳过长静音。请保留 JSON，导入同名 SRT 时还原时间。'],
  'ui.exportVideo':['影片 MP4','Video (MP4)','動画 MP4','视频 MP4'],
  'ui.exportVideoHint':['正在顯示的雷達／ECDIS 畫面、船況，以及勾選聲道的逐字稿和聲音，最長 10 分鐘','The radar and ECDIS screens in view, the ship\'s state, and the transcript and sound of the channels ticked; 10 minutes at most','表示中のレーダー／ECDIS 画面、船の状態、選んだチャンネルの文字起こしと音。最長 10 分','正在显示的雷达／ECDIS 画面、船况，以及勾选声道的逐字稿和声音，最长 10 分钟'],
  'ui.exportStartAria':['匯出開始日期時間','Export start date and time','出力開始日時','导出开始日期时间'],

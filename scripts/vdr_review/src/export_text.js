@@ -67,7 +67,7 @@ function create({ lines, channels, name, duration, offset, elapsed, date, gaps, 
         const qa = c.end <= 0 || c.start >= length || !loaded ? tr('qaNotLoaded') : (touches(c) ? gap : clear) + (c.start < 0 || c.end > length ? tr('qaOutside') : '');
         rows.push({ ch, number: i + 1, start: c.start, end: c.end, spk: c.spk, text: c.text, orig: c.orig, overlap: c.ovl ? tr('yes') : '',
           status: REPORT.flags(c, REPORT.readbackOf(c, ch, places)).join(locale === 'en' ? ', ' : '、'),
-          qa: qa + (c.timing_review ? tr(c.timing_review.reason === 'srt_zero_duration' ? 'qaTimingSrt' : 'qaTiming') : '') });
+          qa: qa + (c.timing_review ? tr(c.timing_review.reason === 'srt_join' ? 'qaTimingJoin' : c.timing_review.reason === 'srt_zero_duration' ? 'qaTimingSrt' : 'qaTiming') : '') });
       });
     }
     /** @param {number} from @param {number} to */

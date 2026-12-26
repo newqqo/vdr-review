@@ -238,9 +238,18 @@ Lines you type yourself need no confirming. Lines imported from subtitles are ma
 
 ### Starting from a transcription tool
 
-1. Press "Export", open "Other formats", choose the range and tick the channels under "Only a part", and press "Audio (WAV in a ZIP)", or "Whole recording (WAV in a ZIP)" for all of it. For each channel the ZIP holds a WAV, a time-alignment JSON and a source manifest.
-2. Transcribe that WAV with any tool that supports SRT, and keep the name of the WAV for the subtitle file.
-3. Press "Import SRT" in "Import", choose the SRT file, check the channel, "Transcribed audio" and the time, and press "Import into M1" (M1 stands for the channel chosen). When the name of the subtitle file contains the name of the exported WAV, the channel and the audio are already chosen; "Transcribed audio" lists all WAV files exported in this case. If yours is missing, choose "Other audio" and enter the date and time at which the audio starts (second 0 of the SRT, not its first line), or choose the time-alignment JSON of that channel. Lines already on the channel are kept; if new ones overlap them in time, you are asked first. Imported lines are marked "Not listened yet" and must be checked by listening. A subtitle file holds text only: notes such as [Unclear] stay in the text and do not become marks. To keep marks and speakers, open the case file instead.
+1. Press "Export" and open "Other formats" (WAV, SRT, CSV, MP4). Choose a range under "Only a part" and tick the channels. Choose "Transcription WAV (ZIP)" to skip long silences. For continuous audio choose "Audio (WAV in a ZIP)" or "Whole recording (WAV in a ZIP)".
+2. Unzip the files. Keep each WAV with its time-alignment JSON. Press "Save case" once to keep the export history for the next session.
+3. Use any tool that supports SRT and is authorized for the case. Transcribe each channel separately and provide only the WAV. Request UTF-8 SRT subtitles timed from the start of that WAV. Keep the WAV name and change just the extension to `.srt`. Trimming, removing silence again or changing speed will break the timing.
+4. With the original recording open, choose "Import" and "Import SRT". Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
+
+**Transcription WAV** names start with `VDR-ASR_`. The tool uses sound levels to skip long quiet periods, leaves a short margin around sounds and omits recording gaps. Background noise may keep almost the entire recording. Quiet speech may be missed. The tool lists channels where it detected no sound and omits their WAVs. Check for missed speech against the original recording or a continuous WAV.
+
+Matching names select the channel and audio automatically. If the transcriber changed the name, choose the matching WAV. If the export is missing, select the time-alignment JSON with the same channel and file stem. A transcription WAV needs a map for each part. A start time alone cannot restore it. A subtitle crossing a cut stays whole and is flagged for timing review. Listen to the original and adjust the timing. If both times are already right, press "Confirm" and choose to keep them.
+
+Some transcribers give subtitles times past the end of the WAV. Check the name and channel first. For the matching transcription WAV you can tick "Import only the … lines fully inside the WAV" and check the preview. This skips any line crossing or following the end and leaves the original SRT intact. Listen to the end separately. The case records the number of skipped lines in `srt_source.omitted_past_end`.
+
+A regular WAV also comes with a source manifest. For regular audio without a time alignment, select "Other audio" and enter the date and time of the start of the audio (second 0 of the SRT). An SRT holds text only. Notes such as [Unclear] stay in the text. Open the case file to keep marks and speakers.
 
 "Import speaker suggestions (voiceprint)" in "Import" reads what a voice comparison tool suggests as the speaker of each line. The file is JSON: `{"method": "…", "suggestions": {"M1": {"12": {"spk": "…", "score": 0.91, "margin": 0.35, "confident": true}}}}`; the keys are the channel and the `id` of the line in the case file. A suggestion shows on its line and is taken over only when you click it.
 
@@ -474,6 +483,7 @@ This is the file for a reader: one HTML page that opens in a browser, offline an
 | Copy this part for Word/Excel | The lines in the chosen range on the channels ticked, with the same columns as "Copy for Word/Excel" |
 | Video (MP4) | Screens and ship's state of the chosen range, with the transcript and sound of the channels ticked; see [Making a video](#making-a-video) |
 | Whole recording (WAV in a ZIP) | The channels ticked from the start of the recording to its end, whatever the range |
+| Transcription WAV (ZIP) | Skips long silences separately for each channel ticked. Keep the JSON to [restore subtitle timing](#starting-from-a-transcription-tool) |
 | "Copy table" in Events | The events listed now, each with the ship's state at that time. Nothing is saved; paste it into Word or Excel. See [Events](#events) |
 | Event CSV from the screen | All events that match the current type filter and search, including those on other pages; under "By alarm", the alarm table as listed |
 | Values CSV | Position, speed, course, rudder, telegraph, revolutions and more over the loaded range, one row every 1–60 seconds |
@@ -491,11 +501,11 @@ For example ten minutes of two microphones and one VHF:
 
 1. Press "Export", open "Other formats" and fill in the times under "Only a part": press "Now" beside the start when playback is at the beginning, and "Now" beside the end when it is at the end, or type the times; the time of day alone is enough.
 2. Tick the channels. Those being heard are ticked at first, and again whenever you listen to other channels.
-3. Press what you need: "Audio (WAV in a ZIP)", "Copy this part for Word/Excel" or "Video (MP4)".
+3. Choose "Audio (WAV in a ZIP)", "Transcription WAV (ZIP)", "Copy this part for Word/Excel" or "Video (MP4)".
 
 ![Choosing the range and exporting](https://newqqo.github.io/vdr-review/manual/clip.en.png)
 
-- The audio is one ZIP; each channel has its own WAV, time alignment and source manifest. If one of the channels has no recording in the range, the export stops and names it.
+- In "Audio (WAV in a ZIP)" each channel has its own WAV, time alignment and source manifest. If one of the channels has no recording in the range, the export stops and names it.
 - The transcript has the lines that overlap the range; no line is cut, while the audio and the video keep to the range. To compare them word by word, start before the first line and end after the last one.
 - "Whole recording (WAV in a ZIP)" ignores the range and exports the channels ticked from beginning to end.
 
@@ -557,8 +567,9 @@ File names, CSV headers and types follow the interface language; the names above
 
 ### Converting times
 
-- Second 0 of the SRT and the WAV is `source_start_utc` in the time-alignment JSON.
-- Recording UTC = `source_start_utc` + SRT seconds.
+- Regular WAVs and the results package use version 1 of the time alignment. Second 0 of the SRT and WAV is `source_start_utc`. Add the SRT seconds to get recording UTC.
+- A transcription WAV uses version 2. Here `source_start_utc` is the start of the selected range. The WAV contains the samples in `time_map.intervals` in order, including the first sample of each interval and excluding its end. Sample numbers start at zero at the beginning of the selected range. Divide by `time_map.sample_rate` to get seconds.
+- For example, if the WAV keeps seconds 10–20 and 50–60, second 12 of that WAV is second 52 of the selected range. At the cut itself a subtitle ends at second 20 or starts at second 50.
 - Corrected UTC = recording UTC + `time_correction.offset_s`. An `offset_s` of 0 means no correction.
 - `start` and `end` in the case file are seconds from `t0_utc`, uncorrected. The correction is in `extra.time_offset_s` and its basis in `extra.time_offset_basis`.
 
@@ -574,7 +585,7 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle), `origNo` (its number) and `repOf` (the `id` of the line it reads back). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to, or its text or time changed. 2 and 3: unclear (3 only in older files). The start and end of a line with `timing_review` have not been confirmed.
+The fields of a line: `id`, `start`, `end`, `spk` (speaker), `text`, `st` (see below), `ovl` (overlapping speech), `orig` (the text of an imported subtitle), `origNo` (its number) and `repOf` (the `id` of the line it reads back). `st` 0: with `origNo`, imported and not listened to yet; without it, a line typed by hand. 1: listened to, or its text or time changed. 2 and 3: unclear (3 only in older files). A line with `timing_review` still needs its timing checked. A reason of `srt_join` means the subtitle crosses a cut.
 
 ### Review CSV
 

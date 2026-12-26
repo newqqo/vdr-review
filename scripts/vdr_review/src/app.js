@@ -883,7 +883,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   let exportedTimer = 0;
   new MutationObserver(() => {
     clearTimeout(exportedTimer);
-    if (/\.(?:exportReady|videoReady|exportCancelled)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
+    if (/\.(?:exportReady|asrReady|asrSkipped|videoReady|exportCancelled)$/.test(exported.dataset.i18n || '')) exportedTimer = setTimeout(() => rawText('exportstatus', ''), 12000);
   }).observe(exported, { childList: true, characterData: true, subtree: true });
 
   // ---- 匯出的起訖與聲道（export_range.js）----

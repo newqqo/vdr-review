@@ -48,6 +48,33 @@ def test_estimate_stops_at_the_first_unknown_bin_on_either_channel():
     assert r["gap"] is r["missing"] is r["empty"] is None
 
 
+def test_transcription_keeps_even_one_soft_bin_and_every_playback_stretch():
+    r = case("transcription")
+    assert r["quiet"] == []
+    assert r["faint"] == [[10000, 23200]]
+    assert r["soft"] == [[10000, 22800], [42000, 54400], [90000, 110000]]
+    # Bridge exactly 2 s, trim a 2.05 s pause to the two 0.75 s margins, keep a short final pause.
+    assert r["pauses"] == [[0, 38000], [42400, 62000], [106000, 128000]]
+    assert r["clipped"] == []
+
+
+def test_transcription_removes_gaps_at_exact_samples_even_inside_a_single_bin():
+    r = case("transcriptionGaps")
+    assert r["fragments"] == [[27, 1234], [1235, 1236], [1237, 70003]]
+    # Stop margins at the gap and ignore a whole burst of apparent sound inside another gap.
+    assert r["margins"] == [[2000, 17000], [19600, 30000], [58000, 78000]]
+    assert r["missing"] == r["rounded"] == []
+
+
+def test_transcription_preserves_unmeasured_audio_and_uses_the_source_clock():
+    r = case("transcriptionEdges")
+    assert r["unknown"] == [[18000, 30800]]
+    assert r["short"] == [[0, 123]]
+    assert r["last"] == [[57600, 63601]]
+    # A burst across a minute boundary and another near 36 h, at 1102.5 samples per bin.
+    assert r["long"] == [[1304258, 1341743], [2857553213, 2857588493]]
+
+
 def test_the_longer_the_speech_the_shorter_the_pause_that_ends_it():
     r = case("pauses")
     assert r["short"] == [8.4] and r["longer"] == [9.4, 12.45] and r["long"] == [14.2, 17.4]

@@ -7,6 +7,14 @@ const VDRExportRange = (() => {
 /** @param {VDRViewContext & { au: any, sel: any, parseDT: (text: string) => number | null }} deps */
 function create(deps) {
   const { $, esc, chLabel, uiError, fmtDT, CHS, W0, ofs, tNow, au, sel, parseDT } = deps;
+  // On a short screen the new rows can all open below the fold. Scroll just this sheet, keeping
+  // the summary (and therefore keyboard focus) in view even when there are many channels.
+  const more = $('exportMore');
+  more.addEventListener('toggle', () => {
+    const body = more.parentElement;
+    if (more.open && body && body.scrollHeight > body.clientHeight)
+      body.scrollTop += more.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  });
   const box = $('exportChannels'), names = Object.keys(CHS);
   let ticked = /** @type {string[]} */ ([]), heard = '';
   const ticks = () => /** @type {HTMLInputElement[]} */ ([...box.querySelectorAll('input')]);
