@@ -12,17 +12,17 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 2. Press "Choose VDR folder" and choose the top folder of one VDR export, or drag the folder in. The browser calls this an "upload", but it only grants read access; the files never leave your computer.
 3. Enter the incident time if you know it, otherwise leave it empty, and press "Load recording".
 4. Press "Play", type what you hear in the typing box, and press Enter to finish a line.
-5. Press "Save case" (Ctrl+S) to save a JSON case file, and keep updating that same file.
+5. Press "Save case" (Ctrl+S) to save a JSON case file. If your browser downloads the file, each save creates a new copy. Check that the download has finished.
 6. For your manager, press "[Printable transcript](#printable-transcript)" in "Export", open the file in a browser, and print it or save it as PDF.
 
-To continue on another computer or browser, load the same VDR folder first, then press "Open case" and choose the case file.
+Next time, even on another computer, load the same VDR folder first. If your lines are missing, press "Open case" and choose the latest JSON case file.
 
 ### Find it by question
 
 | What you want | What to do | More |
 | --- | --- | --- |
-| Go on tomorrow | Open the tool, press "Continue: folder name", then "Load recording" | [Picking up next time](#picking-up-next-time) |
-| Go on with another computer | Load the same recording, press "Open case" and choose the case file | [Saving the case](#saving-the-case) |
+| Go on tomorrow | Press "Continue: folder name" if shown, or choose the same folder again. Press "Load recording". If your lines are missing, press "Open case" and choose the latest case file | [Picking up next time](#picking-up-next-time) |
+| Go on with another computer | Load the same recording, press "Open case" and choose the latest case file | [Saving the case](#saving-the-case) |
 | The time of a line is wrong | Click the line, play to the right place and press "Start = playhead" or "End = playhead" | [Selecting and editing](#selecting-and-editing) |
 | A line was left out | Click the line after it and press "+ Line above" | [Selecting and editing](#selecting-and-editing) |
 | Something was deleted or changed by mistake | Press "Undo" above the transcript | [Selecting and editing](#selecting-and-editing) |
@@ -100,8 +100,8 @@ By default there is no basemap: the map draws latitude and longitude lines and m
 
 ### Picking up next time
 
-- To go on tomorrow, open the tool on the same computer and load the same recording again: the lines you typed are back. On another computer or in another browser, load the same recording, press "Open case" and choose the file stored with "Save case".
-- Chrome and Edge remember the folders you have chosen, up to 5. When you open the tool again, press "Continue: folder name" on the start screen and choose "Allow", or choose the same folder again or drop it on the window: the last incident time, time range, time zone and case name are filled in. Check them and press "Load recording": you are back on the channel and at the time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in when the folder holds another recording by now. Other browsers do not remember folders, but fill these in as well when you choose the same folder; clearing the browser copy removes them. "Remove from list" drops a folder from the list and deletes no files.
+- Load the same recording first. If your lines are missing, press "Open case" and choose the latest JSON case file. Follow the same steps on another computer, in another browser or after clearing the browser copy.
+- Chrome and Edge can remember up to 5 folders. If you see "Continue: folder name", press it and choose "Allow" if asked. Otherwise, choose the same folder again or drop it on the window. If the browser still has a local copy, the tool fills in the last incident time, time range, time zone and case name. Check them and press "Load recording" to return to the channel and time where you stopped. With another time range it starts at the incident time or at the beginning. Nothing is filled in if the folder now holds another recording. "Remove from list" drops a folder from the list and deletes no files.
 - When the transcript of an earlier visit is still in this browser, the start screen says which recording it belongs to, how many lines it has, when it was last changed and which button to press next. The lines are back after loading.
 - When the files have not changed, the last index is reused instead of reading everything again. The index only saves time; it does not prove that files have not been altered. Files used in playback and export are still read again and their SHA-256 checked. "Read everything again" skips the old index.
 - If you chose the wrong folder or time range, save the case first, then press "Change folder / time range" at the top.

@@ -922,7 +922,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         download.value.save_as(fallback)
         assert json.loads(fallback.read_text(encoding="utf-8"))["version"] == 4
         # Nothing is left unsaved, and the line names the file to look for.
-        assert re.match(r"已下載。載入原錄音後，若未自動接續，按「開啟案件」（\S.*\.json）", page.locator("#edsave").inner_text()), page.locator("#edsave").inner_text()
+        assert re.match(r"請確認下載。載入原錄音若未接續，按「開啟案件」選最新檔（\S.*\.json）", page.locator("#edsave").inner_text()), page.locator("#edsave").inner_text()
         assert not page.locator("#saveP.dirty").count()
         result["aac_browser_decode"] = True
         result["download_fallback_named"] = True

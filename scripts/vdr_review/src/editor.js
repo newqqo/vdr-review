@@ -1232,7 +1232,7 @@ async function saveCase(){finishCompose();save({anyway:true});
   else if(result.refused)flash(()=>tr('fileRefused',{name:result.handle.name||projectName()}));
   else if(result.saved){const name=result.handle.name||projectName();fileMessage=()=>tr('savedFile',{name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.cancelled)flash(()=>tr('saveCancelled'));
-  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name,next:goOn()});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
+  else if(result.downloaded){fileMessage=()=>tr('downloadedFile',{name:result.name});flash(()=>files.dirty()?tr('savedEarlier'):fileMessage());}
   else if(result.busy)flash(()=>tr('saveBusy'));
   if(result.mark&&(result.saved||result.downloaded)&&!result.superseded){opened=result.mark;filed=VDRProject.contents(data);wentBack=unsure=false;keepLeft();cacheWritten=false;save();recallLater();}
  }catch(e){
