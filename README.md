@@ -8,9 +8,16 @@ Review the recording of a ship's Voyage Data Recorder (VDR) in Chrome or Edge: l
 
 **[Open it online](https://newqqo.github.io/vdr-review/)** · **[Download the offline version](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [Does it open my recording?](#supported-vdr-data) · [Quick guide](https://newqqo.github.io/vdr-review/manual.en.html#quick) · [Full manual](https://newqqo.github.io/vdr-review/manual.en.html)
 
+**First time? Transcribe seven lines of English bridge dialogue.** See how to use a second monitor, save three lines, resume the next day on the same or a different computer and export the finished transcript. The voices are AI-generated.
+
+- [English video (MP4)](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [English practice kit (ZIP)](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip)
+- [Mandarin video with a Traditional Chinese interface (MP4)](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [Traditional Chinese practice kit (ZIP)](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip)
+
+Each kit includes the video, the tool (v1.68.1) and the recording. Extract the ZIP and open `START.html` in Chrome or Edge.
+
 ![The tool with the synthetic sample open: the own ship and another vessel on the map, a radar and an ECDIS screen, the waveforms of two channels and the transcript editor](docs/vdr-review.png)
 
-*The downloadable synthetic sample, open in the tool. Everything in the picture is generated.*
+*The tool showing the separate two-minute sample. The ships, tracks and screens are synthetic.*
 
 ## Features
 
@@ -48,7 +55,7 @@ You need Chrome or Edge.
 
 - **Online**: open <https://newqqo.github.io/vdr-review/>.
 - **Offline**: from [Releases](https://github.com/newqqo/vdr-review/releases/latest), download `vdr-review.html`, or `vdr-review-colleague.zip` to pass on: the same file with `README.txt`, short instructions in four languages. Extract the ZIP first.
-- **To practice**: download the synthetic sample, [`vdr-review-sample.zip`](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip), extract it and choose its `SYNTHETIC_SAMPLE_FURUNO` folder. It has two minutes of voices without words, a made-up ship, AIS targets and screens.
+- **To try the controls**, download the [two-minute synthetic sample](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip). Extract it and choose `SYNTHETIC_SAMPLE_FURUNO`. Its voices contain no words. For the seven spoken lines, use `DEMO_VDR` in the practice kit above.
 
 1. Press "Choose VDR folder" and choose the folder in the table above, or drag it in. The browser calls this an "upload", but it only lets the tool read the files.
 2. Enter the incident time if you know it (leave it empty for the whole recording) and press "Load recording". If the ship's clock and this computer use different time zones, first open "Custom range / time zone / case name" and change "Display time zone".

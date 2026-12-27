@@ -4,9 +4,9 @@
 
 本手册按界面分章。点击工具右上角的“手册”即可离线查阅相同的内容，手册版本与工具一致。
 
-如果手边没有 VDR 文件，可先下载[合成示例](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)练习。示例时长两分钟，模拟人声不含实际词句，本船和 AIS 目标均为虚构。解压后请选择其中的 `SYNTHETIC_SAMPLE_FURUNO` 文件夹。
-
 ## 快速开始
+
+**先练习听写七句**　[普通话视频](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [繁体中文练习包](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip) · [英语视频](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [英语练习包](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip)。练习包已含视频，解压后打开 `START.html`。
 
 1. **加载录音**　用 Chrome 或 Edge 打开工具。按“选择 VDR 文件夹”，选择解压后的[最上层文件夹](#要选择哪个文件夹)。如果知道事故时间就填入，否则留空。按“开始加载”。
 2. **听写**　选择声道，按“播放”。在输入框中输入听到的内容，按 Enter 记下一句。输入时也能按 Esc 暂停或继续。
@@ -62,6 +62,10 @@
 ![在开始界面选择文件夹，知道事故时间时先填入，再加载录音](https://newqqo.github.io/vdr-review/manual/start.zh-CN.png)
 
 ### 要选择哪个文件夹
+
+听写七句请选择练习包里的 `DEMO_VDR`。视频演示如何使用双屏、听写三句后保存、第二天用原电脑或换电脑继续，最后导出七句核听表。两个练习包都附带工具 v1.68.1，使用同一段 AI 合成的英语驾驶台对话。普通话视频使用繁体中文界面。
+
+只想试用各项功能，也可下载[两分钟合成示例](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)，解压后选择 `SYNTHETIC_SAMPLE_FURUNO`。这份示例中的人声不含实际词句。
 
 | 来源 | 要选择的文件夹 |
 | --- | --- |

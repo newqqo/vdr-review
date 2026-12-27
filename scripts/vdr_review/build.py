@@ -209,7 +209,7 @@ English, 日本語, 简体中文: see below.
 7. 下次若看到「繼續：資料夾名稱」就按它，否則重選原資料夾。核對時段後按「開始載入」。若沒看到上次的句子，按「開啟案件」選最新的 JSON 主檔（.vdr.json）。
 8. 要列印或交給別人看，按「匯出」→「可列印核聽表」。開啟下載的 HTML，按 Ctrl+P 列印或存成 PDF。
 
-右上角的「手冊」有一頁速查與完整操作說明，離線可看。
+右上角的「手冊」有一頁速查與完整操作說明，離線可看。要聽打七句英文對話，請從速查另行下載練習包，解壓縮後開啟 START.html。
 更新：按右上角「檢查更新」，有新版時按「下載新版」→「儲存檔案」，存到這個資料夾並取代「vdr-review.html」。
 共用電腦用完後，按「關於」裡的「清除此瀏覽器的所有案件暫存」。
 原始 VDR 請另行保管。本工具不是經認證的鑑定結果，正式引用前請獨立校時並核對原廠播放。
@@ -224,7 +224,7 @@ English
 7. Next time, press "Continue: folder name" if shown, or choose the same folder again. Check the time range and press "Load recording". If your lines are missing, press "Open case" and choose the latest JSON case file (.vdr.json).
 8. To print or share the transcript, choose "Export" → "Printable transcript". Open the downloaded HTML and press Ctrl+P to print or save as PDF.
 
-"Manual" at the top right opens the Quick guide and full instructions offline.
+"Manual" at the top right opens the Quick guide and full instructions offline. To practice with seven spoken lines, download a separate kit from the Quick guide, extract it and open START.html.
 To update, press "Check for updates" and save the new version over this HTML file in the same folder.
 On a shared computer, press "Clear all case copies in this browser" in "About" when you are done.
 Keep the original VDR data separately. This tool is not a certified forensic result; verify time alignment and original playback.
@@ -239,7 +239,7 @@ Keep the original VDR data separately. This tool is not a certified forensic res
 7. 次回は「続ける：フォルダー名」があれば押し、なければ同じフォルダーを選び直します。時間範囲を確認して「読み込み開始」を押します。前回の文が表示されない場合は「案件を開く」で最新の JSON ファイル（.vdr.json）を選んでください。
 8. 印刷や共有には「出力」→「印刷用の記録」を選びます。ダウンロードした HTML を開き、Ctrl+P で印刷または PDF として保存できます。
 
-右上の「マニュアル」から「クイックガイド」と詳しい操作マニュアルを日本語で読めます。オフラインでも利用できます。
+右上の「マニュアル」はオフラインでも読めます。英語の会話 7 文で練習するには「クイックガイド」から練習キットを別途ダウンロードし、展開して START.html を開きます。
 更新するときは「更新を確認」を押し、新しいバージョンを同じフォルダーのこの HTML ファイルに上書き保存してください。
 共用パソコンでは、終了後に「情報」からこのブラウザーの案件データを消去してください。
 VDR 原本は別途保管してください。認証済みの鑑定結果ではありません。時刻と純正プレーヤーでの再生を照合してください。
@@ -254,7 +254,7 @@ VDR 原本は別途保管してください。認証済みの鑑定結果では�
 7. 下次如果看到“继续：文件夹名称”就按它，否则重新选择原文件夹。核对时段后按“开始加载”。如果没看到上次写的句子，按“打开案件”选择最新的 JSON 文件（.vdr.json）。
 8. 要打印或交给别人看，按“导出”→“可打印核听表”。打开下载的 HTML，按 Ctrl+P 打印或保存为 PDF。
 
-右上角的“手册”有简体中文的一页速查和完整操作说明，离线可看。
+右上角的“手册”有一页速查和完整操作说明，离线可看。要听写七句英文对话，请从速查另行下载练习包，解压后打开 START.html。
 更新时按“检查更新”，把新版保存到同一个文件夹并替换这个 HTML 文件。
 共用电脑用完后，在“关于”里清除此浏览器的案件暂存。
 原始 VDR 请另外保管。本工具不是经认证的鉴定结果；请独立校时并核对原厂播放。
