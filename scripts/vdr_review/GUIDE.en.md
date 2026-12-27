@@ -15,7 +15,8 @@ Without a VDR export of your own, practice on the [synthetic sample](https://git
 - **[Pick up next time](#picking-up-next-time).** Press "Continue" or choose the same folder. Check the period and press "Load recording". If your lines are missing, press "Open case" and select the latest `.vdr.json`.
 - **[Already have SRT subtitles?](#confirming-imported-lines)** Choose "Import" → "Import SRT". Select the subtitles, check the channel, audio and times, then press "Import into M1" (your channel may differ). "Review by ear" pauses after each line. Check it and press Enter or "Confirm line" to hear the next.
 - **[Need a first draft?](#starting-from-a-transcription-tool)** Choose "Export" → "Other formats" → "Transcription WAV (ZIP)". Wait for the download, press Ctrl+S and keep the time-alignment JSON. Give only the WAV to an authorized transcriber. Import the matching `.srt` and check it by ear.
-- **[Radar](#radar-and-ecdis-screens) and [telegraph](#conning).** Click a radar picture to enlarge it. For a second monitor, press "Pop out" on the radar panel and drag the window across. "Conning" shows orders and responses. "Events" lists changes by time.
+- **[Two monitors](#second-window).** At the top right, choose "Layout" → "Second window". Drag the new window to the other monitor. By default it shows the map, radar/ECDIS and "Conning". The transcript stays in the main window.
+- **[Radar](#radar-and-ecdis-screens) and [telegraph](#conning).** Click a radar image to enlarge it. To move just the radar/ECDIS panel, press "Pop out" on that panel. "Conning" shows orders and responses. "Events" lists changes by time.
 - **[Share results](#what-each-export-covers).** Choose "Export" → "Printable transcript". Open the downloaded HTML file and press Ctrl+P to print or save as PDF. To include audio, choose "Export investigation results (ZIP)".
 
 A browser "upload" prompt asks for read access. The tool reads the files locally. Keep the original VDR export separately.
@@ -36,6 +37,7 @@ A browser "upload" prompt asks for read access. The tool reads the files locally
 | Speech is hard to make out | Press "Repeat" to hear it again, or tick "Enhanced sound" in "Sound"; write [unclear] for words that stay unclear | [Sound](#sound) |
 | A line is on the wrong channel | Press the channel tag at the start of the line (such as M1) and choose another | [Several channels heard together](#several-channels-heard-together) |
 | Enlarge a radar or ECDIS screen | Click the screen | [Radar and ECDIS screens](#radar-and-ecdis-screens) |
+| Use two monitors | At the top right, choose "Layout" → "Second window" and drag the new window to the other monitor | [Second window](#second-window) |
 | When the two ships were closest | Open "AIS targets" and look at "Closest in the period" | [AIS targets](#ais-targets) |
 | Where the telegraph and the rudder are | The ship's state below the playback bar, or "Conning"; the time of each change is in "Events" | [Conning](#conning) |
 | Paste into Word | Press "Copy for Word/Excel" in "Export", then paste in Word | [What each export covers](#what-each-export-covers) |
@@ -304,7 +306,7 @@ A regular WAV also comes with a source manifest. For regular audio without a tim
 ## Radar and ECDIS screens
 
 - Shows the latest image at or before the playback position. The time in bold under it is the image's own; when it is earlier than playback, the seconds between them stand after it. The number beside the title is the number of screen sources. Click a source's name to see only that one, then click others to compare them side by side; a second click removes one, and "All" shows them all. At the start as many are shown as have room, a radar and an ECDIS before a second of either; after that the choice changes only when you click, and a larger panel makes the images larger. The enlarge button beside the title gives the screens all the room except the transcript's.
-- To move the radar and ECDIS panel to a second screen, press "Pop out" and drag the window to that screen. Playback stays in sync. Press "Back" or close the window to return the panel to its original position.
+- To include the map and conning data, choose "Layout" → "[Second window](#second-window)". To move just the radar/ECDIS panel, press "Pop out" on that panel. Drag the new window to the other monitor. Playback stays in sync. Press "Back" to return one panel or close the window to return them all.
 - Click an image to enlarge it. "‹ Previous image" and "Next image ›" move playback to the image of this screen before or after the one shown, and the zoom and place stay; the button between them is play/pause. With several screens, click a name to see another one; more than three are in a menu. The screens shown in the panel do not change. Zoom with the wheel or +/−, move by dragging or with the arrow keys, and double-click or press 0 to fit the window.
 - "Save picture" saves the image shown now as PNG, and the file name stands on the image for a few seconds. The picture itself is identical, dot for dot, to the one in the recording; a white strip below it gives the source, image time, VDR receive time (display time zone), recording file name and tool version.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
@@ -694,13 +696,16 @@ Anything without an area of its own stays in the tabs. Data the recording does n
 
 ### Second window
 
-To move the radar and ECDIS panel on its own, press "Pop out". To move several panels together, choose "Second window" in the "Layout" menu. By default this moves the map, the radar and ECDIS screens and the conning panel. Drag the window to the other screen and maximize it. The main window keeps the transcript and the other panels, and its remaining areas take the free room.
+- **Several panels.** At the top right, choose "Layout" → "Second window". By default the map, radar/ECDIS and "Conning" move together when available.
+- **Radar/ECDIS only.** Press "Pop out" on the radar panel.
+
+Drag the new window to the other monitor and maximize it. The transcript and other panels stay in the main window and expand to fill the space.
 
 - The row on top shows the playback time, the date, whether the clock was corrected, and the channels being heard, as in the main window.
 - To move another panel, choose "Move to a second window" in that area's "⋯". From the tabs, the open one moves. The transcript stays in the main window.
 - "Back" at the top right of a panel returns it to the main window. Pressing "Second window" again, or closing that window, brings everything back.
 - Drag the dividers between the panels to resize them, or use the arrow keys; double-click for even sizes. "Lock sizes" holds for both windows.
-- The next time, "Second window" opens with the panels that were there last, in the same sizes, or with the three above when this recording has none of those. "Reset layout" clears this.
+- "Second window" reuses the previous panels and their sizes. If you last moved only radar/ECDIS, you may see just that panel. If none of the previous panels are available for this recording, the default set opens instead. "Reset layout" clears these preferences.
 - Both windows show the same recording at the same playback position, and a time pressed in either one moves both. Space, Esc, Alt+←/→ and Ctrl+Z work in both. So does Ctrl+S, but the first time press "Save case" in the main window to choose the file.
 - If "The browser blocked the new window" appears, press the icon at the right of the address bar, allow pop-ups for this page, and press the button again.
 - While the main window is minimized, the pictures in both windows slow down or stop. The sound goes on.
