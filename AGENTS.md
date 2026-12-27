@@ -22,6 +22,7 @@ VDR 核聽工具：瀏覽器內單一 HTML，離線讀取 VDR 錄音、AIS 航�
 ## 先分清要讀的說明
 
 - **協助操作**先用操作者的介面語言，從 [繁中](https://newqqo.github.io/vdr-review/manual.html#quick)、[English](https://newqqo.github.io/vdr-review/manual.en.html#quick)、[日本語](https://newqqo.github.io/vdr-review/manual.ja.html#quick) 或[简体中文](https://newqqo.github.io/vdr-review/manual.zh-CN.html#quick)的速查開始。離線時先選介面語言，再點右上角「手冊」讀取同版本的速查與完整說明。
+- **帶第一次使用的人練習**可用速查裡的繁中或英文練習包。解壓縮後開啟 `START.html`，七句對話用 `DEMO_VDR`。要從三句接續，先載入錄音，再開啟 `DAY1` 裡的案件。一般合成範例的人聲沒有字詞。
 - **處理匯出檔**先讀 [llms.txt](https://newqqo.github.io/vdr-review/llms.txt) 和[匯出檔的內容](scripts/vdr_review/GUIDE.md#匯出檔的內容)。以授權的副本唯讀查詢，核對[待確認的句子](scripts/vdr_review/GUIDE.md#判斷待確認的句子)和[時間換算](scripts/vdr_review/GUIDE.md#時間怎麼換算)。不要把案件資料帶進開發環境或公開討論。
 - **修改工具**遵守本檔及 [CONTRIBUTING.md](CONTRIBUTING.md)，先查[程式架構](scripts/vdr_review/ARCHITECTURE.md)與[驗收清單](scripts/vdr_review/ACCEPTANCE.md)。案件格式見 `src/case_file.js`，待確認判斷見 `src/heard.js`，字幕時間對照見 `src/export_wav.js` 與 `src/srt.js`，均在 `scripts/vdr_review/` 下。
 

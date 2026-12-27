@@ -4,9 +4,9 @@
 
 このマニュアルはツールの画面に沿って構成しています。ツール右上の「マニュアル」からも同じ内容を読めます。オフラインでも開け、常にお使いのバージョンに対応しています。
 
-手元に VDR の出力データがない場合は、[合成サンプル](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)で練習できます。長さは 2 分で、人の声はしますが、言葉は含まれません。自船も AIS 目標も架空のものです。ZIP を展開し、`SYNTHETIC_SAMPLE_FURUNO` フォルダーを選んでください。
-
 ## 使い始めの手順
+
+**英語の会話 7 文で練習**　[英語の動画](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [英語版キット](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip) · [中国語の動画](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [繁体字版キット](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip)。動画はキットにも入っています。ZIP を展開し、`START.html` を開きます。
 
 1. **録音を読み込む**　Chrome または Edge でツールを開き、「VDR フォルダーを選択」で展開したデータの[最上位フォルダー](#選択するフォルダー)を選びます。事故時刻が分かれば入力し、「読み込み開始」を押します。
 2. **聞き取って入力する**　チャンネルを選び「再生」を押します。聞こえた言葉を入力欄に書き、Enter で一文を記録します。入力中も Esc で一時停止・再開できます。
@@ -62,6 +62,10 @@
 ![開始画面でフォルダーを選び、事故時刻が分かれば入力して、録音を読み込みます](https://newqqo.github.io/vdr-review/manual/start.ja.png)
 
 ### 選択するフォルダー
+
+7 文の書き起こしには、練習キットの `DEMO_VDR` を選びます。動画では、別ウィンドウを開き、3 文を保存し、翌日同じパソコンまたは別のパソコンで再開して、7 文を出力するまでを紹介します。両キットにはツール v1.68.1 と、AI で合成した同じ英語の船橋内の会話が入っています。中国語の動画は繁体字の画面を使います。
+
+操作だけを試す場合は、[2 分間の合成サンプル](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)も使えます。ZIP を展開し、`SYNTHETIC_SAMPLE_FURUNO` を選びます。人の声はしますが、言葉は含まれません。
 
 | 機種・出力形式 | 選択するフォルダー |
 | --- | --- |

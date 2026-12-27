@@ -4,9 +4,9 @@
 
 本手冊依畫面分章。工具右上角的「手冊」是同一份內容，離線可看，版本與工具一致。
 
-沒有 VDR 檔時，可先下載[合成範例](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)練習：兩分鐘，語音沒有字詞，船與 AIS 目標都是虛構的。解壓縮後選其中的 `SYNTHETIC_SAMPLE_FURUNO` 資料夾。
-
 ## 快速開始
+
+**先練習聽打七句**　[國語影片](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [繁中練習包](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip) · [英文影片](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [英文練習包](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip)。練習包已含影片，解壓縮後開啟 `START.html`。
 
 1. **載入錄音**　用 Chrome 或 Edge 開啟工具。按「選擇 VDR 資料夾」，選解壓後的[最上層資料夾](#要選哪個資料夾)。知道事故時間就填上，否則留空。按「開始載入」。
 2. **聽打**　選聲道，按「播放」。在打字框輸入聽到的內容，按 Enter 記下一句。打字時可按 Esc 暫停或繼續。
@@ -62,6 +62,10 @@
 ![開始畫面：選好資料夾，知道事故時間就填上，再載入](https://newqqo.github.io/vdr-review/manual/start.zh.png)
 
 ### 要選哪個資料夾
+
+聽打七句請選練習包裡的 `DEMO_VDR`。影片示範怎麼開雙螢幕、打完三句存檔、隔天用原電腦或換電腦接續，最後匯出七句核聽表。兩份練習包都附工具 v1.68.1，使用同一段 AI 合成的英文駕駛台對話。國語影片使用繁中介面。
+
+只想試操作，也可下載[兩分鐘合成範例](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)，解壓縮後選 `SYNTHETIC_SAMPLE_FURUNO`。這份範例的人聲沒有字詞。
 
 | 來源 | 要選的資料夾 |
 | --- | --- |

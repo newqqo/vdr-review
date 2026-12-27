@@ -323,6 +323,7 @@ def markdown_file(name: str, version: str, repo: str, site: str) -> str:
 def index(version: str, repo: str, site: str) -> str:
     """llms.txt: what the tool is, what an agent should read, and the limits it has to respect."""
     code = f"https://github.com/{repo}/blob/main/"
+    lesson = "https://github.com/newqqo/vdr-review/releases/download/v1.68.2/"
     anchor = lambda name: f"{site}{MARKDOWN['GUIDE.en.md']}#{name}"  # noqa: E731
     editions = []
     for key in LANGUAGES:
@@ -350,6 +351,8 @@ Read authorized files only. Use the .vdr.json case file for line status. A subti
 Use the operator's interface language. Each edition has a printable quick guide, a full manual in Markdown and technical format notes.
 
 {edition_links}
+
+For a first case, offer the [English video]({lesson}VDR-first-case.en.mp4) or [Mandarin video]({lesson}VDR-first-case.zh-TW.mp4). The [English kit]({lesson}VDR-practice-kit.en.zip) and [Traditional Chinese kit]({lesson}VDR-practice-kit.zh-TW.zip) each include the video, tool v1.68.1 and seven lines of synthetic English dialogue. Extract the ZIP, open START.html and use DEMO_VDR. To resume from three lines, load that recording before opening the case in DAY1. RESULTS contains the finished transcript. The separate synthetic sample has no spoken words.
 
 [Resume work]({anchor('picking-up-next-time')}), [prepare a transcription WAV]({anchor('starting-from-a-transcription-tool')}) or [review imported lines by ear]({anchor('confirming-imported-lines')}).
 

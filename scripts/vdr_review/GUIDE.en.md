@@ -4,22 +4,22 @@
 
 The chapters follow the screens of the tool. "Manual" at the top right of the tool opens this same text; it works offline and always matches your version.
 
-Without a VDR export of your own, practice on the [synthetic sample](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip): two minutes, voices without words, a made-up ship and made-up AIS targets. Extract it and choose the `SYNTHETIC_SAMPLE_FURUNO` folder.
-
 ## Quick start
 
-1. **Load the recording.** Open the tool in Chrome or Edge. Press "Choose VDR folder" and select the [top folder](#which-folder-to-choose) of the extracted export. Enter the incident time if known, then press "Load recording".
-2. **Listen and type.** Choose a channel and press "Play". Type what you hear in the typing box. Enter saves a line. Esc pauses or resumes while you type.
-3. **Save your work.** Press "Save case" or Ctrl+S. Keep the latest `.vdr.json` case file. If your browser downloads a new copy each time, wait for it to finish before closing.
+**Try seven lines.** [English video](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [English kit](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip) · [Mandarin video](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [Mandarin kit](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip). Each kit includes the video. Extract the ZIP and open `START.html`.
 
-- **[Pick up next time](#picking-up-next-time).** Press "Continue" or choose the same folder. Check the period and press "Load recording". If your lines are missing, press "Open case" and select the latest `.vdr.json`.
-- **[Already have SRT subtitles?](#confirming-imported-lines)** Choose "Import" → "Import SRT". Select the subtitles, check the channel, audio and times, then press "Import into M1" (your channel may differ). "Review by ear" pauses after each line. Check it and press Enter or "Confirm line" to hear the next.
-- **[Need a first draft?](#starting-from-a-transcription-tool)** Choose "Export" → "Other formats" → "Transcription WAV (ZIP)". Wait for the download, press Ctrl+S and keep the time-alignment JSON. Give only the WAV to an authorized transcriber. Import the matching `.srt` and check it by ear.
+1. **Load.** In Chrome or Edge, press "Choose VDR folder". Select the extracted [top folder](#which-folder-to-choose). Enter the incident time if known and press "Load recording".
+2. **Listen and type.** Pick a channel, press "Play" and type what you hear. Enter saves a line. Esc pauses or resumes playback.
+3. **Save.** Press "Save case" or Ctrl+S. Wait for any download to finish before closing. Keep the latest `.vdr.json` file.
+
+- **[Resume](#picking-up-next-time).** Press "Continue" or pick the same folder. Check the period and press "Load recording". Missing lines? Use "Open case" to load your latest `.vdr.json`.
+- **[Have subtitles?](#confirming-imported-lines)** Choose "Import" → "Import SRT". Check the channel, audio and times, then press "Import into M1" (the channel may differ). "Review by ear" pauses after each line. Check it and press Enter or "Confirm line".
+- **[Need a draft?](#starting-from-a-transcription-tool)** Choose "Export" → "Other formats" → "Transcription WAV (ZIP)". After download, press Ctrl+S. Keep the time-alignment JSON. Share only the WAV with an authorized transcriber. Import the matching `.srt` and check it by ear.
 - **[Two monitors](#second-window).** At the top right, choose "Layout" → "Second window". Drag the new window to the other monitor. By default it shows the map, radar/ECDIS and "Conning". The transcript stays in the main window.
-- **[Radar](#radar-and-ecdis-screens) and [telegraph](#conning).** Click a radar image to enlarge it. To move just the radar/ECDIS panel, press "Pop out" on that panel. "Conning" shows orders and responses. "Events" lists changes by time.
-- **[Share results](#what-each-export-covers).** Choose "Export" → "Printable transcript". Open the downloaded HTML file and press Ctrl+P to print or save as PDF. To include audio, choose "Export investigation results (ZIP)".
+- **[Radar](#radar-and-ecdis-screens) and [telegraph](#conning).** Click radar to enlarge it. "Pop out" moves just radar/ECDIS. "Conning" shows orders and responses. "Events" lists changes by time.
+- **[Share](#what-each-export-covers).** Choose "Export" → "Printable transcript". Open the HTML and press Ctrl+P to print or save as PDF. For audio too, choose "Export investigation results (ZIP)".
 
-A browser "upload" prompt asks for read access. The tool reads the files locally. Keep the original VDR export separately.
+A browser "upload" prompt asks for read access. The tool reads your files locally. Keep the original VDR export separately.
 
 ### Find it by question
 
@@ -62,6 +62,10 @@ A browser "upload" prompt asks for read access. The tool reads the files locally
 ![The start screen: choose the folder, enter the incident time if you know it, then load](https://newqqo.github.io/vdr-review/manual/start.en.png)
 
 ### Which folder to choose
+
+For the seven-line exercise, choose `DEMO_VDR` from the practice kit. The video shows how to open a second window, save three lines, resume on the same or a different computer and export all seven. Both kits include v1.68.1 and use the same AI-generated English bridge dialogue. The Mandarin video uses the Traditional Chinese interface.
+
+To explore the controls, you can also download the [two-minute synthetic sample](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip). Extract it and select `SYNTHETIC_SAMPLE_FURUNO`. Its voices contain no words.
 
 | Source | Folder to choose |
 | --- | --- |

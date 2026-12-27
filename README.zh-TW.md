@@ -8,9 +8,16 @@
 
 **[開啟線上版](https://newqqo.github.io/vdr-review/)** · **[下載離線版](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review.html)** · [能開我的錄音嗎？](#支援的-vdr-資料) · [一頁速查](https://newqqo.github.io/vdr-review/manual.html#quick) · [完整手冊](https://newqqo.github.io/vdr-review/manual.html)
 
+**第一次用？跟著聽打七句。** 開雙螢幕，先打三句存檔，隔天用原電腦或換電腦接著打，再匯出七句核聽表。英文駕駛台對話與旁白都由 AI 合成。
+
+- [國語旁白、繁中畫面（MP4，3 分 27 秒）](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.zh-TW.mp4) · [繁中練習包（ZIP）](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.zh-TW.zip)
+- [英文旁白、英文畫面（MP4）](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-first-case.en.mp4) · [英文練習包（ZIP）](https://github.com/newqqo/vdr-review/releases/download/v1.68.2/VDR-practice-kit.en.zip)
+
+練習包已含影片、工具（v1.68.1）和錄音。完整解壓縮後，用 Chrome 或 Edge 開啟 `START.html`。
+
 ![工具開啟合成範例：地圖上的本船與對方船、雷達與 ECDIS 畫面、兩個聲道的波形與逐字稿編輯區](docs/vdr-review.png)
 
-*畫面是可下載的合成範例（英文介面），內容全部由程式產生。*
+*圖中是另附的兩分鐘合成範例（英文介面），船舶、航跡與畫面都是虛構的。*
 
 ## 功能
 
@@ -48,7 +55,7 @@
 
 - **線上版**：開啟 <https://newqqo.github.io/vdr-review/>。
 - **離線版**：到 [Releases](https://github.com/newqqo/vdr-review/releases/latest) 下載 `vdr-review.html`；要轉給同事，用 `vdr-review-colleague.zip`，裡面是同一個檔，加上四種語言的簡短說明 `README.txt`。ZIP 請先解壓縮。
-- **練習用**：下載合成範例 [`vdr-review-sample.zip`](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)，解壓縮後選其中的 `SYNTHETIC_SAMPLE_FURUNO` 資料夾。內容是兩分鐘沒有字詞的語音，船、AIS 目標與畫面都是虛構的。
+- **只想試操作**，可下載[兩分鐘合成範例](https://github.com/newqqo/vdr-review/releases/latest/download/vdr-review-sample.zip)，解壓縮後選 `SYNTHETIC_SAMPLE_FURUNO`。這份範例的人聲沒有字詞。要聽打七句，請選上方練習包裡的 `DEMO_VDR`。
 
 1. 按「選擇 VDR 資料夾」，選上表所列的資料夾，也可以直接拖進來。瀏覽器寫「上傳」只是授權工具讀取檔案。
 2. 知道事故時間就填上（不填就是整份錄音），按「開始載入」。船上時鐘和這台電腦的時區不同時，先展開「指定起訖／時區／案件名稱」，改「顯示時區」。

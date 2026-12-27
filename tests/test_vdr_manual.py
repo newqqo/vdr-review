@@ -43,7 +43,8 @@ def test_other_markdown_stops_the_build(markdown):
 @pytest.mark.parametrize("language", MANUAL.LANGUAGES)
 def test_the_page_is_self_contained_and_its_links_lead_somewhere(language):
     page = MANUAL.page(language, "1.2.3", REPO, SITE)
-    assert "<script" not in page and not re.search(r"<(?:img|link|iframe|object|embed)\b", page) and "@import" not in page and "url(" not in page
+    assert not re.search(r"<(?:script|img|link|iframe|object|embed|video|audio|source|track)\b", page, re.I)
+    assert "@import" not in page and "url(" not in page
     assert "default-src 'none'" in page and "1.2.3" in page
     assert f'<html lang="{MANUAL.WORDS[language]["lang"]}">' in page
     ids = re.findall(r' id="([^"]+)"', page)
@@ -76,6 +77,24 @@ def test_quick_guide_uses_the_manual_opening_and_links_back_to_detail(language):
         detail = page.split('<div class="reference">')[1]
         links = re.findall(r'href="#([^"]+)"', start)
         assert links and all(f'id="{target}"' in detail for target in links)
+
+
+def test_first_case_downloads_stay_with_their_release_across_editions():
+    # Future releases of the app may not ship the practice files again.
+    base = "https://github.com/newqqo/vdr-review/releases/download/v1.68.2/"
+    links = {base + name for lang in ("en", "zh-TW")
+             for name in (f"VDR-first-case.{lang}.mp4", f"VDR-practice-kit.{lang}.zip")}
+    documents = [(ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "README.zh-TW.md")]
+    documents.append(MANUAL.index("9.9.9", REPO, SITE))
+    for language, name in MANUAL.GUIDES.items():
+        documents.append(MANUAL.markdown_file(name, "9.9.9", REPO, SITE))
+        for pictures in (False, True):
+            page = MANUAL.page(language, "9.9.9", REPO, SITE, pictures=pictures)
+            start = page.split('<section class="start">')[1].split("</section>")[0]
+            assert "START.html" in start and links <= set(re.findall(r'<a href="([^"]+)"', start))
+            assert "DEMO_VDR" in page and "SYNTHETIC_SAMPLE_FURUNO" in page
+    for doc in documents:
+        assert "START.html" in doc and links <= set(re.findall(r'\]\(([^)]+)\)', doc))
 
 
 @pytest.mark.parametrize("language", MANUAL.LANGUAGES)
