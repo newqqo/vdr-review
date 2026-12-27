@@ -353,6 +353,8 @@ Use the operator's interface language. Each edition has a printable quick guide,
 
 [Resume work]({anchor('picking-up-next-time')}), [prepare a transcription WAV]({anchor('starting-from-a-transcription-tool')}) or [review imported lines by ear]({anchor('confirming-imported-lines')}).
 
+For two monitors, choose "Layout" → "[Second window]({anchor('second-window')})". By default, the map, radar/ECDIS and conning move together. "Pop out" moves only the radar/ECDIS panel.
+
 ## Formats
 
 Read the format notes above for how each VDR export is read and what is inferred. Check the [validation report]({code}{FOLDER}/VALIDATION.md#validation-report-english) for what each format was compared with and what remains unverified.

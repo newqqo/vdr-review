@@ -445,6 +445,16 @@ def manual_opens_offline(browser, html: Path) -> dict:
             # Chromium writes one /Type /Page dictionary per printed page, plus a /Pages tree.
             paper = manual.pdf(format="A4", margin=dict.fromkeys(("top", "bottom", "left", "right"), "15mm"))
             assert len(re.findall(rb"/Type\s*/Page\b", paper)) == 1, f"{locale}: quick guide must fit on one A4 page"
+            # Both ways of opening another window must be discoverable from the one-page guide.
+            second = page.locator("#layoutSecond").text_content()
+            monitors = manual.locator(".start li", has_text=second)
+            assert page.locator("#layoutMenu > summary").text_content().strip() in monitors.inner_text()
+            quick_text = manual.locator(".start").inner_text()
+            radar_labels = page.locator("#radarWindow span").all_text_contents()
+            assert radar_labels and all(label in quick_text for label in radar_labels)
+            monitors.get_by_role("link").click()
+            assert manual.locator("h3:target").inner_text() == second
+            manual.get_by_role("link", name=quick, exact=True).click()
             manual.get_by_role("link", name=full, exact=True).click()
             assert manual.locator(".reference").is_visible()
             manual.get_by_role("link", name=contents, exact=True).click()
