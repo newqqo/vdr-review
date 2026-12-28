@@ -518,5 +518,5 @@ console.log(JSON.stringify({of,alone}));
         "package.js": {"sha256", "withChecksums", "zipEntries", "crc32", "extendCrc32", "Sha256", "createChecksums", "createWavBuilder",
                        "yieldTask", "createYieldPoint", "sortIndexRows", "encodeIndex"},
         "project.js": {"saveProject", "fileMark"}}
-    # Each loads only what it stands on: the worker that hashes gets neither the merge nor saving.
-    assert result["alone"] == {"case_file.js": ["case_file.js"], "merge.js": ["case_file.js", "merge.js"], "package.js": ["case_file.js", "package.js"]}
+    # Each loads only what it stands on: the worker that hashes gets neither the merge nor saving. Of two speakers of a line, the merge asks which says more.
+    assert result["alone"] == {"case_file.js": ["case_file.js"], "merge.js": ["case_file.js", "merge.js", "speakers.js"], "package.js": ["case_file.js", "package.js"]}
