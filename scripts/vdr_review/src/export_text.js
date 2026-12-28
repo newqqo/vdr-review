@@ -64,7 +64,7 @@ function create({ lines, channels, name, duration, offset, elapsed, date, gaps, 
       const loaded = channels.includes(ch), open = pending(ch), touches = REPORT.gapTest(REPORT.realGaps(gaps(ch), length));
       const gap = open ? tr('qaIndexGap') + tr('qaPending') : tr('qaGap'), clear = open ? tr('qaIndexClear') + tr('qaPending') : tr('qaClear');
       (all[ch] || []).forEach((c, i) => {
-        const qa = c.end <= 0 || c.start >= length || !loaded ? tr('qaNotLoaded') : (touches(c) ? gap : clear) + (c.start < 0 || c.end > length ? tr('qaOutside') : '');
+        const qa = c.end <= 0 || c.start >= length || !loaded ? tr('qaNotLoaded') : (touches(c) ? gap : clear) + (STATE.leavesRecording(c.start, c.end, length) ? tr('qaOutside') : '');
         rows.push({ ch, number: i + 1, start: c.start, end: c.end, spk: c.spk, text: c.text, orig: c.orig, overlap: c.ovl ? tr('yes') : '',
           status: REPORT.flags(c, REPORT.readbackOf(c, ch, places)).join(locale === 'en' ? ', ' : '、'),
           qa: qa + (c.timing_review ? tr(c.timing_review.reason === 'srt_join' ? 'qaTimingJoin' : c.timing_review.reason === 'srt_zero_duration' ? 'qaTimingSrt' : 'qaTiming') : '') });

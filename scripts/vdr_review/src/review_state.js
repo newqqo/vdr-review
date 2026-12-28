@@ -167,6 +167,12 @@ function keptLines(getStorage,check){
  }catch(_){/* a browser that keeps nothing */}
  return [...kept.values()].sort((a,b)=>b.saved-a.saved);
 }
-const api={copyKey,earlierIdentity,splitIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
+/**
+ * Whether a line begins before the recording or ends after it. Times restored from an exported sound are whole milliseconds and samples. The
+ * recording can begin and end between two of them: a line at its very beginning or end then lies less than a millisecond outside.
+ * @param {number} start @param {number} end s from the beginning of the recording @param {number} length s
+ */
+const leavesRecording=(start,end,length)=>start<-.001||end>length+.001;
+const api={leavesRecording,copyKey,earlierIdentity,splitIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

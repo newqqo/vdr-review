@@ -4,7 +4,7 @@
 'use strict';
 const I = typeof module !== 'undefined' && module.exports ? require('./i18n_ui.js') : root.VDRI18n;
 const H = typeof module !== 'undefined' && module.exports ? require('./heard.js') : root.VDRHeard;
-const { eventNotes } = typeof module !== 'undefined' && module.exports ? require('./review_state.js') : root.ReviewState;
+const { eventNotes, leavesRecording } = typeof module !== 'undefined' && module.exports ? require('./review_state.js') : root.ReviewState;
 const messages = {
   title: ['航行資料核聽表','Voyage audio review','航海音声確認表','航行数据核听表'],
   sheet: ['核聽表.html','review_sheet.html','音声確認表.html','核听表.html'],
@@ -256,7 +256,7 @@ function overview(s, /** @type {string[]} */ sounds = []) {
     + (correction ? line('basis', project.extra.time_offset_basis || t('checkClock')) : esc(t('noClock'))) + '</div>'
     + channelTable(s, sounds) + info('unread') + (sounds.length ? info('silence') : '')
     + (s.excluded ? warn(t('excluded', { n: s.excluded })) : '')
-    + (rows.some(({c}) => c.start < 0 || c.end > duration) ? warn(t('boundaries')) : '') + (notes && warn(notes));
+    + (rows.some(({c}) => leavesRecording(c.start, c.end, duration)) ? warn(t('boundaries')) : '') + (notes && warn(notes));
 }
 
 // For A4 upright. Lines and weights alone carry the meaning, for colours may not be printed.
@@ -366,7 +366,7 @@ function printable(s, /** @type {any[]} */ receipts = []) {
   const spoken = lines.map(({ ch, c, open, gaps }, i) => {
     const said = flags(c, source(c), locale), from = at(c.start);
     if (c.ovl) said.push(t('overlap'));
-    if (c.start < 0 || c.end > duration) said.push(t('outside'));
+    if (leavesRecording(c.start, c.end, duration)) said.push(t('outside'));
     if (!tests.has(gaps)) tests.set(gaps, gapTest(gaps));
     if (tests.get(gaps)(c)) said.push(t('gap'));
     return { at: from, cells: '<td>' + (i + 1) + '</td><td>' + clock(from) + '–' + clock(at(c.end)) + '</td><td>' + esc(named(ch)) + '</td><td>' + esc(c.spk || t('unknown'))

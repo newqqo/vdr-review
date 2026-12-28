@@ -854,6 +854,29 @@ def test_pending_media_does_not_claim_silence_or_full_audio_verification_in_csv(
     assert "依索引未見缺漏；尚有錄音未解碼檢查" in result["csv"]
 
 
+def test_a_line_restored_to_the_very_beginning_or_end_of_the_recording_does_not_leave_it():
+    # The WAV and its record count samples and milliseconds, the recording begins and ends between two of them: the first line comes 0.4 ms early, the last ends 0.2 ms late.
+    made = compact_receipt(source_end_utc="2026-01-01T00:01:00.000Z", time_map={"sample_rate": 8000, "output_samples": 24000, "intervals": [[0, 8000], [240000, 248000], [472000, 480000]]})
+    result = ui(r"""
+(async()=>{
+ await openSrt('1\n00:00:00,000 --> 00:00:01,500\nfirst\n\n2\n00:00:01,500 --> 00:00:03,000\nlast',made.audio_file.replace('.wav','.srt'));
+ const preview=field('srtImportPreview').textContent;field('srtImportApply').onclick();
+ const lines=[...editor.state().A1],parts=lines.map(c=>require(SRC+'/srt.js').joinedParts(c,{receipts:[made],recordingId:ctx.recordingId,
+  channels:ctx.channels,channel:'A1',t0:ctx.T0,duration:ctx.dur}).length);
+ editor.state().A1.push({...cue,id:100,start:59,end:61,text:'beyond'});editor.changed();
+ let entries;const zip=VDRProject.zipEntries;VDRProject.zipEntries=async e=>{entries=e;return zip(e);};
+ await $('exBundle').onclick();
+ const text=kind=>entries.find(e=>e.name.endsWith(kind)&&/beyond/.test(e.data)).data;
+ console.log(JSON.stringify({preview,parts,out:lines.map(c=>[c.start<0,c.end>ctx.dur]),
+  table:text('.csv').split('\r\n').filter(row=>/部分未載入/.test(row)),sheet:text('.html').split('<tr>').filter(row=>/跨出時段/.test(row))}));
+})();
+""", "const made=" + json.dumps(made) + ";ctx.exports=()=>[made];ctx.T0+=0.0004;ctx.dur=59.9994;")
+    assert result["out"] == [[True, False], [False, True]] and result["parts"] == [2, 2]
+    assert "2 句跨過剪接點" in result["preview"] and "時段之外" not in result["preview"]
+    # A line that does leave it is still marked, in the table and on the sheet.
+    assert [len(result[k]) for k in ("table", "sheet")] == [1, 1] and all("beyond" in result[k][0] for k in ("table", "sheet"))
+
+
 def test_an_uploaded_receipt_puts_the_subtitles_on_the_channel_of_its_sound():
     result = ui(r"""
 (async()=>{
