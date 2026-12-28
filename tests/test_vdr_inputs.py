@@ -82,6 +82,11 @@ def test_switches_and_digit_fields_named_by_a_layout():
     assert r["sources"] == ["XDR 77", "XDR 78", "QQABC 2", "QQABC 9"] and r["ports"] == [["c9", 4]]
 
 
+def test_sentences_without_a_checksum_keep_their_last_field_whole():
+    r = case("bare")
+    assert r["checked"] == r["bare"] == [[["Synthetic contact 1"], [[1]], [[[1, 1500, 50], [1, 2000, 100]]]], [["TEST DOOR"], [[1]], []], [["TEST LAMP A", "TEST LAMP B"], [[1], [0]], []]]
+
+
 def test_switches_that_carry_their_name_in_the_sentence():
     r = case("named")
     assert r["nothing"] is None and r["ports"] == [["7", 5], ["8", 1]]
