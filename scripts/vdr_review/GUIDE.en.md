@@ -546,7 +546,7 @@ With several channels ticked, their sound is mixed in the video, and a short ans
 | Radar / ECDIS | The screens in view, with the time of capture below each |
 | AIS plot | Only without a screen, with a single screen, or where the screens leave a place empty. North up with the own ship in the middle; the radius of the outer ring is written below, vectors are 6 minutes, and the line is the own track of the last half hour |
 | Ship's state | The same as below the play bar, with the bare value of SOG |
-| Transcript | The channels ticked; each line stays for 15 seconds after it ends, at most four at a time |
+| Transcript | The channels ticked; a line stays for up to 15 seconds after it ends, at most four rows at a time. Where there is no room, lines that are over go first |
 | Sound | The channels ticked, with the ears set for them under "Sound"; without enhanced sound and volume |
 
 The video is drawn anew and compressed, to explain what happened. As evidence use the original files, the WAV and the saved radar / ECDIS pictures. It needs Chrome or Edge.

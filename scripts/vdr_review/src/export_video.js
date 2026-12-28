@@ -49,7 +49,16 @@ const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1
 /** A line is on the page when it is heard in the chosen piece; the padding of a neighbour does not count. @param {{ start: number, end: number }} c @param {number} from @param {number} to */
 const within = (c, from, to) => Math.min(c.end, to) - Math.max(c.start, from) > Math.min(.2, (c.end - c.start) / 2);
 /** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string, rows: string[] | null }[]} lines @param {number} t */
-const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t).slice(-LINES);
+const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t);
+/**
+ * Those that have room, each whole: where there are too many rows, the oldest line that is over goes first, then the oldest one.
+ * A line that is too long by itself ends in "…". @param {any[]} lines as linesAt gives them, each with its rows @param {number} t @returns {any[]}
+ */
+function fitting(lines, t) {
+  const kept = [...lines];
+  while (kept.length > 1 && kept.reduce((n, l) => n + l.rows.length, 0) > LINES) kept.splice(Math.max(0, kept.findIndex(l => l.to <= t)), 1);
+  return kept.map(l => l.rows.length > LINES ? { ...l, rows: [...l.rows.slice(0, LINES - 1), l.rows[LINES - 1].slice(0, -1) + '…'] } : l);
+}
 
 /** What was chosen when the button was pressed: the other vessel, the AIS record and the language. A choice made later is for the page only. @typedef {{ other: string, source: string, locale: string }} Shown */
 /**
@@ -263,12 +272,10 @@ function create(deps) {
       if (band) {
         const top = HEIGHT - FOOT - band; ctx.fillStyle = COLOR.panel; ctx.fillRect(0, top, WIDTH, band);
         font(32, true);
-        /** From the top, clear of the controls a player shows over the lower edge; a line that does not fit goes over two rows, the oldest are left out. @type {[string, string, string, boolean][]} */
-        const rows = now.flatMap(l => {
-          const head = fmtDT(Math.round((zero + l.from) * 1000)).slice(11, 19), wide = WIDTH - 2 * PAD - words;
-          // Wrapped once: the page is drawn anew every second.
-          return (l.rows ||= VDRRadarView.wrapText(l.text, wide, s => ctx.measureText(s).width)).map((s, i) => /** @type {[string, string, string, boolean]} */ ([i ? '' : head, i ? '' : l.who, s, l.to > x]));
-        }).slice(-LINES);
+        // Wrapped once: the page is drawn anew every second.
+        for (const l of now) l.rows ||= VDRRadarView.wrapText(l.text, WIDTH - 2 * PAD - words, s => ctx.measureText(s).width);
+        /** From the top, clear of the controls a player shows over the lower edge. @type {[string, string, string, boolean][]} */
+        const rows = fitting(now, x).flatMap(l => l.rows.map((/** @type {string} */ s, /** @type {number} */ i) => [i ? '' : fmtDT(Math.round((zero + l.from) * 1000)).slice(11, 19), i ? '' : l.who, s, l.to > x]));
         rows.forEach(([head, who, said, speaking], i) => {
           const y = top + 12 + (i + .5) * 45;
           font(24, false, MONO); write(head, PAD, y, COLOR.faint);

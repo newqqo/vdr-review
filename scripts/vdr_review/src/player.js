@@ -256,6 +256,8 @@ function create({ element, store, channel, status = () => {}, onUpdate = () => {
   });
   listen('ended', () => {
     if (dead || loading || !current) return;
+    // A repeated piece that ends here has gone back in the same moment: the browser has stopped, but this is no longer the end.
+    if (element.ended === false) { if (desiredPlaying) element.play().catch(e => { if (e.name !== 'AbortError') fail(e); }); return; }
     anchor = current.end;
     if (anchor >= store.duration) { desiredPlaying = false; emit('timeupdate'); emit('pause'); emit('ended'); return; }
     if (desiredPlaying) prepare(anchor, true, 'buffer');
