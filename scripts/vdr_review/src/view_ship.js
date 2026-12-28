@@ -4,7 +4,7 @@
 const VDRShipView = (() => {
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
-const { lastT } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
+const { lastT, written, bearing } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
 // Keep the native calendar and year format. Within one UTC day,
 // finish the stamp using only integral milliseconds (TimeClip).
 const reportPairs = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -58,7 +58,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
     const items = [['pos', labels && tr('now.position'), fix ? tr('conn.at', { value: place, place: tr('fix.' + fix) }) : place, p]];
     for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {
       const r = navSampleAt(nav, k, ms);
-      items.push([k, labels && k.toUpperCase(), r ? r.value.toFixed(1) + (k === 'hdg' || k === 'cog' ? '°' : ' kn') : '—', r]);
+      items.push([k, labels && k.toUpperCase(), r ? k === 'hdg' || k === 'cog' ? bearing(r.value) + '°' : written(r.value) + ' kn' : '—', r]);
     }
     for (const row of shipConning) {
       const x = conningValue(row, ms);

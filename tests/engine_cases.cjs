@@ -132,7 +132,7 @@ const cases = {
   short() {
     const c = V.conningSeries([rec(1, 'c4', 'ERTRC,1,,-33.5,A'), rec(1, 'c4', 'ERTRD,1,,-30.0,A'), rec(2, 'c4', 'ERTRC,1,,12.0,V'), rec(2, 'c4', 'ERTRD,1,,,A'),
       rec(1, 'c5', 'VDVBW,7.5,,A,,,V'), rec(2, 'c5', 'VDVBW,-1.5,0.3,A,6.0,,A'), rec(1, 'c4', 'ERTRC,2,40.0,P,10.0,D,,B')]);
-    return { thruster: c.values.thruster.map(x => [x.t / 1000, x.n, x.kind, x.value ?? null, x.rpm, x.pitch]), log: c.values.speedLog.map(x => [x.water, x.ground]), at: shown(c, 2) };
+    return { thruster: c.values.thruster.map(x => [x.t / 1000, x.n, x.kind, x.value ?? null, x.rpm, x.pitch]), log: c.values.speedLog.map(x => [x.water, x.ground]), at: [1, 2].map(s => shown(c, s)) };
   },
 
   // The list of data streams names what each input is used for; a speed under an identifier leaves a named input in place.
