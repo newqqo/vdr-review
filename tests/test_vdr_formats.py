@@ -1321,7 +1321,7 @@ SHIP = "const {stateOf,reportInfo,reportStamp}=require('" + SRC + "/view_ship.js
 
 def test_sequence_csv_distinguishes_audio_time_across_midnight_and_ignores_filters_for_handoff():
     script = "const SRC=" + json.dumps(SRC) + ";\n" + r"""
-const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js'), VDRReport=require(SRC+'/report.js');
+const VDRI18n=require(SRC+'/i18n_app.js'), VDRNotes=require(SRC+'/view_notes.js'), VDRHeard=require(SRC+'/heard.js'), VDRSpeakers=require(SRC+'/speakers.js'), VDRReport=require(SRC+'/report.js');
 const tr=(k,p)=>VDRI18n.t('appui.'+k,p), {dateTime:fmtDTAt}=require(SRC+'/view_util.js'), fmtDT=ms=>fmtDTAt(ms,TZ);
 const TZ=0, W0=Date.parse('2026-01-02T00:00:01.657Z'), OFS=-2.3, OFS_BASIS='  =SYNTHETIC()';
 const tz=()=>TZ, ofs=()=>OFS, ofsBasis=()=>OFS_BASIS;
@@ -1385,7 +1385,7 @@ console.log(JSON.stringify({all,visible,seqOffset,hidden:[...seqOff],n:seqShown.
 
 
 def test_event_sequence_reuses_instrument_rows_only_for_the_same_window():
-    code = "const VDRHeard=require(" + json.dumps(SRC + "/heard.js") + """);
+    code = "const SRC=" + json.dumps(SRC) + """,VDRHeard=require(SRC+'/heard.js'),VDRSpeakers=require(SRC+'/speakers.js');
 const assert=require('node:assert/strict'),localStorage={getItem:()=>null};
 let OFS=0,markers=[],digitalRows=[],jrcRows=[],eventRows=[];
 const standing=[],reviewStart=()=>W0;

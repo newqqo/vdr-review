@@ -36,6 +36,7 @@ English version below.
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、頻譜轉換、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `case_file.js` | 案件檔的內容：讀進來的檔是否有效、舊版怎麼轉換、覆誦連到哪一句，以及寫出去的文字。只處理資料，可在 Node 測試。 |
+| | `speakers.js` | 轉錄工具分出的講者：讀它的 TXT、和字幕對起來、替同一編號的句子取名，以及兩句併成一句時留下誰。只處理資料，可在 Node 測試。 |
 | | `merge.js` | 兩份案件檔怎麼合成一份：哪些句子相同、誰改過或刪過、設定與事件筆記取哪一邊。只處理資料，可在 Node 測試。 |
 | | `package.js` | 成果包：SHA-256、CRC-32 與 `SHA256SUMS.txt`，以及寫出 WAV 與 ZIP。錄音檔與檔案清單的雜湊、長時間工作中讓出時間給畫面也在這裡。可在 Node 測試。 |
 | | `project.js` | 案件檔存到磁碟；也把前三個檔的函式集合成 `VDRProject`，主頁面的其他模組只用這個名稱。 |
@@ -101,6 +102,7 @@ English version below.
 
 - 一般 WAV 的時間對照（第 1 版）從 `source_start_utc` 連續計時。轉錄用 WAV（第 2 版）的第 0 秒是第一個保留的樣本。`time_map.intervals` 從 `source_start_utc` 起算，以樣本數記錄各段 `[起點, 終點)`。各段長度總和為 `output_samples`，除以 `sample_rate` 得到 WAV 秒數。
 - `srt.js` 把字幕在音檔中的原始秒數保留在 `srt_range`，再換算成相對案件 `t0_utc` 的錄音秒數 `start`、`end`。跨段的句子標記 `timing_review.reason = "srt_join"`。核對匯出紀錄與句子起訖後，才交給 `piece.js` 連聽各段原音。匯出後儲存案件，`extra.transcription_exports` 最多保留最近 100 筆時間對照。
+- 句子的 `srt_speaker` 是轉錄工具寫的講者，記下後不再改；`srt_speaker_group` 是這一句跟著的編號，單獨指定講者後就拿掉。`spk` 和它相同，代表還沒有人指定講者。讀寫這兩欄的規則都在 `speakers.js`。
 - `case_file.js` 可把重複的 `srt_source` 存入第 5 版案件的 `srt_sources`。句子用從 0 開始的 `srt_source_ref` 指向該表，單筆來源仍可直接寫在句子裡。讀取時會還原成 `srt_source`。
 - `heard.js` 的 `draft` 判斷文字是否待確認。`st === 0` 且有 `srt_source`、`srt_source_ref` 或 `origNo` 其中一項就算，無序號的字幕也可能符合。`open` 另外納入起訖待確認（`timing_review`）與覆誦來源待確認（`repetition_review`）。
 - `editor.js` 的 `goReview` 依 `open` 找出目前時段、正在聽的聲道中待確認的句子。「下一句待確認」只定位。「逐句核聽」每句播完即停，改字、選講者或調整起訖後，仍須確認文字才會接著播。一般編輯也可能把 `st` 改成 1，單靠這個值無法證明已聽過原音。
@@ -179,6 +181,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `case_file.js` | What a case file holds: whether a file read in is valid, how older versions are taken over, which line a readback belongs to, and the text that is written. Data only, testable in Node. |
+| | `speakers.js` | The speakers a transcription tool told apart: reads its TXT, matches it with the subtitles, names all lines of a number, and says who stays when two lines become one. Data only, testable in Node. |
 | | `merge.js` | Two case files joined into one: which lines are the same, what either side changed or took out, and whose settings and notes count. Data only, testable in Node. |
 | | `package.js` | The results package: SHA-256, CRC-32 and `SHA256SUMS.txt`, and writing WAV files and the ZIP. The hashes of the recording's files and of its file list, and the pauses that keep the page alive during long work, are here too. Testable in Node. |
 | | `project.js` | Saves the case file to disk, and hands out the functions of the three files above as `VDRProject`, the one name the other modules of the page use. |
@@ -259,6 +262,9 @@ Views are created in the same order as before the split, so event listeners are 
   `timing_review.reason = "srt_join"`. It checks the export record and line endpoints before giving `piece.js`
   the original intervals to play in sequence. Saving the case after export keeps up to the last 100 time
   alignments in `extra.transcription_exports`.
+- `srt_speaker` on a line is the speaker the transcription tool wrote and never changes. `srt_speaker_group` is the
+  number the line follows, removed once the line is given a speaker by itself. If `spk` equals it, nobody has assigned
+  a speaker yet. The rules for both are in `speakers.js`.
 - `case_file.js` can store repeated `srt_source` entries in the version 5 case table `srt_sources`. A line refers to
   the table by a zero-based `srt_source_ref`. Single sources can still appear inline. Loading restores `srt_source`.
 - In `heard.js`, `draft` means the words need confirmation. It requires `st === 0` and at least one of `srt_source`,

@@ -42,6 +42,7 @@ declare const VDRViewUtil: typeof import('../src/view_util.js');
 declare const VDRListen: typeof import('../src/listen.js');
 declare const VDRHeard: typeof import('../src/heard.js');
 declare const VDRLines: typeof import('../src/lines.js');
+declare const VDRSpeakers: typeof import('../src/speakers.js');
 declare const VDRPiece: typeof import('../src/piece.js');
 declare const VDRTyped: typeof import('../src/typed.js');
 declare const VDRWaves: typeof import('../src/waves.js');

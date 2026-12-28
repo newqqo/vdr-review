@@ -120,6 +120,17 @@ const cases = {
       return [Object.values(s).flat().map(c => [c.id, c.repOf || 0, c.repetition_review || null]), told]; };
     return { deleted: after([2]), taken: after([9], 1), self: after([2], 3), none: after([7]) };
   },
+  /** The number that a transcriber gave the speaker, through the edits of a line: speaker, what the transcriber wrote, the number that it follows. */
+  numbered() {
+    const said = { spk: 'M1 講者 1', srt_speaker: 'Guest-1', srt_speaker_group: 'M1 講者 1' }, who = c => [c.spk, c.srt_speaker ?? null, c.srt_speaker_group ?? null], next = numbers();
+    const cut = line(3, 10, 16, '左舵十度。 右滿舵', said), rest = L.split(cut, 5, 13, next);
+    const joined = (a, b) => { const keep = line(1, 10, 12, 'a', a), gone = line(2, 12, 15, 'b', b); L.join(keep, gone, { A1: [keep, gone] }, utc); return who(keep); };
+    const other = { spk: 'M1 講者 2', srt_speaker: 'Guest-2', srt_speaker_group: 'M1 講者 2' }, named = { ...other, spk: '引水人' };
+    const lines = [line(1, 0, 1, 'a', said), line(2, 1, 2, 'b', said)], back = (more, one = more) => { const [key, c, count] = L.undone(lines, [{ ...lines[0], ...one }, { ...lines[1], ...more }]); return [key, c, count ?? null]; };
+    return { split: [who(cut), who(rest)], parts: L.bySentence(line(4, 10, 20, '左舵十度。好。右滿舵右滿舵', said), next).map(who),
+      joined: [joined(said, other), joined(said, named), joined(named, said), joined({ spk: '' }, other), joined(said, { spk: '船長' })],
+      undone: [back({ spk: '船長' }), back({ spk: '船長', text: 'c' }), back({ spk: '船長' }, { text: 'c' })] };
+  },
   undone() {
     const a = line(1, 0, 1, '好'), b = line(2, 1, 2, '左舵'), what = (before, after) => { const [key, c] = L.undone(before, after); return [key, c && c.id, c && c.text]; };
     return {

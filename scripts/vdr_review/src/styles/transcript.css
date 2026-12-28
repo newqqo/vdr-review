@@ -98,6 +98,13 @@ body:not(.editing) .adv{display:none!important}
 .row-menu button{border:0;border-left:4px solid var(--c,transparent);text-align:left;padding:5px 10px;border-radius:4px;background:none;min-height:28px;white-space:nowrap}
 .row-menu .note{padding:3px 10px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
 .row-menu button[aria-checked=true]{font-weight:700;background:#e7f4f3}
+/* Whom the choice is for and the field for a new name stay in sight while the names between them scroll. */
+.row-menu .whom,.row-menu .new{position:sticky;z-index:1;background:var(--paper)}
+.row-menu .whom{top:-4px;display:flex;flex-direction:column;gap:2px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.row-menu .new{bottom:-4px;padding:4px 2px 2px}
+.row-menu:has(.whom){scroll-padding-top:76px}.row-menu:has(.new){scroll-padding-bottom:44px}
+.row-menu .whom button::before{content:'○';margin-right:6px;font-weight:400}.row-menu .whom button[aria-checked=true]::before{content:'●'}
+.row-menu input{box-sizing:border-box;width:100%;min-width:0;padding:4px 10px;border:1px dashed var(--line);border-radius:4px;font:inherit}
 #edlist .empty{padding:28px 10px}
 .edfoot{flex:none;padding:9px 12px 5px;border-top:1px solid var(--grid);display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;position:relative;background:var(--soft);border-radius:0 0 8px 8px}
 #edBackToPlay{position:absolute;right:22px;bottom:calc(100% + 8px);z-index:4;min-height:28px;padding:3px 12px;border-radius:14px;border:1px solid var(--acc);background:var(--paper);color:var(--acc);font-weight:600;box-shadow:0 2px 8px #0002}
@@ -124,7 +131,7 @@ body:not(.editing) .adv{display:none!important}
 #exportMore,.sheet-part{margin-top:12px;border-top:1px solid var(--grid);padding-top:8px}#exportMore>summary{padding:4px 0;font-size:13.5px}#exportMore[open]>summary{margin-bottom:6px}
 .sheet-part input[size="19"]{width:11.8em}
 .sheet-part>h3{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 7px}
-#importOptions>.sheet>.set+.set{border-top:1px solid var(--grid);padding-top:10px}#srtImportPanel{order:1;flex-basis:100%;width:100%}#srtImportPanel h3{margin:0 0 8px;overflow-wrap:anywhere}#srtImportPanel label{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin:6px 0}#srtImportPanel label>span:first-child{flex:0 0 14em}#srtImportPanel label>span:last-child{flex:1 1 15em;min-width:0}#srtImportPanel :is(select,input){max-width:100%}#srtImportPreview{white-space:pre-line}#srtImportPanel p{margin:8px 0 0}#srtImportPanel p:empty{display:none}
+#importOptions>.sheet>.set+.set{border-top:1px solid var(--grid);padding-top:10px}#srtImportPanel{order:1;flex-basis:100%;width:100%}#srtImportPanel h3{margin:0 0 8px;overflow-wrap:anywhere}#srtImportPanel label{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin:6px 0}#srtImportPanel label>span:first-child{flex:0 0 14em}#srtImportPanel label>span:last-child{flex:1 1 15em;min-width:0}#srtImportPanel :is(select,input){max-width:100%}#srtImportPreview{white-space:pre-line}#srtImportPanel p{margin:8px 0 0}#srtImportPanel p:empty{display:none}#srtSpeakersText{margin-left:10px;overflow-wrap:anywhere}
 @container editor (max-width:600px){
  #edpanel>.edhead,.edfoot{padding:6px 8px}
  .edtitle{gap:4px 6px}

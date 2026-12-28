@@ -7,6 +7,8 @@
 const inNode = typeof module !== 'undefined' && module.exports;
 /** @type {typeof import('./case_file.js')} */
 const CASE_FILE = inNode ? require('./case_file.js') : root.VDRCaseFile;
+/** @type {typeof import('./speakers.js')} */
+const SPEAKERS = inNode ? require('./speakers.js') : root.VDRSpeakers;
 const { validateImport, createProject, checkRepetitions, jsonCopy, sameOrder, fail } = CASE_FILE;
 const own = Object.hasOwn;
 const cueTick = seconds => Math.round(seconds * 1000000);
@@ -276,11 +278,12 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       // 0 mine, 1 theirs, 2 each their own way
       const side = i => a[i] === b[i] || b[i] === was[i] ? 0 : a[i] === was[i] ? 1 : 2;
       const words = side(0) === 2 ? !text.trim() ? 1 : !next.text.trim() ? 0 : 2 : side(0);
-      const who = side(2) === 2 ? !cue.spk ? 1 : !next.spk ? 0 : 2 : side(2), when = side(1);
+      // A name counts before a number of the transcriber, and that before nothing.
+      const more = SPEAKERS.rank(next) - SPEAKERS.rank(cue), who = side(2) !== 2 ? side(2) : more ? +(more > 0) : SPEAKERS.rank(cue) < 2 ? 1 : 2, when = side(1);
       if (words === 2 || who === 2 || when === 2 && !(cue.start < next.end && next.start < cue.end)) { apart.add(mine.key + node.key); continue; }
       if (when === 2) clashes.push({ channel: mine.ch, text: words ? next.text : text, current: [cue.start, cue.end], incoming: [next.start, next.end] });
       if (words) cue.text = next.text;
-      if (who) cue.spk = next.spk;
+      if (who) SPEAKERS.take(cue, next);
       if (when === 1) for (const k of ['start', 'end', 'timing_review', 'timing_origin']) if (own(next, k)) cue[k] = next[k]; else delete cue[k];
       const unclear = side(3) === 0 || side(3) === 2 && a[3] > b[3] ? a[3] : b[3], st = Math.max(cue.st, next.st);
       cue.st = unclear;
@@ -333,7 +336,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
   };
   const words = (ch, c) => ch + ' ' + cueTick(c.start) + ' ' + cueTick(c.end) + ' ' + c.text;
   const object = v => v && typeof v === 'object';
-  const rest = c => cueSignature({ ...c, start: 0, end: 0, text: '', spk: '', st: 0, ovl: false, repOf: undefined,
+  const rest = c => cueSignature({ ...c, start: 0, end: 0, text: '', spk: '', srt_speaker: undefined, srt_speaker_group: undefined, st: 0, ovl: false, repOf: undefined,
     repetition_review: undefined, repetition_origin: undefined, timing_origin: undefined,
     // Counted from the start of the period it was read in at.
     timing_review: object(c.timing_review) ? { reason: c.timing_review.reason } : c.timing_review,
@@ -351,7 +354,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
       for (const node of nodes.values()) count(1, node.ch, node.cue);
     }
     const [mine, inHere, inOther] = alike.get(words(channel, cue)) || [];
-    if (inHere !== 1 || inOther !== 1 || here.get(mine.id).taken || mine.spk && cue.spk && mine.spk !== cue.spk || rest(mine) !== rest(cue)) return;
+    if (inHere !== 1 || inOther !== 1 || here.get(mine.id).taken || SPEAKERS.rank(mine) === 2 && SPEAKERS.rank(cue) === 2 && mine.spk !== cue.spk || rest(mine) !== rest(cue)) return;
     return mine;
   }
   // A readback goes with the line that the one it read back was joined into.
@@ -368,7 +371,7 @@ function mergeProjects(current, incoming, { since, plain = [], same = !!since } 
     if (cue.repOf) { const source = place(cue.repOf); if (source) shifted.repOf = source; else delete shifted.repOf; }
     let previous = same || match(ch, shifted);
     if (!previous && (previous = likely(ch, cue))) {
-      const more = [!previous.spk && cue.spk && (previous.spk = cue.spk), !previous.ovl && cue.ovl && (previous.ovl = true),
+      const more = [SPEAKERS.rank(cue) > SPEAKERS.rank(previous) && (SPEAKERS.take(previous, cue), true), !previous.ovl && cue.ovl && (previous.ovl = true),
         previous.repOf == null && shifted.repOf && shifted.repOf !== previous.id && (relinked = true, previous.repOf = shifted.repOf)].some(Boolean);
       if (more) updated++;
     }

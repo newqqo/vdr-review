@@ -145,6 +145,16 @@ def test_lines_that_read_back_one_that_is_gone_follow_it_or_are_marked():
     assert r["self"][0][2] == [3, 0, None] and r["none"][1] == []
 
 
+def test_the_number_of_a_speaker_goes_with_the_words_that_speaker_said():
+    r = case("numbered")
+    one, two = ["M1 講者 1", "Guest-1", "M1 講者 1"], ["M1 講者 2", "Guest-2", "M1 講者 2"]
+    # Split by hand it is still the same speaker; of the parts found in the words only the first is known to be.
+    assert r["split"] == [one, one] and r["parts"] == [one, ["", None, None], ["", None, None]]
+    # Two lines made one: a name counts more than a number, and a number more than nothing; of two numbers the first stays.
+    assert r["joined"] == [one, ["引水人", "Guest-2", "M1 講者 2"], ["引水人", "Guest-2", "M1 講者 2"], two, ["船長", "Guest-1", None]]
+    assert r["undone"] == [["undoneSpeakers", None, 2], ["undone", None, None], ["undone", None, None]]
+
+
 def test_a_step_back_says_what_it_changed_when_that_was_one_line():
     r = case("undone")
     assert (r["added"], r["deleted"]) == (["undoneLine", 2, "左舵"], ["undoneDelete", 2, "左舵"])

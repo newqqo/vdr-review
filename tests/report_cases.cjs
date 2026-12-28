@@ -37,7 +37,7 @@ const cases = {
     const of = (...args) => read(R.check(summary(...args), ['A'])), done = line(1, 1, 2, 'done'), first = {}, open = { ...done, st: 0, origNo: 1 };
     const above = parts => parts.slice(0, parts.indexOf(I.t('report.reference')));
     for (const locale of ['zh-TW', 'en', 'ja', 'zh-CN']) { I.setLocale(locale); first[locale] = [of({ A: [done] }), of({ A: [open, { ...done, id: 2, timing_review: {} }] }), of({ A: [done] }, {}, { unresolved: [2, 4] }), of({ A: [open] }, {}, { unresolved: [3] }), of({ A: [] }),
-      of({ A: [{ ...done, spk: '' }, { ...done, spk: '', text: ' ' }, { ...done, text: '', st: 2 }, { ...open, spk: undefined }] })].map(above); }
+      of({ A: [{ ...done, spk: '' }, { ...done, spk: '', text: ' ' }, { ...done, text: '', st: 2 }, { ...open, spk: undefined }, { ...done, spk: 'A 講者 1', srt_speaker_group: 'A 講者 1' }, { ...done, spk: 'B', srt_speaker_group: 'A 講者 1' }] })].map(above); }
     I.setLocale('en');
     const below = (coverage, ...more) => { const parts = of({ A: [done] }, { coverage, ...more[0] }, ...more.slice(1)); return parts.slice(parts.indexOf('For reference')).filter(p => typeof p === 'string'); };
     return { first, unclear: of({ A: [{ ...done, st: 2 }] })[0], below: [below({}), below({ A: { gaps_s: [], pending_records: 0 } }), below({ A: { gaps_s: [], pending_records: 30 } }), below({ A: { gaps_s: [[1, 2]], pending_records: 0 } })],

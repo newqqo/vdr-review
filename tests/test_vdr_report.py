@@ -121,13 +121,14 @@ def test_the_sheet_prints_on_a4_upright_without_colours():
 
 def test_the_handover_check_first_says_whether_anything_is_open():
     r = case("check")
-    # One sentence for each thing to do. A line that nobody can make out needs no words, one that is to be confirmed needs its speaker as well.
+    # One sentence for each thing to do. A line that nobody can make out needs no words, one that is to be confirmed needs its speaker as
+    # well. The number of a transcriber is no speaker yet.
     assert r["first"]["zh-TW"] == [["可以交了"], ["還有 2 句待確認。"], ["事件筆記第 2, 4 行的日期或時間無法確認。"],
                                    ["還有 1 句待確認。", "事件筆記第 3 行的日期或時間無法確認。"], ["本時段尚無逐字稿。"],
-                                   ["還有 1 句待確認。", "1 句沒有內容。", "3 句未指定講者。"]]
+                                   ["還有 1 句待確認。", "1 句沒有內容。", "4 句未指定講者。"]]
     assert r["first"]["en"] == [["Ready to hand over"], ["Lines still to confirm: 2."], ["Event notes, line 2, 4: the date or time is not clear."],
                                 ["Lines still to confirm: 1.", "Event notes, line 3: the date or time is not clear."], ["No transcript in this period yet."],
-                                ["Lines still to confirm: 1.", "Lines without text: 1.", "Lines without a speaker: 3."]]
+                                ["Lines still to confirm: 1.", "Lines without text: 1.", "Lines without a speaker: 4."]]
     assert all([len(x) for x in texts] == [1, 1, 1, 2, 1, 3] and len({s for x in texts for s in x}) == 8 and "report." not in json.dumps(texts) for texts in r["first"].values())
     # A line nobody can make out is answered, not open.
     assert r["unclear"] == "Ready to hand over"

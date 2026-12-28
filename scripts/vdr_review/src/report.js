@@ -4,6 +4,8 @@
 'use strict';
 const I = typeof module !== 'undefined' && module.exports ? require('./i18n_ui.js') : root.VDRI18n;
 const H = typeof module !== 'undefined' && module.exports ? require('./heard.js') : root.VDRHeard;
+/** @type {typeof import('./speakers.js')} */
+const SPEAKERS = typeof module !== 'undefined' && module.exports ? require('./speakers.js') : root.VDRSpeakers;
 const { eventNotes, leavesRecording } = typeof module !== 'undefined' && module.exports ? require('./review_state.js') : root.ReviewState;
 const messages = {
   title: ['航行資料核聽表','Voyage audio review','航海音声確認表','航行数据核听表'],
@@ -232,7 +234,7 @@ function zipScope(s) {
 function check(s, /** @type {string[]} */ sounds = [], scope = zipScope(s)) {
   const { text: t, locale, project, rows, counts, correction } = s, count = (/** @type {(c: any) => boolean} */ test) => rows.filter(({ c }) => test(c)).length;
   // A line nobody can make out may have no words.
-  const wordless = count(c => !c.text?.trim() && H.mark(c) !== 'unclear'), nameless = count(c => !c.spk);
+  const wordless = count(c => !c.text?.trim() && H.mark(c) !== 'unclear'), nameless = count(c => SPEAKERS.rank(c) < 2);
   const left = [scope.length && t('zipScope'), ...scope, !rows.length && t('empty'), s.pending && t('left', { n: s.pending }),
     wordless && t('noText', { n: wordless }), nameless && t('noSpeaker', { n: nameless }), undated(s)].filter(Boolean);
   const line = (/** @type {string} */ name, /** @type {string} */ value) => '<p><b>' + esc(name) + '</b>　' + esc(value) + '</p>', note = (/** @type {string} */ text) => '<p>' + esc(text) + '</p>';

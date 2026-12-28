@@ -87,7 +87,7 @@ function sameBins(bytes, saved, lo, hi) {
  *   sound: { nearby: (pairs: any, from: number, to: number) => any[], gaps: (ch: string) => Range[], known: (ch: string) => Uint8Array | null, pending: (ch: string) => number },
  *   time: { clock: (t: number) => string, date: (t: number, offset?: number) => string, offset: () => number },
  *   lines: { selected: () => Line | undefined, channel: () => string, heard: (from: number, to: number) => Line[], on: (ch: string, from: number, to: number) => Line[],
- *     open: (line: any) => boolean, color: (speaker: any) => string },
+ *     open: (line: any) => boolean, color: (line: any) => string },
  *   play: { line: (id: number) => void, hear: (ch: string, time: number | null) => void, part: (from: number, to: number) => Promise<void>, inPart: () => boolean, bounded: () => boolean },
  *   edge: { take: () => void, move: (edge: 'start' | 'end', time: number) => void, leave: () => void },
  * }} deps rec: the recording as editor.js was given it. sound: its gaps, what of its loudness is known, how much is still to be read.
@@ -130,7 +130,7 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
       while (until[row] != null && until[row] > c.start) row++;
       until[row] = c.end; row = Math.min(row, 2);
       const x0 = X(c.start), x1 = Math.max(X(c.end), x0 + 4), y = 4 + row * room, h = room - 6;
-      sg.fillStyle = lines.color(c.spk); sg.globalAlpha = lines.open(c) ? 0.6 : 0.95; sg.fillRect(x0, y, x1 - x0, h); sg.globalAlpha = 1;
+      sg.fillStyle = lines.color(c); sg.globalAlpha = lines.open(c) ? 0.6 : 0.95; sg.fillRect(x0, y, x1 - x0, h); sg.globalAlpha = 1;
       if (c.id === chosen) { sg.strokeStyle = tone('#000', 'ink'); sg.lineWidth = 3; sg.strokeRect(x0, y, x1 - x0, h); }
       if (x1 - x0 > 60) { sg.fillStyle = '#fff'; sg.fillText((c.spk || '?') + ' ' + (c.text || '').slice(0, 12), x0 + 4, y + room - 14); }
       placed.push([x0 / W, x1 / W, y / H, (y + h) / H, c.id]);
@@ -281,7 +281,7 @@ function create({ $, rec, esc, sound, time, lines, play, edge }) {
     for (const line of lines.on(ch, a, b)) {
       if (line.end <= a || line.start >= b) continue;
       const x = Math.max(0, X(line.start));
-      g.fillStyle = lines.color(line.spk); g.globalAlpha = line === c ? 0.9 : 0.45;
+      g.fillStyle = lines.color(line); g.globalAlpha = line === c ? 0.9 : 0.45;
       g.fillRect(x, H - 6, Math.min(W, X(line.end)) - x, 5); g.globalAlpha = 1;
     }
     if (c && c.end >= a && c.start <= b) drawEnds(g, c, W, H, X);

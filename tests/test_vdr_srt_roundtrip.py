@@ -57,6 +57,12 @@ async function openSrt(text='1\n00:00:01,125 --> 00:00:02,250\nsynthetic words',
  const bytes=new TextEncoder().encode(text);
  await $('imSrt').onchange({target:{files:[{name,size:bytes.byteLength,arrayBuffer:async()=>bytes.buffer}],value:'selected'}});
 }
+// An SRT and the TXT of the same transcription, as the transcriber gives them: the TXT has the speakers, and no end of a line.
+const madeFile=(name,text)=>{const bytes=new TextEncoder().encode(text);return {name,size:bytes.byteLength,arrayBuffer:async()=>bytes.buffer};};
+const talkSrt=madeFile('talk.srt','1\n00:00:01,000 --> 00:00:02,000\nSteady.\n\n2\n00:00:03,040 --> 00:00:04,000\nSteady, sir.\n\n3\n00:00:05,500 --> 00:00:06,000\nMidships.\n\n4\n00:00:08,000 --> 00:00:09,000\nHm.');
+const talkTxt=madeFile('talk.txt','Transcript\n\n[00:00:01.000] Guest-1: Steady.\n\n[00:00:03.040] Guest-2: Steady, sir.\n\n[00:00:05.500] Guest-1: Midships.\n\n[00:00:08.000] Unknown: Hm.\n');
+const openFiles=(...files)=>$('imSrt').onchange({target:{files,value:'selected'}}),addTxt=file=>field('srtSpeakersFile').onchange({target:{files:[file],value:'selected'}});
+const speakersNow=()=>editor.state().A1.map(c=>[c.spk,c.srt_speaker??null,c.srt_speaker_group??null]);
 const receipt=RECEIPT;
 """.replace("RECEIPT", json.dumps(RECEIPT))
     return run_node("const SRC=" + json.dumps(SRC) + ";\n" + harness + helper + code)
@@ -169,6 +175,95 @@ def test_the_preview_counts_the_whole_case_and_says_that_notes_stay_text():
 """)
     assert "全案" not in result["plain"] and "註記" not in result["plain"]
     assert "全案 A1 已有 1 句" in result["marked"] and "〔聽不清楚〕等註記會留在文字裡" in result["marked"]
+
+
+ONE, TWO = ["A1 講者 1", "Guest-1", "A1 講者 1"], ["A1 講者 2", "Guest-2", "A1 講者 2"]
+NOBODY = ["", None, None]
+
+
+def test_the_speakers_of_a_txt_chosen_with_its_srt_come_onto_the_lines():
+    result = ui(r"""
+(async()=>{
+ await openFiles(talkTxt,talkSrt);const seen=[field('srtImportPreview').textContent,field('srtSpeakersText').textContent];
+ field('srtImportApply').onclick();const all=editor.state().A1;
+ console.log(JSON.stringify({seen,now:speakersNow(),st:all.map(c=>c.st),source:all[0].srt_source,shared:new Set(all.map(c=>c.srt_source)).size,spks:$('spkbar').innerHTML,alerts}));
+})();
+""")
+    assert "3 句有講者編號，共 2 位" in result["seen"][0] and result["seen"][1] == "talk.txt"
+    assert result["now"] == [ONE, TWO, ONE, NOBODY] and result["st"] == [0] * 4 and result["alerts"] == []
+    # Where they came from is kept beside the subtitles, and a number is not added to the list of speakers.
+    speakers = result["source"]["speakers"]
+    assert (result["source"]["file"], speakers["file"], len(speakers["sha256"]), speakers["bytes"] > 100) == ("talk.srt", "talk.txt", 64, True)
+    assert speakers["sha256"] != result["source"]["srt_sha256"] and result["shared"] == 1
+    assert "船長" in result["spks"] and "A1" not in result["spks"]
+
+
+def test_a_txt_alone_goes_to_the_subtitles_read_in_before_and_leaves_a_name_alone():
+    result = ui(r"""
+(async()=>{
+ await openFiles(talkTxt);const first=alerts.splice(0);
+ await openFiles(talkSrt);field('srtImportApply').onclick();const bare=speakersNow();
+ editor.state().A1[2].spk='Captain';editor.changed();
+ await openFiles(talkTxt);const after=speakersNow(),said=$('edsave').textContent,files=editor.state().A1.map(c=>c.srt_source.speakers?.file??null);
+ await openFiles(talkTxt);const again=alerts.splice(0);
+ await openFiles(madeFile('other.txt','[00:00:01.000] Guest-1: Something else.'));const other=alerts.splice(0);
+ $('edundo').onclick();
+ console.log(JSON.stringify({first,bare,after,said,files,again,other,back:speakersNow(),undone:$('edsave').textContent}));
+})();
+""")
+    assert result["first"] == result["other"] == ["這個 TXT 和已匯入的字幕對不起來，請連同同一次轉錄的 SRT 一起選"]
+    assert result["bare"] == [NOBODY] * 4
+    assert result["after"] == [ONE, TWO, ["Captain", "Guest-1", None], NOBODY] and result["files"] == ["talk.txt"] * 3 + [None]
+    assert result["said"] == "A1 有 3 句標上講者編號，點編號可以整組取名" and result["again"] == ["這份 TXT 的講者編號已經標上了"]
+    assert result["back"] == [NOBODY, NOBODY, ["Captain", None, None], NOBODY] and result["undone"] == "已復原 2 句的講者"
+
+
+def test_a_txt_of_something_else_is_named_and_left_out_while_its_srt_can_be_imported():
+    result = ui(r"""
+(async()=>{
+ const seen=[],note=()=>seen.push([field('srtSpeakersText').textContent,/(\d+) 句有講者編號/.exec(field('srtImportPreview').textContent)?.[1]??null,field('srtImportApply').disabled]);
+ await openFiles(talkSrt,madeFile('foreign.txt','[00:00:02.000] Guest-1: a\n[00:00:04.000] Guest-2: b\n[00:00:07.000] Guest-3: c'));note();
+ await addTxt(talkTxt);note();
+ await addTxt(madeFile('plain.txt','[00:00:01.000] Steady.\n[00:00:03.040] Steady, sir.'));note();
+ field('srtImportApply').onclick();const now=speakersNow(),source=editor.state().A1[0].srt_source.speakers??null;
+ await openFiles(talkSrt,talkSrt);const twice=alerts.splice(0),shut=$('imSrtBtn').adjacent.hidden;
+ await openFiles(talkSrt);const empty=field('srtSpeakersText').textContent;
+ console.log(JSON.stringify({seen,now,source,twice,shut,empty,count:editor.state().A1.length}));
+})();
+""")
+    assert result["seen"] == [["foreign.txt：和這份 SRT 不是同一次轉錄，沒有採用", None, False], ["talk.txt", "3", False],
+                              ["plain.txt：TXT 裡讀不到講者。每句要像「[00:00:03.960] Guest-1: 內容」", None, False]]
+    assert result["now"] == [NOBODY] * 4 and result["source"] is None
+    assert result["twice"] == ["SRT 未匯入，目前核聽內容保留不變：一次匯入一份 SRT，可以連同它的 TXT 一起選"] and result["shut"]
+    assert result["empty"] == "" and result["count"] == 4
+
+
+def test_the_numbers_of_a_second_transcription_on_a_channel_are_other_people():
+    result = ui(r"""
+(async()=>{
+ await openFiles(talkSrt,talkTxt);field('srtImportApply').onclick();
+ const later=[8,9].map(n=>madeFile('later.'+(n===8?'srt':'txt'),n===8?'1\n00:01:00,000 --> 00:01:02,000\nLet go aft.':'[00:01:00.000] Guest-1: Let go aft.'));
+ await openFiles(...later);field('srtImportApply').onclick();
+ console.log(JSON.stringify([speakersNow(),alerts]));
+})();
+""")
+    assert result == [[ONE, TWO, ONE, NOBODY, ["A1 講者 1 (2)", "Guest-1", "A1 講者 1 (2)"]], []]
+
+
+def test_a_real_name_in_the_txt_is_used_as_it_is_and_joins_the_list():
+    result = ui(r"""
+(async()=>{
+ const names=()=>[...$('spkbar').innerHTML.matchAll(/data-spk="([^"]+)"/g)].map(m=>m[1]),before=names();
+ await openFiles(talkSrt,madeFile('named.txt','[00:00:01.000] vts: Steady.\n[00:00:03.040] Bosun: Steady, sir.\n[00:00:05.500] Bosun: Midships.\n[00:00:08.000] Guest-3: Hm.'));
+ field('srtImportApply').onclick();const both=speakersNow(),listed=names().slice(before.length);$('edundo').onclick();
+ await openFiles(talkSrt);field('srtImportApply').onclick();await openFiles(madeFile('later.txt','[00:00:01.000] VTS: Steady.\n[00:00:03.040] Second pilot: Steady, sir.\n[00:00:05.500] Bosun: Midships.'));
+ console.log(JSON.stringify({both,listed,later:speakersNow(),after:names().slice(before.length),alerts}));
+})();
+""")
+    # Written in other letters, it is the speaker of the list all the same.
+    assert result["both"] == [["VTS", "vts", "A1 vts"], ["Bosun", "Bosun", "A1 Bosun"], ["Bosun", "Bosun", "A1 Bosun"], ["A1 講者 3", "Guest-3", "A1 講者 3"]]
+    assert result["listed"] == ["Bosun"] and result["after"] == ["Bosun", "Second pilot"] and result["alerts"] == []
+    assert result["later"] == [["VTS", "VTS", "A1 VTS"], ["Second pilot", "Second pilot", "A1 Second pilot"], ["Bosun", "Bosun", "A1 Bosun"], NOBODY]
 
 
 def test_cancelling_during_srt_hashing_cannot_reopen_preview_or_import_anything():

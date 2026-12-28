@@ -260,7 +260,7 @@
    <button type="button" id="exportAsr" class="pbtn" aria-describedby="exportAsrHelp" data-i18n="ui.exportAsr">轉錄用 WAV（ZIP）</button><span class="note" id="exportAsrHelp" data-i18n="ui.exportAsrHelp">轉錄用 WAV 會略過長靜音。請保留 JSON，匯回同名 SRT 時還原時間。</span></div></div></details>
   </div></div></details>
   <details id="importOptions"><summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 12h5m3 0h4M6 16h2m3 0h7"/></svg><span data-i18n="ui.import">匯入</span></summary><div class="sheet">
-   <div class="set"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import">匯入 SRT</button><input type="file" id="imSrt" accept=".srt" hidden><button type="button" id="imSugBtn" class="pbtn" data-i18n="ui.importSpeakerSuggestions">匯入講者建議（聲紋）</button><input type="file" id="imSug" accept=".json" hidden></div>
+   <div class="set"><button id="imSrtBtn" class="pbtn" data-i18n="srt.import" data-i18n-title="editor.srtImportHint" title="可以連同講者編號的 TXT 一起選；TXT 也可以之後再補">匯入 SRT</button><input type="file" id="imSrt" accept=".srt,.txt" multiple hidden><button type="button" id="imSugBtn" class="pbtn" data-i18n="ui.importSpeakerSuggestions">匯入講者建議（聲紋）</button><input type="file" id="imSug" accept=".json" hidden></div>
    <div class="set"><button id="edreset" data-i18n="ui.clearChannel">清空本聲道全部句子</button><button id="edclearcache" data-i18n="ui.clearThisCache">清除本案的瀏覽器暫存</button></div>
   </div></details>
   <p id="keyHints"><span><kbd>Enter</kbd> <span data-i18n="ui.keyNote">記下</span></span><span><kbd>Esc</kbd> <span data-i18n="ui.keyPlay">播放／暫停</span></span><span><kbd>Alt+←</kbd> <span data-i18n="ui.keyBack">倒回 3 秒</span></span></p>

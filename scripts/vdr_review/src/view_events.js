@@ -277,7 +277,7 @@ function create(deps) {
     for (const ch of Object.keys(cues).sort()) for (const c of cues[ch] || []) {
       if (!c.text && !c.spk && !VDRHeard.mark(c)) continue;
       rows.push({ t: Math.round(W0 + (ofs() + c.start) * 1000), recordingMs: Math.round(W0 + c.start * 1000),
-        group: 'cue', origin: 'cue', source: ch, cells: () => [[ch, c.spk].filter(Boolean).join(' '), c.text || '', '', VDRHeard.mark(c) && VDRI18n.t('review.' + VDRHeard.mark(c))] });
+        group: 'cue', origin: 'cue', source: ch, cells: () => [VDRSpeakers.onChannel(ch, c), c.text || '', '', VDRHeard.mark(c) && VDRI18n.t('review.' + VDRHeard.mark(c))] });
     }
     for (const [, , label, note] of noteMarkers()) rows.push({ t: Math.round(note.t), recordingMs: note.recordingMs,
       group: 'note', origin: note.recordingMs == null ? 'fixedNote' : 'audioNote', line: note.line, cells: () => [tr('seq.noteItem'), label, ''] });
