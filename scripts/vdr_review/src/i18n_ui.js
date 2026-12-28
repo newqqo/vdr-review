@@ -76,7 +76,7 @@ const rows={
  'ui.reviewConfirm':['確認本句 ↵','Confirm line ↵','この文を確認 ↵','确认本句 ↵'],
  'ui.reviewReplay':['↺ 重聽本句','↺ Replay line','↺ もう一度','↺ 重听本句'],
  'ui.nextReview':['下一句待確認','Next to confirm','次の要確認','下一句待确认'],
- 'ui.nextReviewHelp':['暫停並跳到本聲道下一句待確認的句子','Pause and go to the next line to confirm on this channel','一時停止してこのチャンネルの次の要確認の文に移動','暂停并跳到本声道下一句待确认的句子'],
+ 'ui.nextReviewHelp':['暫停並跳到下一句待確認的句子','Pause and go to the next line to confirm','一時停止して次の要確認の文に移動','暂停并跳到下一句待确认的句子'],
  'ui.reviewHandoff':['交接檢查','Handover check','引き継ぎ確認','交接检查'],
  'ui.reviewFor':['交出去之前，看還有什麼沒處理','What is still open before you hand it over','渡す前に、残っている作業を確認','交出去之前，看还有什么没处理'],
  'ui.exportCancel':['取消匯出','Cancel export','書き出しをキャンセル','取消导出'],

@@ -99,10 +99,10 @@ function bySentence(c, nextId) {
 /**
  * A line for each stretch of sound of at least 0.2 s, 0.15 s of silence apart, from a little before the line to a little after it but
  * not into its neighbours. The sentences go to them in turn, what is left over to the last.
- * @param {Line} c @param {Line[]} others @param {Sound} sound @param {() => number} nextId
+ * @param {Line} c @param {Line[]} others @param {Sound} sound @param {number} end the end of the period @param {() => number} nextId
  * @returns {{ count: number, sentences: number, lines: Line[] | null }} no lines when there is only one stretch
  */
-function bySound(c, others, { env, rate }, nextId) {
+function bySound(c, others, { env, rate }, end, nextId) {
   const before = others.reduce((m, o) => o.end <= c.start + 0.05 ? Math.max(m, o.end) : m, c.start - 0.6);
   const after = others.reduce((m, o) => o.start >= c.end - 0.05 ? Math.min(m, o.start) : m, c.end + 0.8);
   const to = Math.min(env.length - 1, Math.ceil(after * rate)), pause = Math.round(0.15 * rate), least = Math.round(0.2 * rate);
@@ -117,7 +117,7 @@ function bySound(c, others, { env, rate }, nextId) {
   close();
   const said = sentences(c.text || '');
   if (found.length < 2) return { count: found.length, sentences: said.length, lines: null };
-  const lines = found.map(([a, b], k) => partOf(c, k, nextId, { start: Math.max(0, a / rate - 0.1), end: (b + 1) / rate + 0.15, text: '', ovl: false }));
+  const lines = found.map(([a, b], k) => partOf(c, k, nextId, { start: Math.max(0, a / rate - 0.1), end: Math.min(end, (b + 1) / rate + 0.15), text: '', ovl: false }));
   said.forEach((x, k) => { const line = lines[Math.min(k, lines.length - 1)]; line.text = asOne(line.text, x); });
   return { count: found.length, sentences: said.length, lines };
 }
@@ -208,6 +208,7 @@ function join(keep, gone, state, utc) {
   keep.spk ||= gone.spk;
   if (gone.ovl) keep.ovl = true;
   if (!keep.repOf && gone.repOf && !readChain(state, gone.repOf).has(keep.id)) keep.repOf = gone.repOf;
+  if (gone.repetition_review) keep.repetition_review ??= gone.repetition_review;   // still to be looked at
   if (gone.orig && gone.orig !== keep.orig) keep.orig = (keep.orig ? keep.orig + ' ｜ ' : '') + gone.orig;
 }
 /**

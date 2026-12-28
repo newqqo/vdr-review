@@ -47,7 +47,7 @@ const cases = {
   // With nothing typed there is no sheet, neither from "Export" nor from the check; a line without words is nothing. One that is still being typed is on it.
   async nothing() {
     const press = async (id, more) => { const p = page(more); await p.$(id).onclick(); return [p.files.length, ...p.since()]; }, blank = line(1, 1, 2, ' ');
-    return { none: await press('exSheet'), check: await press('exReport'), blank: await press('exSheet', { A1: [blank] }), typing: await press('exSheet', { typing: line(2, 3, 4, 'Hard port') }), unclear: await press('exSheet', { A1: [{ ...blank, st: 2 }] }) };
+    return { none: await press('exSheet'), check: await press('exReport'), srt: [await press('exSrt'), await press('exSrt', { typing: line(2, 3, 4, 'Hard port') })], blank: await press('exSheet', { A1: [blank] }), typing: await press('exSheet', { typing: line(2, 3, 4, 'Hard port') }), unclear: await press('exSheet', { A1: [{ ...blank, st: 2 }] }) };
   },
   // The time of the accident stands on the sheet, also on the one in the package, and in no other file of it.
   async accident() {
