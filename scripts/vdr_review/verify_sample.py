@@ -862,8 +862,8 @@ def check_find(page, t0: int) -> list:
     page.locator("#toolDock [data-tab=conning]").click()
     page.locator("#movePick option[value=step3]").wait_for(state="attached")  # filled when the panel opens
     options = page.locator("#movePick option").all_text_contents()
-    assert options[1] == "全部俥鐘檔位（2）", options
-    assert "任何倒俥（0）" in options and "半速前進 HALF AHEAD（1）" in options and "右舵 15° 以上（1）" in options and "左舵 10° 以上（0）" in options, options
+    assert options[1] == "全部俥鐘檔位（2 處）", options
+    assert "任何倒俥（0 處）" in options and "半速前進 HALF AHEAD（1 處）" in options and "右舵 15° 以上（1 處）" in options and "左舵 10° 以上（0 處）" in options, options
     page.locator("#movePick").select_option("step3")
     assert "指令，1.5 秒後回應" in page.locator("#moveList li").inner_text() and not page.locator("#movesMissing").is_visible()
     # To the millisecond: typed as it stands, the time shows the same report as a click on it.

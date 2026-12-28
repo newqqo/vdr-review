@@ -9,7 +9,7 @@ const VDRDigitalView = (() => {
  */
 function create(deps) {
   const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, reviewStart, reviewEnd, tNow, queryMs, seekReport } = deps;
-  const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, wholeSecond, signed } = VDRViewUtil;
+  const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, wholeSecond, signed, ago } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // Changes in the window: all, those that count as events, and those listed now (the events, or every change of the chosen input).
   let windowRows = [], digitalRows = [], listed = [], digitalCur = -2, digitalNowBody = null, digitalNowLast = '', digitalText = null, analogBody = null, analogLast = '';
@@ -86,7 +86,7 @@ function create(deps) {
       const x = a.samples[lastT(a.samples, ms)], age = x ? Math.round((ms - x.t) / 1000) : 0;
       return '<tr' + (x ? ' title="' + esc(tr('digital.analogAt', { id: a.id, time: fmtClock(x.t / 1000) })) + '"' : '') + '><td>' + esc([a.category, a.name || tr('digital.analogInput', { id: a.id })].filter(Boolean).join('｜')) + '</td><td>' + (!x ? '—' : x.value != null ? '<b>' + esc(analogValue(a, x)) + '</b>'
         : '<span class="' + (a.scaled ? 'warn' : 'note') + '">' + esc(tr(a.scaled ? 'digital.outOfRange' : 'digital.noScale')) + '</span>') + '</td><td>'
-        + (x ? esc(a.rawUnit ? minus(x.raw.toFixed(2)) + ' ' + a.rawUnit : String(x.raw)) + (age > 10 ? ' <span class="note">' + esc(tr('conn.age', { seconds: age })) + '</span>' : '') : '') + '</td></tr>';
+        + (x ? esc(a.rawUnit ? minus(x.raw.toFixed(2)) + ' ' + a.rawUnit : String(x.raw)) + (age > 10 ? ' <span class="note">' + esc(ago(ms - x.t, tr)) + '</span>' : '') : '') + '</td></tr>';
     }).join('');
     function digitalHTML() {
       digitalCur = -2;

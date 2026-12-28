@@ -6,7 +6,7 @@
 const VDRConningView = (() => {
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
-const { lastT, written, bearing, toSide, signed, sourceNames, paired, telegraphKey } = node ? require('./view_util.js') : VDRViewUtil;
+const { lastT, written, bearing, toSide, signed, sourceNames, paired, telegraphKey, ago } = node ? require('./view_util.js') : VDRViewUtil;
 /**
  * The rows of the panel, each with its label and its value at a moment, and the words for codes and pumps. Needs no page.
  * @param {Record<string, any[]>} CV the values of conning.js by kind
@@ -32,10 +32,10 @@ function rowsOf(CV, { tr, sourceLabel }) {
   }
   const latest = (list, ms) => list?.[lastT(list, ms)] ?? null;
   const ended = (x, ms) => x?.lost <= ms;   // its instrument has said since that it has no valid value
-  const agedValue = (value, report, ms, limit = 10) => {
-    const seconds = report && !ended(report, ms) && Math.round((ms - report.t) / 1000);
-    return seconds > limit ? value + ' ' + tr('conn.age', { seconds }) : value;
-  };
+  // The age of a report as the exports write it. The screen passes its own words for it (ago, view_util.js) to every value it asks for.
+  const inSeconds = (age, tr) => tr('conn.age', { seconds: Math.round(age / 1000) });
+  const agedValue = (value, report, ms, words, limit = 10) =>
+    report && !ended(report, ms) && Math.round((ms - report.t) / 1000) > limit ? value + ' ' + words(ms - report.t, tr) : value;
   /** One instrument at a moment: its latest report in words, "—" once it has said that it has none, null before the first. */
   const held = (list, text, limit) => ms => { const x = latest(list, ms); return x && [x, ended(x, ms) ? '—' : text(x), limit]; };
   const side = (v, unit) => v == null ? '—' : toSide(tr, v, unit);
@@ -57,12 +57,12 @@ function rowsOf(CV, { tr, sourceLabel }) {
   const rudders = [...byInstrument(CV.rudder, x => x.port + '|' + x.talker).values()]
     .sort((a, b) => (a[0].port + '|' + a[0].talker).localeCompare(b[0].port + '|' + b[0].talker, 'en', { numeric: true })).map(reports => ({ which: () => rudderName(reports[0]), value: held(reports, rudderText(reports)) }));
   /** Every one of `each` with its source and age in one value. `brief`: the strip under the player has room for the values only; its tooltip and the panel name the sources. */
-  const everyOne = (each, brief = false) => ms => {
-    const xs = each.map(({ which, value }) => ({ which, v: value(ms) })).filter(x => x.v);
+  const everyOne = (each, brief = false) => (ms, words) => {
+    const xs = each.map(({ which, value }) => ({ which, v: value(ms, words) })).filter(x => x.v);
     if (!xs.length) return null;
     const reports = xs.map(x => x.v[0]);
-    return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ which, v }) => agedValue(at(v[1], which()), v[0], ms, v[2])).join(' · '), Infinity, reports,
-      ...(brief ? [xs.map(({ v }) => agedValue(v[1], v[0], ms, v[2])).join(' · ')] : [])];
+    return [reports.reduce((a, b) => (a.t > b.t ? a : b)), xs.map(({ which, v }) => agedValue(at(v[1], which()), v[0], ms, words, v[2])).join(' · '), Infinity, reports,
+      ...(brief ? [xs.map(({ v }) => agedValue(v[1], v[0], ms, words, v[2])).join(' · ')] : [])];
   };
   if (rudders.length) conningRow('rudder', rudders.length < 2 ? fromInput('conn.row.rudder', CV.rudder) : () => tr('conn.row.rudder'), rudders.length < 2 ? rudders[0].value : everyOne(rudders, true));
   if (rudders.length > 1) conningRows.at(-1).each = rudders;
@@ -103,10 +103,10 @@ function rowsOf(CV, { tr, sourceLabel }) {
     const signals = byInstrument(telegrams.get(bell(k)), x => x.order);
     const two = telegraphs.some(y => y !== k && y.port === k.port && y.engine === k.engine && y.place === k.place);
     const which = () => [manyPorts ? k.port : '', k.engine || !manyPorts && telegraphs.some(y => y.engine !== k.engine) ? tr('conn.engine', { number: k.engine }) : '', two ? k.talker : '', coded('loc', k.place)].filter(Boolean).join(tr('conn.sep'));
-    conningRow('telegraph' + bell(k), () => which() ? tr('conn.row.telegraphOf', { which: which() }) : tr('conn.row.telegraph'), (ms) => {
+    conningRow('telegraph' + bell(k), () => which() ? tr('conn.row.telegraphOf', { which: which() }) : tr('conn.row.telegraph'), (ms, words) => {
       const o = latest(signals.get('O'), ms), a = latest(signals.get('A'), ms);
       if (!o && !a) return null;
-      const order = agedValue(lever(o), o, ms, 120), answer = agedValue(lever(a), a, ms, 120);
+      const order = agedValue(lever(o), o, ms, words, 120), answer = agedValue(lever(a), a, ms, words, 120);
       // A report can itself lack a lever position. Only a missing report gets "no record".
       const together = orderAnswerShown(order, answer);
       let shown = together;
@@ -125,10 +125,10 @@ function rowsOf(CV, { tr, sourceLabel }) {
   const thrusterKey = paired(CV.thruster, x => String(x.n), x => x.kind, x => x.port + '|' + x.talker), thrusterName = sourceNames(CV.thruster, sourceLabel);
   for (const [id, reports] of [...byInstrument(CV.thruster, thrusterKey)].sort((a, b) => a[1][0].n - b[1][0].n || a[0].localeCompare(b[0], 'en', { numeric: true }))) {
     const signals = byInstrument(reports, x => x.kind), label = () => tr('conn.row.thruster', { number: reports[0].n });
-    conningRow('thruster' + id, () => id === String(reports[0].n) ? label() : tr('conn.of', { label: label(), which: thrusterName(reports[0]) }), (ms) => {
+    conningRow('thruster' + id, () => id === String(reports[0].n) ? label() : tr('conn.of', { label: label(), which: thrusterName(reports[0]) }), (ms, words) => {
       const [o, r] = ['order', 'response'].map(kind => latest(signals.get(kind), ms)).map(x => ended(x, ms) ? null : x);
       if (!o && !r) return null;
-      const order = agedValue(at(thrust(o), o && coded('loc', o.loc)), o, ms), answer = agedValue(thrust(r), r, ms);
+      const order = agedValue(at(thrust(o), o && coded('loc', o.loc)), o, ms, words), answer = agedValue(thrust(r), r, ms, words);
       return [o && r ? (o.t > r.t ? o : r) : o || r, orderAnswer(order, answer), Infinity, undefined, orderAnswerShown(order, answer)]; });
   }
   // 轉速（RPM）與推進遙控指令（PRC）：每個來源、每部主機或軸各一列；只有一列且編號 0 時不另註編號。同一個輸入有兩台送同一個編號時，再依發送端代碼分開。
@@ -157,9 +157,9 @@ function rowsOf(CV, { tr, sourceLabel }) {
   if (CV.rot?.length) instrumentRows('rot', () => tr('conn.row.rot'), CV.rot, list => held(list, x => side(x.rot, tr('conn.perMinute'))));
   /** The latest report of every reference in the list, in this order, as far as its instrument still has a value. */
   const eachRef = (list, refs, text) => { const index = byInstrument(list, x => x.ref), rows = refs.filter(ref => index.has(ref)).map(ref => index.get(ref));
-    return ms => {
+    return (ms, words) => {
       const all = rows.map(l => latest(l, ms)).filter(Boolean);
-      return all.length ? [all.reduce((a, b) => (a.t > b.t ? a : b)), all.filter(x => !ended(x, ms)).map(x => agedValue(text(x), x, ms)).join(' · ') || '—', Infinity] : null;
+      return all.length ? [all.reduce((a, b) => (a.t > b.t ? a : b)), all.filter(x => !ended(x, ms)).map(x => agedValue(text(x), x, ms, words)).join(' · ') || '—', Infinity] : null;
     }; };
   if (CV.wind?.length) instrumentRows('wind', () => tr('conn.row.wind'), CV.wind, list => eachRef(list, ['R', 'T', 'N'],
     x => tr('conn.wind.' + x.ref, { angle: deg3(x.angle), speed: x.speed.toFixed(1) + ' ' + coded('unit', x.unit) })), x => x.ref);
@@ -187,11 +187,11 @@ function rowsOf(CV, { tr, sourceLabel }) {
   detailRows('distanceLog', CV.distanceLog, x => [x.port, x.talker].join('|'), logName(CV.distanceLog, 'conn.row.distanceLog'),
     () => x => tr('conn.distanceLog', { water: x.water, waterReset: x.waterReset, ground: x.ground, groundReset: x.groundReset }));
   // 最近一筆的數值與「幾秒前」（超過該列的期限才註明）；沒有資料回 null。
-  const conningValue = (row, ms) => {
-    const v = row.value(ms);
+  const conningValue = (row, ms, words = inSeconds) => {
+    const v = row.value(ms, words);
     if (!v) return null;
-    const age = ended(v[0], ms) ? 0 : Math.round((ms - v[0].t) / 1000);
-    return { report: v[3] || v[0], text: v[1], shown: v[4] || v[1], together: v[5], age: age > (v[2] || 10) ? tr('conn.age', { seconds: age }) : '' };
+    const age = ended(v[0], ms) ? 0 : ms - v[0].t;
+    return { report: v[3] || v[0], text: v[1], shown: v[4] || v[1], together: v[5], age: Math.round(age / 1000) > (v[2] || 10) ? words(age, tr) : '' };
   };
   // 兩個來源同時送同一種資料時，面板各列一列。
   const panelRows = conningRows.flatMap(row => row.each ? row.each.map(({ which, value }) => ({ ...row, label: () => tr('conn.of', { label: row.label(), which: which() }), value })) : [row]);
@@ -206,7 +206,7 @@ function create(deps) {
   const CV = S.conning?.values || {}, { rows: conningRows, panelRows, value: conningValue, coded, pumpText } = rowsOf(CV, deps);
   function conningHTML(ms) {
     return panelRows.map((row) => {
-      const v = conningValue(row, ms), bell = row.key.startsWith('telegraph');
+      const v = conningValue(row, ms, ago), bell = row.key.startsWith('telegraph');
       const value = v ? esc(v.shown) + (v.age ? ' <span class="note">' + esc(v.age) + '</span>' : '') : bell ? esc(tr('conn.noRecord')) : '—';
       return '<div class="row"' + (bell ? ' data-k="' + esc(row.key) + '"' : '') + '><div class="k">' + esc(row.label()) + '</div><div>' + value + '</div></div>';
     }).join('');

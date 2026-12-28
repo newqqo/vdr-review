@@ -4,7 +4,7 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { written, toSide, signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { written, toSide, signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -275,7 +275,7 @@
   function readout(list, ms, tr, gap = '　') {
     return list.map(lane => lane.title() + gap + lane.series.map(s => {
       const at = valueAt(s, ms);
-      const text = at ? lane.text(at.value) + (at.age ? ' ' + tr('conn.age', { seconds: Math.round(at.age / 1000) }) : '') : '—';
+      const text = at ? lane.text(at.value) + (at.age ? ' ' + ago(at.age, tr) : '') : '—';
       return namesLines(lane) ? s.label() + ' ' + text : text;
     }).join(gap));
   }

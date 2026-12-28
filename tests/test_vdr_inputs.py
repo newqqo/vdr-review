@@ -150,7 +150,7 @@ def test_the_panel_shows_state_value_and_what_is_not_known():
                           "analog": "SHAFT SPEED|50.0 R/MIN|1500|\nTANK|沒有換算設定|700|\n"}
     assert r["late"]["now"].startswith("NFU PORT|PUSHED|00000011|1|\n") and r["late"]["analog"].startswith("SHAFT SPEED|超出範圍|4095|\n")
     # After a minute without a report the last state is not carried on.
-    assert r["ended"]["now"] == "NFU PORT|—|00000030 之後沒有回報|1|\nPANEL|—|00000030 之後沒有回報||\n" and "（170 秒前）" in r["ended"]["analog"]
+    assert r["ended"]["now"] == "NFU PORT|—|00000030 之後沒有回報|1|\nPANEL|—|00000030 之後沒有回報||\n" and "（2 分 50 秒前）" in r["ended"]["analog"]
     assert "數位輸入 2 個；載入時段內 1 個有變化，共 1 次" in r["all"]
     assert r["rows"] == [["NFU PORT", "", "RELEASED → ", "PUSHED"]] and (r["origin"], r["source"]) == ("contact", "XDR 0101")
 
@@ -158,5 +158,5 @@ def test_the_panel_shows_state_value_and_what_is_not_known():
 def test_furuno_states_still_hold_until_the_next_record():
     r = case("furuno")
     assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|2|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}
-    assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|2|\n" and "(470 s old)" in r["late"]["analog"]
+    assert r["late"]["now"] == "FIRE｜ZONE 1|Opened|00000020|2|\n" and "(7 min 50 s old)" in r["late"]["analog"]
     assert "2 changes in total" in r["all"] and (r["origin"], r["source"]) == ("digital", "Digital 1")

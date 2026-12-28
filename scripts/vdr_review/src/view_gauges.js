@@ -6,7 +6,7 @@
   'use strict';
   /** The text rows state the age of a value after 10 s, and of a telegraph after 2 minutes. The pictures use the same limits. */
   const FRESH = 10000, HOLD = 120000;
-  const { toSide, signed, helm, sourceNames, telegraphKey } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { toSide, signed, helm, sourceNames, telegraphKey, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Telegraph lever codes of ETL (IEC 61162-1), from the top of the ladder to the bottom. */
   const STEPS = ['05', '04', '03', '02', '01', '00', '11', '12', '13', '14', '15'];
   /** Full scale of a rudder bar in degrees: the smallest that holds every angle of the recording. */
@@ -41,7 +41,7 @@
     /** The latest report at or before ms, unless its instrument has said since that it has no valid value, and how old it is once that has to be said. @param {any[] | undefined} list @param {number} ms @param {number} limit */
     function now(list, ms, limit = FRESH) {
       const x = list?.[lastT(list, ms)];
-      return x && !(x.lost <= ms) ? { x, old: ms - x.t > limit, age: ms - x.t > limit ? ' ' + tr('conn.age', { seconds: Math.round((ms - x.t) / 1000) }) : '' } : null;
+      return x && !(x.lost <= ms) ? { x, old: ms - x.t > limit, age: ms - x.t > limit ? ' ' + ago(ms - x.t, tr) : '' } : null;
     }
     const sided = (/** @type {number} */ v, /** @type {string} */ unit) => toSide(tr, v, unit);
     const side = (/** @type {number} */ v) => v < 0 ? 'port' : 'stbd';
