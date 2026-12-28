@@ -8,8 +8,15 @@
 /** @typedef {[number, number][]} Parts Ordered intervals of one subtitle in recording seconds. */
 /** What is played: a line by its id, or one of the two that are no line. @typedef {number | 'part' | 'just'} What */
 const PART = /** @type {const} */ ('part'), JUST = 'just';
-/** Where playback begins for a line: a little before it. @param {{ start: number }} line */
-const before = line => Math.max(0, line.start - 0.15);
+// Transcription tools give some subtitles a moment instead of a length: the same start and end, for which 0.1 s is put in (srt.js), or less
+// than it takes to say one syllable. The words are somewhere around that moment, so room for a short sentence is heard on both sides of it.
+const SYLLABLE = 0.2, ROOM = 2;
+/** What is heard on either side of such a line; times are kept to the millisecond. @param {Line} line */
+const around = line => line.end - line.start < SYLLABLE - 0.0005 ? ROOM : 0;
+/** Where playback begins for a line: a little before it. @param {Line} line */
+const before = line => Math.max(0, line.start - (around(line) || 0.15));
+/** Where it ends by itself. @param {Line} line */
+const after = line => line.end + around(line);
 /**
  * end: the length of the recording. line: a line listed now, as it is now. heard: what to repeat when no piece is being played.
  * jump: goes there and leaves the line being typed open; stepped: whether the player is where such a jump led.
@@ -74,7 +81,7 @@ function create({ au, end, line, heard, jump, stepped, play, changed }) {
     const back = repeat && !parts ? begin() : null;
     if (back == null) { last = { what, from, early, to, parts }; free(); au.pause(); return false; }
     if (!early) from = back;
-    if (!isPart()) to = Math.min(/** @type {Line} */ (line(what)).end, limit);
+    if (!isPart()) to = Math.min(after(/** @type {Line} */ (line(what))), limit);
     whole = true; jump(back);
     return true;
   }
@@ -125,7 +132,7 @@ function create({ au, end, line, heard, jump, stepped, play, changed }) {
     get repeating() { return repeat; },
   };
 }
-const api = { create, before, PART };
+const api = { create, around, before, after, PART };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRPiece = api;
 })(typeof self !== 'undefined' ? self : this);

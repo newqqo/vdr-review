@@ -69,6 +69,16 @@ def test_a_repeated_line_follows_its_corrections_and_ends_when_it_is_gone():
     assert r["once"] == [False, 12, False, False]
 
 
+def test_a_subtitle_too_short_for_a_syllable_is_heard_with_room_on_both_sides():
+    r = case("moment")
+    # Its words are somewhere around that moment. From the length of a syllable on, a line is heard alone, as every other.
+    assert r["heard"] == [[18.1, 22.12], [18.1, 22.2], [18.1, 22.28], [19.95, 20.3]]
+    # Neither before the beginning of the recording nor past its end.
+    assert r["edges"] == [[0, 2.6], [57.5, 59.95]]
+    # The same when it is repeated. Once its times are set, the next round begins and ends like that of any other line.
+    assert r["again"] == [18] and r["corrected"] == [18.85, 18.85, 18.85]
+
+
 def test_a_step_back_makes_the_line_begin_earlier_and_a_jump_away_ends_it():
     r = case("moves")
     assert r["back"] == [7.35, 7.35] and r["inside"] == [9.85, 9.85]
