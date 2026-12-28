@@ -9,6 +9,7 @@ const I = global.VDRI18n = require(SRC + '/i18n_app.js');
 require(SRC + '/i18n_ui.js');
 global.VDRViewUtil = require(SRC + '/view_util.js');
 global.VDRHeard = require(SRC + '/heard.js');
+global.VDRSpeakers = require(SRC + '/speakers.js');
 global.VDRReport = require(SRC + '/report.js');
 global.VDRInputs = require(SRC + '/inputs.js');
 global.VDRFuruno = require(SRC + '/furuno.js');

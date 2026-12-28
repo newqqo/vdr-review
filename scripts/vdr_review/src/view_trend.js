@@ -5,6 +5,7 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const { written, toSide, signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { onChannel } = typeof module !== 'undefined' && module.exports ? require('./speakers.js') : root.VDRSpeakers;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
@@ -242,7 +243,7 @@
     const out = /** @type {Cue[]} */ ([]);
     for (const [channel, list] of Object.entries(state || {})) for (const c of list || []) {
       const text = String(c.text || '').replace(/\s+/g, ' ').trim();
-      if (text) out.push({ from: start + c.start * 1000, to: start + Math.max(c.start, c.end || 0) * 1000, who: [channel, c.spk].filter(Boolean).join(' '), text });
+      if (text) out.push({ from: start + c.start * 1000, to: start + Math.max(c.start, c.end || 0) * 1000, who: onChannel(channel, c), text });
     }
     return out.sort((a, b) => a.from - b.from);
   }

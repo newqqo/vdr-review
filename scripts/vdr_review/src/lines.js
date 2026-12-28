@@ -9,6 +9,8 @@
 const inNode = typeof module !== 'undefined' && !!module.exports;
 /** @type {typeof import('./heard.js')} */
 const HEARD = inNode ? require('./heard.js') : root.VDRHeard;
+/** @type {typeof import('./speakers.js')} */
+const SPEAKERS = inNode ? require('./speakers.js') : root.VDRSpeakers;
 /**
  * @typedef {{ id: number, start: number, end: number, spk: string, text: string, st: number, ovl: boolean, repOf?: number, [more: string]: any }} Line
  * @typedef {{ env: ArrayLike<number>, rate: number }} Sound the level of a channel, so many values a second
@@ -25,13 +27,20 @@ function origin(c) {
   for (const key of ['srt_source', 'srt_range', 'srt_parts', 'timing_origin', 'repetition_review', 'repetition_origin']) if (Object.hasOwn(c, key)) out[key] = c[key];
   return { ...out, orig: c.orig, origNo: c.origNo };
 }
+/** The number of its speaker that a transcriber gave the line, for a part that is still said by the same one. @param {Line} c */
+function numberOf(c) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const key of ['srt_speaker', 'srt_speaker_group']) if (Object.hasOwn(c, key)) out[key] = c[key];
+  return out;
+}
 /**
  * One of the lines that take the place of another. The first is still that line, with its speaker and what it reads back; who said
  * the others is not known. @param {Line} c @param {number} k @param {() => number} nextId @param {{ start: number, end: number, text: string, ovl: boolean }} own
  * @returns {Line}
  */
 const partOf = (c, k, nextId, { start, end, text, ovl }) => ({ id: k ? nextId() : c.id, ...(!k && c.repOf ? { repOf: c.repOf } : {}), start, end,
-  spk: k ? '' : c.spk, text, ...origin(c), st: c.st, ovl });
+  spk: k ? '' : c.spk, text, ...origin(c), ...(k ? {} : numberOf(c)), st: c.st, ovl });
 
 // ---- 文字 ----
 // A full stop ends a sentence as well where a space and a letter follow a word: not in 10.5, No. 1 or Capt. Lee.
@@ -70,9 +79,11 @@ function wordEnd(text, at) {
 }
 /** Upper or lower case and the width of letters make no difference in a name. @param {string} name */
 const plain = name => name.normalize('NFKC').trim().toLowerCase();
+/** The speaker of the list with this name. @param {string} name @param {string[]} speakers */
+const known = (name, speakers) => speakers.find(x => plain(x) === plain(name));
 /** A text that begins with one of the speakers and a colon: who that is and what was said. @param {string} text @param {string[]} speakers @returns {{ spk: string, text: string } | null} */
 function saidBy(text, speakers) {
-  const [, name, said] = /^([^：:]+)[：:]\s*(\S[^]*)$/.exec(text) || [], spk = name && speakers.find(x => plain(x) === plain(name));
+  const [, name, said] = /^([^：:]+)[：:]\s*(\S[^]*)$/.exec(text) || [], spk = name && known(name, speakers);
   return spk ? { spk, text: said } : null;
 }
 /** Where a text is to be cut: at the cursor, or near the middle when there is none. @param {string} text @param {number | null} cursor */
@@ -81,7 +92,7 @@ const cutAt = (text, cursor) => cursor == null ? nearBreak(text, Math.floor(text
 // ---- 一句變成幾句 ----
 /** Cuts a line at a place in its text and a time: it keeps the first part, the second is returned. @param {Line} c @param {number} at @param {number} time @param {() => number} nextId @returns {Line} */
 function split(c, at, time, nextId) {
-  const text = c.text || '', rest = { id: nextId(), start: time, end: c.end, spk: c.spk, text: text.slice(at).trim(), ...origin(c), st: c.st, ovl: c.ovl };
+  const text = c.text || '', rest = { id: nextId(), start: time, end: c.end, spk: c.spk, text: text.slice(at).trim(), ...origin(c), ...numberOf(c), st: c.st, ovl: c.ovl };
   c.text = text.slice(0, at).trim(); c.end = time;
   return rest;
 }
@@ -205,7 +216,7 @@ function join(keep, gone, state, utc) {
   keep.text = asOne((keep.text || '').trim(), (gone.text || '').trim());
   keep.end = Math.max(keep.end, gone.end);
   keep.st = st;
-  keep.spk ||= gone.spk;
+  if (SPEAKERS.rank(gone) > SPEAKERS.rank(keep)) SPEAKERS.take(keep, gone);
   if (gone.ovl) keep.ovl = true;
   if (!keep.repOf && gone.repOf && !readChain(state, gone.repOf).has(keep.id)) keep.repOf = gone.repOf;
   if (gone.repetition_review) keep.repetition_review ??= gone.repetition_review;   // still to be looked at
@@ -231,7 +242,10 @@ function relink(state, gone, instead, changing) {
 }
 
 // ---- 復原 ----
-/** What a step back changed, when it was one line: the name of what to say, and that line as it is now, or as it was when it is gone. @param {Line[]} before @param {Line[]} after @returns {[string, Line | null]} */
+/**
+ * What a step back changed, when it was one line: the name of what to say, and that line as it is now, or as it was when it is gone; or
+ * how many lines, when it was the speaker of several. @param {Line[]} before @param {Line[]} after @returns {[string, Line | null, number?]}
+ */
 function undone(before, after) {
   const was = new Map(before.map(c => [c.id, c])), now = new Set(after.map(c => c.id)), gone = before.filter(c => !now.has(c.id)), back = after.filter(c => !was.has(c.id));
   if (gone.length + back.length === 1) return gone.length ? ['undoneLine', gone[0]] : ['undoneDelete', back[0]];
@@ -240,10 +254,12 @@ function undone(before, after) {
   const parts = [['undoneText', c => c.text || ''], ['undoneTimes', c => c.start + '|' + c.end], ['undoneSpeaker', c => c.spk || ''],
     ['undoneMark', c => [HEARD.mark(c), !!c.ovl, c.repOf || 0].join()]];
   const old = (/** @type {Line} */ c) => /** @type {Line} */(was.get(c.id)), changed = after.filter(c => was.has(c.id) && parts.some(([, part]) => part(c) !== part(old(c))));
-  const what = changed.length === 1 && parts.find(([, part]) => part(changed[0]) !== part(old(changed[0])));
-  return what ? [what[0], changed[0]] : ['undone', null];
+  const what = changed.length && parts.find(([, part]) => part(changed[0]) !== part(old(changed[0])));
+  if (!what) return ['undone', null];
+  if (changed.length === 1) return [what[0], changed[0]];
+  return what[0] === 'undoneSpeaker' && changed.every(c => parts.every(([key, part]) => key === what[0] || part(c) === part(old(c)))) ? ['undoneSpeakers', null, changed.length] : ['undone', null];
 }
 
-const api = { blank, sentences, saidBy, cutAt, split, bySentence, bySound, extract, readback, above, overlap, startAt, trim, join, relink, undone };
+const api = { blank, sentences, known, saidBy, cutAt, split, bySentence, bySound, extract, readback, above, overlap, startAt, trim, join, relink, undone };
 if (inNode) module.exports = api; else root.VDRLines = api;
 })(typeof window !== 'undefined' ? window : globalThis);

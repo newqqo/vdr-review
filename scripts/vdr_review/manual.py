@@ -339,7 +339,7 @@ It runs only in Chrome or Edge, needs no installation, and uploads nothing. It h
 
 ## Reviewing exported files
 
-Read authorized files only. Use the .vdr.json case file for line status. A subtitle can lack a number and srt_source_ref 0 is a valid source. Check pending timing and readback flags separately. An edit alone does not establish that a person listened. Keep uncertain content marked for human review.
+Read authorized files only. Use the .vdr.json case file for line status. A subtitle can lack a number and srt_source_ref 0 is a valid source. Check pending timing and readback flags separately. A speaker that equals srt_speaker_group is the number of a transcription tool, not a person anybody has identified. An edit alone does not establish that a person listened. Keep uncertain content marked for human review.
 
 - [Contents of the exports]({anchor('contents-of-the-exports')}) covers file scope and includes sample instructions. See also [匯出檔的內容]({site}{MARKDOWN['GUIDE.md']}#匯出檔的內容), [出力ファイルの内容]({site}{MARKDOWN['GUIDE.ja.md']}#出力ファイルの内容) and [导出文件的内容]({site}{MARKDOWN['GUIDE.zh-CN.md']}#导出文件的内容).
 - [Case file]({anchor('case-file-json')}) and [Identifying pending lines]({anchor('identifying-pending-lines')}) explain state, source references and review flags.

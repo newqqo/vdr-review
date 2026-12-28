@@ -1,7 +1,9 @@
 // @ts-check
-// 匯入字幕：讀 SRT 檔、對到錄音的時間，以及加入前確認聲道、起點與音檔的面板。句子由 editor.js 加進逐字稿。可在 Node 載入。
+// 匯入字幕：讀 SRT 檔、對到錄音的時間，以及加入前確認聲道、起點與音檔的面板；同一份轉錄的 TXT 另外給講者編號。
+// 句子由 editor.js 加進逐字稿。可在 Node 載入。
 // Subtitles read in: the SRT file, its place in the recording, and the panel where channel, date and audio file are seen together
-// before anything is added. The lines enter the transcript through editor.js. Loads in Node.
+// before anything is added; the TXT of the same transcription adds the numbers of the speakers. The lines enter the transcript
+// through editor.js. Loads in Node.
 (function (/** @type {any} */ root) {
 'use strict';
 const inNode = typeof module !== 'undefined' && !!module.exports;
@@ -9,6 +11,8 @@ const inNode = typeof module !== 'undefined' && !!module.exports;
 const CASE_FILE = inNode ? require('./case_file.js') : root.VDRCaseFile;
 /** @type {typeof import('./review_state.js')} */
 const STATE = inNode ? require('./review_state.js') : root.ReviewState;
+/** @type {typeof import('./speakers.js')} */
+const SPEAKERS = inNode ? require('./speakers.js') : root.VDRSpeakers;
 /** @type {typeof VDRI18n} */
 const I18N = inNode ? (require('./i18n_editor.js'), require('./i18n.js')) : root.VDRI18n;
 const tr = (/** @type {string} */ key, params = {}) => I18N.t('editor.' + key, params);
@@ -56,13 +60,17 @@ function textOf(data) {
   for (const c of text) if (c === '\uFFFD') lost++; else if (c > '\u007F') read++;
   return old && lost > read ? new TextDecoder(old).decode(bytes) : text;
 }
-/** The hash is that of the bytes as they are, with their mark and line ends: a text written out again would be another file. @param {any} file */
+/**
+ * The subtitles of an SRT, or the lines of a TXT with who says them: only the first has arrows. The hash is that of the bytes as they
+ * are, with their mark and line ends: a text written out again would be another file. @param {any} file
+ */
 async function readSrtFile(file) {
   if (!file || typeof file.arrayBuffer !== 'function' || file.size > 20000000) throw editorError('srtInvalid');
   const bytes = await file.arrayBuffer();
   if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 20000000) throw editorError('srtInvalid');
-  const srt_sha256 = await (inNode ? require('./project.js') : root.VDRProject).sha256(bytes);
-  return { got: parseSrt(textOf(bytes)), srt_sha256, srt_bytes: bytes.byteLength };
+  const sha256 = await (inNode ? require('./project.js') : root.VDRProject).sha256(bytes), text = textOf(bytes);
+  if (!/\.txt$/i.test(file.name || '') || text.includes('-->')) return { got: parseSrt(text), srt_sha256: sha256, srt_bytes: bytes.byteLength };
+  return { said: SPEAKERS.parse(text), sha256, bytes: bytes.byteLength };
 }
 
 // ---------- its place in the recording ----------
@@ -274,7 +282,8 @@ function namedSound(file) {
  *   the recording: start of the period in seconds UTC, zone in seconds, and the records of the sound files exported here.
  *   remember stores a validated compact JSON after its lines have been added.
  * @param {{ offset: () => number, basis: () => string, date: (time: number, offset: number) => string }} deps.clock the correction of its clock and what it rests on
- * @param {{ channel: () => string, of: (ch: string) => any[], add: (ch: string, lines: any[]) => void }} deps.lines the transcript; `add` changes all or, with an error, nothing
+ * @param {{ channel: () => string, of: (ch: string) => any[], add: (ch: string, lines: any[]) => void, speakers: (ch: string, changes: Map<number, any>) => void }} deps.lines
+ *   the transcript; `add` changes all or, with an error, nothing; `speakers` gives lines that are there what a TXT says of them, by their id
  */
 function create({ $, write, rec, clock, lines }) {
   const panel = /** @type {any} */ (document.createElement('section'));
@@ -297,6 +306,10 @@ function create({ $, write, rec, clock, lines }) {
   typed.type = 'datetime-local'; typed.step = '0.001'; make('span', '', null, start.place).textContent = ' UTC' + (rec.zone >= 0 ? '+' : '') + rec.zone / 3600;
   const receipt = row(() => tr('srtReceiptLabel'), 'srtReceiptRow'), receiptFile = make('input', 'srtReceiptFile', null, receipt.place);
   receiptFile.type = 'file'; receiptFile.accept = '.json,application/json';
+  // The numbers of the speakers are in the TXT of the same transcription only: chosen with the SRT, or here.
+  const txt = row(() => tr('srtSpeakersLabel')), txtPick = make('button', 'srtSpeakersPick', () => tr('srtSpeakersPick'), txt.place), txtFile = make('input', 'srtSpeakersFile', null, txt.place);
+  const txtText = make('span', 'srtSpeakersText', null, txt.place);
+  txtPick.type = 'button'; txtPick.onclick = () => txtFile.click(); txtFile.type = 'file'; txtFile.accept = '.txt'; txtFile.hidden = true;
   const limited = make('label', 'srtWithinRow'), within = make('input', 'srtWithin', null, limited);
   within.type = 'checkbox'; limited.hidden = true;
   const limitText = make('span', 'srtWithinText', null, limited);
@@ -306,7 +319,7 @@ function create({ $, write, rec, clock, lines }) {
   buttons.className = 'bar'; apply.type = cancel.type = 'button'; apply.className = 'pbtn';
   $('imSrtBtn').insertAdjacentElement('afterend', panel);
 
-  /** The file being looked at. @type {{ file: string, got: Subtitle[], srt_sha256: string, srt_bytes: number } | null} */
+  /** The file being looked at; `who`: the speaker of each subtitle in the TXT `speakers`. @type {{ file: string, got: Subtitle[], srt_sha256: string, srt_bytes: number, who?: Map<Subtitle, string>, speakers?: any } | null} */
   let pending = null;
   // Records that fit the channel, the newest first, and those chosen as a file. An answer overtaken by another file is left alone.
   let choices = /** @type {any[]} */ ([]), attached = /** @type {any[]} */ ([]), reading = 0, readingReceipt = 0;
@@ -355,6 +368,52 @@ function create({ $, write, rec, clock, lines }) {
       t0: rec.start, displayTzHours: rec.zone / 3600, offsetSeconds: clock.offset(), localStart: typed.value });
     return { ...aligned, got, omitted };
   }
+  /** What is kept of a TXT, beside the file of its subtitles. @param {any} t */
+  const textSource = t => ({ file: t.file, sha256: t.sha256, bytes: t.bytes, imported_at_utc: new Date().toISOString() });
+  const numbered = (/** @type {number} */ number) => tr('speakerNumber', { number });
+  /** The lines of a TXT that tells its speakers apart. @param {any} t */
+  function saidIn(t) {
+    if (!t.said?.some((/** @type {any} */ x) => x.who)) throw editorError('srtSpeakersNone');
+    return t.said;
+  }
+  /** The speakers of a TXT, for the subtitles of the same transcription. @param {any} t */
+  function attach(t) {
+    if (!pending) return;
+    const { got } = pending, found = SPEAKERS.fit(saidIn(t), got);
+    if (!found) throw editorError('srtSpeakersOther');
+    pending.who = new Map(got.map((c, i) => [c, found[i]?.who || ''])); pending.speakers = textSource(t);
+    write(txtText, () => t.file);
+  }
+  const notTaken = (/** @type {string} */ file, /** @type {any} */ error) => write(txtText, () => tr('markLine', { hint: file, line: I18N.errorText(error) }));
+  /** A TXT by itself is for subtitles read in before. A line that has a speaker already keeps that one. @param {any} t */
+  function addSpeakers(t) {
+    const said = saidIn(t);
+    let best = /** @type {{ ch: string, cues: any[], who: string[], n: number } | null} */ (null);
+    for (const ch of rec.channels) {
+      const files = new Map();
+      for (const c of lines.of(ch)) if (c.srt_source && Array.isArray(c.srt_range)) {
+        const file = c.srt_source.srt_sha256 || c.srt_source;
+        if (!files.has(file)) files.set(file, []);
+        files.get(file).push(c);
+      }
+      for (const cues of files.values()) {
+        const who = SPEAKERS.fit(said, cues.map((/** @type {any} */ c) => ({ s: c.srt_range[0], text: String(c.orig || '') })))?.map(x => x?.who || ''), n = who?.filter(Boolean).length || 0;
+        if (who && n > (best?.n || 0)) best = { ch, cues, who, n };
+      }
+    }
+    if (!best) throw editorError('srtSpeakersAlone');
+    const { ch, cues, who } = best, own = new Set(cues), speakers = textSource(t), sources = new Map(), changes = new Map();
+    const named = SPEAKERS.names(who, ch, numbered, new Set(lines.of(ch).filter(c => !own.has(c)).map(c => c.srt_speaker_group)));
+    cues.forEach((c, i) => {
+      const by = named.get(who[i]), source = c.srt_source;
+      if (!by || c.srt_speaker != null) return;
+      if (!sources.has(source)) sources.set(source, { ...source, speakers });
+      changes.set(c.id, { srt_source: sources.get(source), ...(c.spk ? { srt_speaker: by.srt_speaker } : by) });
+    });
+    if (!changes.size) throw editorError('srtSpeakersThere');
+    lines.speakers(ch, changes); closeMenu();
+  }
+  function closeMenu() { panel.hidden = true; panel.closest?.('details')?.removeAttribute('open'); }
   function refuse(/** @type {() => string} */ say) { write(problem, say); apply.disabled = true; }
   function show() {
     write(problem, () => ''); write(apply, () => tr('srtApply', { channel: channel.value }));
@@ -369,8 +428,10 @@ function create({ $, write, rec, clock, lines }) {
       const zero = got.filter(c => c.e === c.s).length, joins = a.mapped.filter(c => c.join).length;
       // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
       const mark = got.map(c => /(?:〔[^〔〕]+〕|\[[^\[\]]+\])\s*$/.exec(c.text)?.[0].trim()).find(Boolean);
+      const who = got.map(c => pending?.who?.get(c)).filter(Boolean);
       const [from, to] = [a.start, a.end].map(t => clock.date(t, clock.offset()).slice(0, 19));
       write(preview, () => tr('srtPreviewRange', { count, start: from, end: from.slice(0, 10) === to.slice(0, 10) ? to.slice(11) : to })
+        + (who.length ? tr('srtSpeakersFound', { count: who.length, speakers: new Set(who).size }) : '')
         + (present ? tr('srtExisting', { channel: ch, count: present }) : '') + (overlaps ? tr('srtOverlaps', { overlaps }) : '') + (outside ? tr('srtOutside', { count: outside }) : '')
         + (joins ? tr('srtPreviewJoin', { count: joins }) : '') + (zero ? tr('srtPreviewZero', { count: zero }) : '') + (mark ? tr('srtMarks', { mark }) : ''));
       apply.disabled = false;
@@ -395,25 +456,44 @@ function create({ $, write, rec, clock, lines }) {
     origin.value = index >= 0 ? 'receipt:' + index : ask ? 'choose' : 'manual'; show();
   }
 
+  const nameOf = (/** @type {any} */ f) => String(f.name || tr('srtFilename')).slice(0, 1000);
   channel.onchange = () => refresh();
   origin.onchange = () => { within.checked = false; show(); };
   within.onchange = typed.oninput = typed.onchange = show;
   cancel.onclick = () => { reading++; pending = null; panel.hidden = true; };
   $('imSrt').onchange = async (/** @type {any} */ e) => {
-    const f = e.target.files[0]; e.target.value = '';
-    if (!f) return;
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
     const read = ++reading; pending = null; panel.hidden = true;
+    let srt = /** @type {typeof pending} */ (null), said = /** @type {any} */ (null);
     try {
-      const source = await readSrtFile(f);
-      if (read !== reading) return;
-      const file = String(f.name || tr('srtFilename')).slice(0, 1000);
-      pending = { file, ...source }; write(title, () => tr('srtTitle', { file }));
+      for (const f of files) {
+        const source = await readSrtFile(f), file = nameOf(f);
+        if (read !== reading) return;
+        if ('said' in source ? said : srt) throw editorError('srtOneAtATime');
+        if ('said' in source) said = { file, ...source }; else srt = { file, ...source };
+      }
+      if (!srt) { addSpeakers(said); return; }
+      const { file } = pending = srt; write(title, () => tr('srtTitle', { file })); write(txtText, () => '');
+      if (said) try { attach(said); } catch (error) { notTaken(said.file, error); }
       const all = records(), named = namesake(all), channelHint = compact()?.[1].toUpperCase();
       channel.value = named?.channel ?? (channelHint && rec.channels.includes(channelHint) ? channelHint : told()?.channel ?? lines.channel());
       // The time in a name is the one displayed at the export: with a correction of the clock nobody knows whether it was made before or after.
       typed.value = !clock.offset() && told()?.start || isoAt(rec.start + rec.zone + clock.offset()).slice(0, 23); panel.hidden = false;
       refresh(named, all); panel.scrollIntoView({ block: 'nearest' });
-    } catch (error) { if (read === reading) alert(tr('srtNotImported', { message: I18N.errorText(error) })); }
+    } catch (error) { if (read === reading) alert(said && !srt ? I18N.errorText(error) : tr('srtNotImported', { message: I18N.errorText(error) })); }
+  };
+  txtFile.onchange = async (/** @type {any} */ e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !pending) return;
+    const read = reading, file = nameOf(f);
+    pending.who = pending.speakers = undefined;
+    try {
+      const source = await readSrtFile(f);
+      if (read !== reading) return;
+      attach({ file, ...source });
+    } catch (error) { if (read === reading) notTaken(file, error); }
+    if (read === reading && pending) show();
   };
   receiptFile.onchange = async (/** @type {any} */ e) => {
     const f = e.target.files[0]; e.target.value = '';
@@ -437,7 +517,7 @@ function create({ $, write, rec, clock, lines }) {
   apply.onclick = () => {
     let remember;
     try {
-      const a = alignment(), got = a.got, { file, srt_sha256, srt_bytes } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(a.mapped, lines.of(ch), a.shift);
+      const a = alignment(), got = a.got, { file, srt_sha256, srt_bytes, who, speakers } = /** @type {NonNullable<typeof pending>} */ (pending), ch = channel.value, overlaps = countSrtOverlaps(a.mapped, lines.of(ch), a.shift);
       // The same subtitles read in twice, most of the time.
       if (overlaps && !confirm(tr('srtAppendConfirm', { channel: ch, overlaps, count: got.length }))) return;
       const method = a.receipt?.version === 2 ? 'compact_receipt' : a.receipt ? 'export_receipt' : 'manual_local_time';
@@ -445,16 +525,18 @@ function create({ $, write, rec, clock, lines }) {
         display_tz_hours: rec.zone / 3600, import_time_correction: { offset_s: clock.offset(), basis: clock.basis() } });
       if (a.omitted) source.omitted_past_end = a.omitted;
       if (a.receipt) { source.audio_file = a.receipt.audio_file; source.audio_sha256 = a.receipt.audio_sha256; }
+      if (speakers) source.speakers = speakers;
+      const named = SPEAKERS.names(got.map(c => who?.get(c) || ''), ch, numbered, new Set(lines.of(ch).map(c => c.srt_speaker_group)));
       lines.add(ch, got.map((c, i) => {
         const mapped = a.mapped[i], from = mapped.s + a.shift, to = mapped.e + a.shift;
-        const line = { start: from, end: to, spk: '', text: c.text, orig: c.text, origNo: c.no, st: 0, ovl: false, srt_source: source, srt_range: [c.s, c.e] };
+        const line = { start: from, end: to, spk: '', text: c.text, orig: c.text, origNo: c.no, st: 0, ovl: false, srt_source: source, srt_range: [c.s, c.e], ...named.get(who?.get(c) || '') };
         // A join does not say where to split the words. Keep the whole line and ask for a timing check.
         if (mapped.join) return { ...line, timing_review: { reason: 'srt_join', original_start: from, original_end: to, origin_t0_utc: isoAt(rec.start) } };
         // Same rule as legacy zero-length entries: a 0.1 s placeholder that must be adjusted before review.
         return c.e !== c.s ? line : { ...line, end: from + 0.1, timing_review: { reason: 'srt_zero_duration', original_start: from, original_end: from, placeholder_seconds: 0.1, origin_t0_utc: isoAt(rec.start) } };
       }));
       if (a.receipt?.version === 2 && rec.remember) remember = attached.find(r => same(r, a.receipt));
-      pending = null; panel.hidden = true; panel.closest?.('details')?.removeAttribute('open');
+      pending = null; closeMenu();
     } catch (error) { refuse(() => tr('srtPending', { message: I18N.errorText(error) })); return; }
     if (remember) {
       rec.remember(remember);

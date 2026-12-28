@@ -1697,6 +1697,46 @@ def test_speaker_menu_and_the_marks_on_a_line():
     assert result["cue"]["text"] == "loaded" and not result["cue"]["ovl"]
 
 
+def test_the_speaker_menu_names_all_lines_of_a_number_or_only_this_one():
+    result = in_workbench(r"""
+(async()=>{
+ const d=doc(),number={spk:'A1 講者 1',srt_speaker:'Guest-1',srt_speaker_group:'A1 講者 1'};
+ d.state.A1=[1,2,3,4].map(id=>({...cue,id,start:id*10,end:id*10+2,text:'line '+id,st:0,origNo:id,...(id<4?number:{spk:'B'})}));d.uid=5;d.spks=['A','B'];
+ await load(d);await settle();
+ const menu=$('edRowMenu'),label={dataset:{a:'spk'},getBoundingClientRect:()=>({left:0,top:0,right:60,bottom:20})};
+ const open=id=>{$('edlist').events.click({target:{closest:s=>s==='.er'?{dataset:{id:String(id)}}:s.includes('data-a=spk')?label:null}});
+  return [[...menu.innerHTML.matchAll(/aria-checked="(\w+)" data-all="(\w+)">([^<]*)/g)].map(m=>m[3]+' '+m[1]),/<input /.test(menu.innerHTML)];};
+ const click=dataset=>menu.events.click({detail:1,target:{closest:()=>({dataset,setAttribute(){}})}});
+ const now=()=>[editor.state().A1.map(c=>c.spk),$('edsave').textContent],back=()=>{$('edundo').onclick();return now();},seen={};
+ seen.first=open(1);click({v:'A'});seen.all=now();
+ seen.named=open(2);click({v:'B'});seen.one=now();
+ open(1);click({all:'true'});click({v:'B'});seen.again=now();
+ // A name typed at the bottom, in other letters than the one in the list, is that speaker.
+ const press=(value,props={})=>{const e={key:'Enter',target:{tagName:'INPUT',value},preventDefault(){},stopPropagation(){},...props};menu.events.keydown(e);};
+ open(3);click({all:'true'});press('ａ');seen.known=now();
+ open(3);press('Tug',{isComposing:true});seen.composing=[menu.hidden,now()[0]];press('Tug');seen.added=[now(),[...$('spkbar').innerHTML.matchAll(/data-spk="([^"]+)"/g)].map(m=>m[1])];
+ open(1);click({all:'true'});click({v:''});seen.cleared=now();
+ seen.typed=open(4);click({v:''});
+ seen.undo=[back(),back(),back(),back()];
+ console.log(JSON.stringify(seen));
+})();
+""")
+    # Without a name yet, a choice is for all of them; with one, for this line, unless all are asked for.
+    assert result["first"] == [["A1 講者 1：全部 3 句 true", "只有這一句 false"], True]
+    assert result["all"] == [["A", "A", "A", "B"], "A1 講者 1 的 3 句改成 A"]
+    assert result["named"] == [["A1 講者 1：全部 3 句 false", "只有這一句 true"], True]
+    assert result["one"][0] == ["A", "B", "A", "B"]
+    # The line corrected by itself stays as it is.
+    assert result["again"] == [["B", "B", "B", "B"], "A1 講者 1 的 2 句改成 B"]
+    assert result["known"][0] == ["A", "B", "A", "B"] and result["composing"] == [False, ["A", "B", "A", "B"]]
+    assert result["added"] == [[["A", "B", "Tug", "B"], result["added"][0][1]], ["A", "B", "Tug"]]
+    # Cleared for all of them, they are shown by their number again; the third one was given its name by itself.
+    assert result["cleared"] == [["A1 講者 1", "B", "Tug", "B"], "A1 講者 1 的 1 句改回編號"]
+    assert result["typed"] == [[], True]
+    assert [x[0] for x in result["undo"]] == [["A1 講者 1", "B", "Tug", "B"], ["A", "B", "Tug", "B"], ["A", "B", "A", "B"], ["B", "B", "B", "B"]]
+    assert result["undo"][-1][1] == "已復原 2 句的講者"
+
+
 def test_enter_finishes_a_line_an_imported_one_leads_to_the_next_to_confirm():
     result = in_row_workbench(r"""
 (async()=>{

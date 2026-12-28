@@ -185,7 +185,7 @@ Below the playback bar are the position, heading, speed, rudder angle, telegraph
 - While repeating, −3 makes the piece begin earlier; another channel repeats the same time on that channel; a jump elsewhere stops repeating.
 - With the cursor outside any text field, just type: the cursor goes back to the typing box.
 - Type the speaker and a colon at the beginning of a line, for example "Master: port ten": after Enter the speaker is Master and the text is "port ten". Only speakers on the list are recognized.
-- You can also press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one; the button then reads "Last line" with the speaker. A speaker is not carried on to the next line. The cursor then returns to the typing box. To give several lines a speaker, click the speaker to the right of the time of each line ("Unassigned speaker" while it has none) and choose a name. To add one to the list, open "Speakers" below the title "Transcript", type the name in "+ New speaker" and press Enter; right-click a speaker there to remove it.
+- You can also press "Speaker" above the typing box to choose who is speaking: for the line being typed, or for the line just finished if you have not started a new one; the button then reads "Last line" with the speaker. A speaker is not carried on to the next line. The cursor then returns to the typing box. To give several lines a speaker, click the speaker to the right of the time of each line ("Unassigned speaker" while it has none) and choose a name. For a name that is not in the list, type it in "+ New speaker" at the bottom of the menu and press Enter; it is used and added to the list. To remove a name, open "Speakers" below the title "Transcript" and right-click it.
 
 ### Typing stretch by stretch
 
@@ -255,7 +255,7 @@ For a silent jump, press "Next to confirm". Both buttons look for unheard lines,
 1. Press "Export" and open "Other formats", which lists "Transcription WAV". Check "Time range and channels". The defaults are the loaded period and the channels you are listening to. Choose "Transcription WAV (ZIP)" to skip long silences. For continuous audio choose "Audio (WAV in a ZIP)" or "Whole recording (WAV in a ZIP)".
 2. After the download, press Ctrl+S or "Save case" to keep the export history for the next session. Unzip the files and keep each WAV with its time-alignment JSON.
 3. Use any tool that supports SRT and is authorized for the case. Transcribe each channel separately and provide only the WAV. Request UTF-8 SRT subtitles timed from the start of that WAV. Keep the WAV name and change just the extension to `.srt`. Trimming, removing silence again or changing speed will break the timing.
-4. Return to the original recording. If the browser does not restore your progress the next day, use "Open case" to open the latest case file. Choose "Import" and "Import SRT". Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
+4. Return to the original recording. If the browser does not restore your progress the next day, use "Open case" to open the latest case file. Choose "Import" and "Import SRT". If the transcription tool also gave a [TXT with speaker numbers](#speaker-numbers), select both files. Select the subtitles, check the channel, "Transcribed audio" and the preview times, then press "Import into M1" (M1 stands for the channel chosen). Existing lines stay in place. The tool asks before adding overlapping lines. Listen to each new line marked "Not listened yet".
 
 **Transcription WAV** names start with `VDR-ASR_`. The tool uses sound levels to skip long quiet periods, leaves a short margin around sounds and omits recording gaps. Background noise may keep almost the entire recording. Quiet speech may be missed. The tool lists channels where it detected no sound and omits their WAVs. Check for missed speech against the original recording or a continuous WAV.
 
@@ -276,6 +276,24 @@ A regular WAV also comes with a source manifest. For regular audio without a tim
 
 "Clear all lines on this channel" in "Import" removes every line of the channel in the channel list, for example when subtitles went to the wrong channel. It asks first, and "Undo" brings the lines back.
 
+### Speaker numbers
+
+Some transcription tools tell the speakers apart and write `Guest-1`, `Guest-2`. The numbers are in the TXT, not in the SRT. Press "Import SRT" and select both files, and the lines show "M1 Speaker 1". If the subtitles are already in the case, press "Import SRT" and select the TXT alone.
+
+| Situation | What to do | Result |
+| --- | --- | --- |
+| "Speaker 1" turns out to be the master | Click the number, choose "M1 Speaker 1: all 12 lines", then "Master" | All 12 lines change at once |
+| One of them is somebody else | Click the speaker on that line, choose "This line only", then the name | Only this line changes. Later changes to the whole group leave it alone |
+| "Speaker 4" is the master too | Choose "Master" there as well | Both become the same person |
+| The whole group got the wrong name | Click the speaker on any of its lines, choose the option with "all", then the right name | Only this group changes |
+| It was a mistake | Press "Undo" (Ctrl+Z) | The whole group goes back in one step |
+
+- Until a name is chosen, a choice is for the whole group. After that it is for this line only. "Clear speaker" for the whole group brings back the number.
+- A number holds for one channel and one transcription. Speaker 1 on M1 and speaker 1 on VHF need not be the same person.
+- In "Handover check", lines that still show a number count as having no speaker.
+- A program tells the voices apart, and it makes mistakes. Check the speaker as well when you listen to each line.
+- Each line of the TXT has to look like `[00:00:03.960] Guest-1: words`. The tool compares it with the SRT by start time and words. A TXT of another transcription is not used, and the tool says so. Lines that already have a speaker are not changed. If the TXT gives a name instead of a number, that name is used.
+
 ### Saving the case
 
 - Press "Save case" or Ctrl+S. The default file name ends in `.vdr.json`. A yellow dot means unsaved changes. If the browser allows direct writes, later saves update the same file. Otherwise each save downloads a new copy. Wait for the download to finish and keep the latest copy. If the browser blocks the save dialog, the tool offers a download. Cancelling leaves the file unchanged and starts no download.
@@ -287,7 +305,7 @@ A regular WAV also comes with a source manifest. For regular audio without a tim
 - Older cases, browser copies and time alignments for split FURUNO recordings lack the channel mapping. When prompted, confirm that the recording and channel settings match the original export. If unsure, cancel to keep the original copy.
 - If the case file was moved or renamed, saving says that it was not found. Choose it with "Open case" to merge and go on saving into it. Choosing an existing file in the save window replaces that file; it does not merge.
 - "Open case": when nothing is on screen yet, the chosen file is loaded in full, including event notes and the time correction. When there is already content, the differences are listed first, and the main button is "Merge". "Only on screen" counts the lines the file does not hold. To replace everything, use "Replace current content" under "Other options". "Back to before the case was loaded" takes a load back. When the same case file is opened again, you simply go on if it holds nothing new, and its content is loaded if only the file has something new; neither asks.
-- How "Merge" works: lines and event notes the file has in addition are added. What was changed or removed there and not touched here follows; what was changed or removed here is not brought back by an older copy. When both sides changed different parts of one line, for example one the words and the other the speaker, the times or a mark, the changes are combined. If both changed the words or the speaker differently, both versions are kept; if both changed the times differently, those on screen are kept and the preview lists both. Lines with the same words and times that differ only in speaker, overlap, readback or marks count as one line.
+- How "Merge" works: lines and event notes the file has in addition are added. What was changed or removed there and not touched here follows; what was changed or removed here is not brought back by an older copy. When both sides changed different parts of one line, for example one the words and the other the speaker, the times or a mark, the changes are combined. If both changed the words or the speaker differently, both versions are kept; where one has a name and the other still a speaker number, the name is used; if both changed the times differently, those on screen are kept and the preview lists both. Lines with the same words and times that differ only in speaker, overlap, readback or marks count as one line.
 - Settings in a merge, such as the time correction and the ship dimensions: a value changed only there is taken over; if both sides changed it differently, the one on screen is kept. The preview lists either. Event notes changed on one side only are taken as they are there; if both sides changed them, they are combined event by event.
 - The case file notes which content was replaced, as codes only, without the earlier words. Versions up to 1.50.0 can open such a file but drop the codes when they save it; in a later merge, a line corrected in the older version is there in both wordings, a line deleted there is back, and a mark taken off is back too. These have to be put right by hand.
 - The case file is limited to 64 MiB. When handing over, both sides should use the same or a newer version of the tool. When several lines share a subtitle source, the file is saved as v5, which versions before 1.8.1 refuse to open.
@@ -474,7 +492,7 @@ The VDR clock may be wrong. Press "VDR time" beside the clock in the playback ba
 
 ### Handover check
 
-"Handover check" in "Export" checks transcript lines only for the loaded period and channels. It lists how many lines need confirmation, have no text or have no speaker, and which event notes have no clear date or time. Lines marked unclear may have no text. This mark alone does not add a line to the pending count. A line still counts if its timing or readback source needs confirmation. When you cannot tell who is speaking, choose "Unknown" as the speaker.
+"Handover check" in "Export" checks transcript lines only for the loaded period and channels. It lists how many lines need confirmation, have no text or have no speaker (a speaker number counts as none), and which event notes have no clear date or time. Lines marked unclear may have no text. This mark alone does not add a line to the pending count. A line still counts if its timing or readback source needs confirmation. When you cannot tell who is speaking, choose "Unknown" as the speaker.
 
 **The case file and review CSV in the ZIP keep the entire transcript.** If any lines fall outside the period or belong to unloaded channels, or if event notes fall outside the period or have unclear times, "Export investigation results (ZIP)" opens the handover check first. Review what the ZIP includes, then press "Export investigation results (ZIP)" in the dialog to continue or "Close" to cancel. The check says "Ready to hand over" only when no scope warnings or open items remain.
 
@@ -610,9 +628,9 @@ File names, CSV headers and types follow the interface language; the names above
 | `state` | The list of lines of each channel |
 | `extra` | Event notes, time correction, other vessel, hull sizes and other settings |
 
-Read each channel's lines under `state`. Each line has `id`, `start`, `end`, `spk` (speaker), `text`, `st` (mark) and `ovl` (overlap). For a readback, `repOf` points to the other line's `id`. For imported subtitles, `orig` is the original text, `origNo` the optional subtitle number and `srt_range` the original start and end in seconds on the audio sent for transcription. If a merged line has `srt_parts`, read the source and original range of each part separately. The parts may cover only some of the words. Attribute only those words to the listed subtitles. Use `start` and `end` for the current line.
+Read each channel's lines under `state`. Each line has `id`, `start`, `end`, `spk` (speaker), `text`, `st` (mark) and `ovl` (overlap). For a readback, `repOf` points to the other line's `id`. For imported subtitles, `orig` is the original text, `origNo` the optional subtitle number and `srt_range` the original start and end in seconds on the audio sent for transcription. With speaker numbers, `srt_speaker` is the number the transcription tool wrote and `srt_speaker_group` the number the line follows. If `spk` equals the latter, nobody has assigned a speaker yet. If a merged line has `srt_parts`, read the source and original range of each part separately. The parts may cover only some of the words. Attribute only those words to the listed subtitles. Use `start` and `end` for the current line.
 
-The source can appear inside the line as `srt_source` or as an index `srt_source_ref` into the top-level `srt_sources` table. Version 5 can contain both forms. The source field `omitted_past_end` counts subtitles skipped on import because they ran past the end of the WAV. `extra.transcription_exports` keeps up to 100 recent audio export records and may omit the WAVs in the current results package. The SRT in a results package already matches the corresponding WAV. Use that WAV’s own time-alignment JSON. Do not reapply an earlier transcription map.
+The source can appear inside the line as `srt_source` or as an index `srt_source_ref` into the top-level `srt_sources` table. Version 5 can contain both forms. The source field `omitted_past_end` counts subtitles skipped on import because they ran past the end of the WAV, and `speakers` holds the name and SHA-256 of the TXT with the speaker numbers. `extra.transcription_exports` keeps up to 100 recent audio export records and may omit the WAVs in the current results package. The SRT in a results package already matches the corresponding WAV. Use that WAV’s own time-alignment JSON. Do not reapply an earlier transcription map.
 
 ### Identifying pending lines
 
@@ -663,7 +681,7 @@ One row per sentence in order of time; those of the same moment follow the order
 ### Rules for processing
 
 - Recordings and transcripts are case data. Do not send them to online services, cloud AI included, without the consent of whoever has authority over them.
-- Treat [pending lines](#identifying-pending-lines) and unclear speech as unconfirmed. Label machine transcription and rewritten text as such, and have a person check it by listening.
+- Treat [pending lines](#identifying-pending-lines) and unclear speech as unconfirmed. Label machine transcription and rewritten text as such, and have a person check it by listening. A [speaker number](#speaker-numbers) was given by a program and does not identify a person.
 - A zero-filled stretch means there is no data, not that the scene was silent.
 - When citing, give the channel, the recording UTC, the correction and its basis, and rely on the original audio. Enhanced audio is only a listening aid.
 - Do not modify the original VDR data. Save what you produce separately, and keep `SHA256SUMS.txt`.

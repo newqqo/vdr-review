@@ -164,7 +164,7 @@ const ascii = s => [...s].map(c => c.charCodeAt(0) & 255), be32 = n => [n >>> 24
 function eventsPage() {
   global.window ||= globalThis; global.localStorage = { getItem: () => null, setItem() {} };
   const I = global.VDRI18n = require(src('i18n_app.js')), load = (file, name) => new Function(fs.readFileSync(src(file), 'utf8') + '\nreturn ' + name + ';')();
-  require(src('i18n_ui.js')); Object.assign(global, { DSP: require(src('dsp.js')), VDR: V, VDRProject: P, VDRViewUtil: require(src('view_util.js')), VDRHeard: require(src('heard.js')), VDRReport: require(src('report.js')), VDRInputs: require(src('inputs.js')), VDRFuruno: require(src('furuno.js')) });
+  require(src('i18n_ui.js')); Object.assign(global, { DSP: require(src('dsp.js')), VDR: V, VDRProject: P, VDRViewUtil: require(src('view_util.js')), VDRHeard: require(src('heard.js')), VDRSpeakers: require(src('speakers.js')), VDRReport: require(src('report.js')), VDRInputs: require(src('inputs.js')), VDRFuruno: require(src('furuno.js')) });
   global.VDRAlarmsView = load('view_alarms.js', 'VDRAlarmsView');
   const Events = load('view_events.js', 'VDREventsView'), Digital = load('view_digital.js', 'VDRDigitalView'), tr = (key, params) => I.t('appui.' + key, params), at = (t, zone) => new Date(t + zone * 1000).toISOString().slice(0, 19).replace('T', ' '), plain = () => '';
   return async (records, state) => {

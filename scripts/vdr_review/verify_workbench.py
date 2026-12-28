@@ -15,8 +15,8 @@ from pathlib import Path
 import sys
 import traceback
 
-from verify_longform import (BROWSERS, ROOT, START, TAIPEI, diagnostic, emit,
-                             enable_virtual_project_file, minute_path,
+from verify_longform import (BROWSERS, ROOT, START, TAIPEI, datetime_local_value, diagnostic, emit,
+                             enable_virtual_project_file, minute_path, reveal_control,
                              set_editmode, save_project, seek, wait_until, ticked_channels)
 from verify_multitrack import label_click, load, synthetic_record, wait_waves, wave_click
 
@@ -1010,6 +1010,64 @@ def keyboard_conventions(page) -> dict:
     return {"esc_closes_first": 5, "space": True, "jump_enter_elapsed": 30, "paused_click": cue["id"], "ctrl_s": True}
 
 
+def speaker_numbers(page) -> dict:
+    """An SRT chosen with the TXT of its transcription: a choice names all lines of a number, or one of them, and is one step back."""
+    # After the line that the typing left on this channel: nothing overlaps, and nothing is asked.
+    said = ((80, 1, "SYNTHETIC steady."), (84, 2, "SYNTHETIC steady, sir."), (88, 1, "SYNTHETIC midships."), (92, 1, "SYNTHETIC port ten."))
+    clock = lambda s, mark: f"00:{s // 60:02d}:{s % 60:02d}{mark}000"  # noqa: E731
+    srt = "\n".join(f"{i}\n{clock(s, ',')} --> {clock(s + 2, ',')}\n{words}\n" for i, (s, _, words) in enumerate(said, 1))
+    txt = "Transcript\n\n" + "\n".join(f"[{clock(s, '.')}] Guest-{n}: {words}\n" for s, n, words in said)
+    reveal_control(page, "#imSrt")
+    page.locator("#imSrt").set_input_files([{"name": "SYNTHETIC_SPEAKERS" + kind, "mimeType": "text/plain", "buffer": text.encode("utf-8")}
+                                            for kind, text in ((".txt", txt), (".srt", srt))])
+    page.locator("#srtImportPanel").wait_for(state="visible")
+    assert page.locator("#srtSpeakersText").text_content() == "SYNTHETIC_SPEAKERS.txt"
+    page.locator("#srtImportChannel").select_option("C1")
+    page.locator("#srtImportOrigin").select_option("manual")
+    page.locator("#srtLocalStart").fill(datetime_local_value(START + timedelta(hours=8)))
+    page.locator("#srtImportApply").click()
+    page.locator("#srtImportPanel").wait_for(state="hidden")
+    rows = lambda: page.evaluate("""[...document.querySelectorAll('#edlist .er')].filter(r=>r.querySelector('.tx')?.value.startsWith('SYNTHETIC '))
+      .map(r=>[r.dataset.id,r.querySelector('[data-a=spk]').textContent])""")  # noqa: E731
+    speakers = lambda: [speaker for _, speaker in rows()]  # noqa: E731
+    label = lambda i: page.locator(f'#edlist .er[data-id="{rows()[i][0]}"] [data-a=spk]')  # noqa: E731
+    numbers = [f"C1 講者 {n}" for _, n, _ in said]
+    assert speakers() == numbers, speakers()
+    menu, field, whom = page.locator("#edRowMenu"), page.locator("#edRowMenu input"), page.locator("#edRowMenu .whom button")
+    chosen = lambda: page.locator("#edRowMenu .whom button[aria-checked=true]").text_content()  # noqa: E731
+    # Nobody has a name yet: a choice is for all of them. In a low window the field for a new name stays in sight below the names.
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 440})
+    label(0).click()
+    assert whom.all_text_contents() == ["C1 講者 1：全部 3 句", "只有這一句"] and chosen() == "C1 講者 1：全部 3 句"
+    box = field.bounding_box()
+    assert box and box["y"] >= 0 and box["y"] + box["height"] <= 440, box
+    for _ in range(6):
+        page.keyboard.press("ArrowDown")
+    at = page.evaluate("""()=>{const menu=document.querySelector('#edRowMenu'),of=e=>e.getBoundingClientRect(),name=document.activeElement;
+      return {name:name.dataset.v,top:of(name).top-of(menu.querySelector('.whom')).bottom,bottom:of(menu.querySelector('.new')).top-of(name).bottom}}""")
+    assert at["name"] and at["top"] > -1 and at["bottom"] > -1, ("The arrow keys led behind what stays in sight", at)
+    field.fill("合成新講者")
+    field.press("Enter")
+    assert menu.is_hidden() and speakers() == ["合成新講者", numbers[1], "合成新講者", "合成新講者"], speakers()
+    page.set_viewport_size(size)
+    # With a name it is for this line, and a digit picks from the list as before.
+    first = page.locator("#spkbar .chip[data-spk]").first.get_attribute("data-spk")
+    label(2).click()
+    assert chosen() == "只有這一句"
+    page.keyboard.press("1")
+    assert speakers() == ["合成新講者", numbers[1], first, "合成新講者"], speakers()
+    lines = [c for c in current_project(page)["state"]["C1"] if c["text"].startswith("SYNTHETIC ")]
+    assert [c["srt_speaker"] for c in lines] == [f"Guest-{n}" for _, n, _ in said] and [c["st"] for c in lines] == [0] * 4
+    assert [c.get("srt_speaker_group") for c in lines] == [numbers[0], numbers[1], None, numbers[0]]
+    page.locator("#edundo").click()
+    assert speakers() == ["合成新講者", numbers[1], "合成新講者", "合成新講者"], speakers()
+    page.locator("#edundo").click()
+    assert speakers() == numbers, speakers()
+    assert page.locator("#edsave").text_content() == "已復原 3 句的講者"
+    return {"lines": len(said), "named_at_once": 3, "by_itself": 1, "steps_back": 2}
+
+
 def current_project(page) -> dict:
     return save_project(page, page.evaluate("__longformWrites.length"))
 
@@ -1225,6 +1283,8 @@ def run(browser, html: Path, fixture: Path, out: Path) -> dict:
         emit("speaker_keys_passed")
         result["keys"] = keyboard_conventions(page)
         emit("keyboard_conventions_passed")
+        result["speaker_numbers"] = speaker_numbers(page)
+        emit("speaker_numbers_passed")
         validate_network(evidence)
         result["ok"] = True
     except Exception as error:

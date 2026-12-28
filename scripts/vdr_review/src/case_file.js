@@ -175,6 +175,7 @@ function validateImport(data, recordingId, options) {
       if (own(c, 'origNo') && c.origNo != null && c.origNo !== undefined &&
           !(typeof c.origNo === 'string' && c.origNo.length <= 1000) && !Number.isSafeInteger(c.origNo)) fail('project.originalId');
       if (own(c, 'ovl') && c.ovl !== undefined && typeof c.ovl !== 'boolean') fail('project.overlapFlag');
+      for (const k of ['srt_speaker', 'srt_speaker_group']) if (own(c, k) && c[k] !== undefined) string(c[k], label('label.speaker'), 1000);
       if (own(c, 'repOf') && c.repOf !== undefined) positiveId(c.repOf, label('label.repetitionId'));
       if (own(c, 'timing_review')) validateTimingReview(c.timing_review, c);
       return jsonCopy(c, 0, { sourceCopies, sourceRefs });
@@ -297,7 +298,7 @@ function checkRepetitions(state, repair = false) {
 // Match ordered keys and values. Nested metadata other than a pair of
 // sample times deliberately takes the ordinary JSON.stringify path.
 const cueKeys = new Set(['id','start','end','text','orig','origNo','st','spk','ovl','repOf',
-  'srt_range','srt_source','srt_source_ref']);
+  'srt_range','srt_source','srt_source_ref','srt_speaker','srt_speaker_group']);
 function sameOrder(a, b) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -312,7 +313,7 @@ function sameRows(arr, at, saved) {
         a.id !== b.id || a.start !== b.start || a.end !== b.end || a.text !== b.text ||
         a.spk !== b.spk || a.st !== b.st || a.orig !== b.orig || a.origNo !== b.origNo ||
         a.ovl !== b.ovl || a.repOf !== b.repOf || a.srt_source !== b.srt_source ||
-        a.srt_source_ref !== b.srt_source_ref || !sameOrder(Object.keys(b), names) || !sameOrder(Object.keys(a), names)) return false;
+        a.srt_source_ref !== b.srt_source_ref || a.srt_speaker !== b.srt_speaker || a.srt_speaker_group !== b.srt_speaker_group || !sameOrder(Object.keys(b), names) || !sameOrder(Object.keys(a), names)) return false;
     const x = a.srt_range, y = b.srt_range;
     if (x !== y && (!Array.isArray(x) || !Array.isArray(y) ||
       x.length !== 2 || y.length !== 2 || x[0] !== y[0] || x[1] !== y[1] || typeof (/** @type {any} */ (x)).toJSON === 'function')) return false;
