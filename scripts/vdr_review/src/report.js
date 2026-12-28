@@ -11,7 +11,7 @@ const messages = {
   events: ['完整事件序列.csv','all_events.csv','全イベント一覧.csv','完整事件序列.csv'],
   handoff: [
     '核聽表 HTML 可離線開啟及列印。完整事件 CSV 不套用畫面篩選。SHA256SUMS.txt 列出其他每個成員的 SHA-256，請用可信管道另存清單後核對。清單本身不證明來源或真實性。',
-    'Open the HTML transcript offline to print it. The event CSV includes all categories. SHA256SUMS.txt covers every other file. Keep a separate trusted copy for comparison. The list alone does not prove authenticity.',
+    'The HTML transcript opens and prints offline. The event CSV includes all categories. SHA256SUMS.txt covers every other file. Keep a separate trusted copy of the list for comparison. The list alone proves neither source nor authenticity.',
     '印刷用の HTML はオフラインで開けます。イベント CSV は全分類を含みます。SHA256SUMS.txt は他の全ファイルを対象とします。照合用の控えは別に保管してください。一覧のみで真正性は証明できません。',
     '核听表 HTML 可离线打开及打印。完整事件 CSV 不套用界面筛选。SHA256SUMS.txt 列出其他每个文件的 SHA-256，请通过可信渠道另存清单后核对。清单本身不能证明来源或真实性。'
   ],
@@ -27,7 +27,7 @@ const messages = {
   unclear: ['聽不清楚','Unclear','聞き取り困難','听不清楚'],
   timing: ['起訖待確認','Timing pending','開始・終了要確認','起止待确认'],
   source: ['聲道','Channel','チャンネル','声道'],
-  excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','Lines outside this period or on channels not loaded: {n}. See the case file.','区間外または未読込の音声に属する発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主文件。'],
+  excluded: ['另有 {n} 句在時段外或聲道未載入，請查閱案件主檔。','Lines outside this period or on channels not loaded: {n}. See the case file.','区間外または読み込んでいないチャンネルの発話が {n} 件あります。案件ファイルをご確認ください。','另有 {n} 句在时段外或声道未加载，请查阅案件主文件。'],
   zipScope: [
     '請確認 ZIP 內容。逐字稿檢查、WAV 和 SRT 只涵蓋已載入的時段與聲道。',
     'Check the ZIP contents. The transcript check, WAV and SRT cover only the loaded period and channels.',
