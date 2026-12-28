@@ -248,7 +248,7 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
     else skipped.push(e.path);
   }
   if (roots.size > 1) throw coreError('vdr.multipleRoots');
-  const folderKey = (r) => r.root + '/' + r.folder;
+  const folderKey = (r) => partsOf(r.e.path).slice(0, -1).join('/');
   // 每個小時資料夾的 digest.txt；不在錄音資料夾裡的只列出。
   const lists = new Map(), folders = new Set(records.map(folderKey)), present = new Set(entries.map(e => partsOf(e.path).join('/').toLowerCase()));
   for (const [key, e] of digests) {
@@ -326,12 +326,15 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
     channelInfo[ch] = { kind: 'Audio', number: +ch.slice(1) };
   }
   logs.sort((a, b) => a.start - b.start);
-  // 設定：取最早的一份；各份內容不同時另外計數（只用來標示名稱）。
+  // 設定：取最早一份讀得出線路、序列埠或感測器的（複製中斷的檔是空的或只有一段）；各份內容不同時另外計數（只用來標示名稱）。
   let config = null;
-  inis.sort((a, b) => a.t - b.t);
-  if (inis.length && inis[0].e.file?.arrayBuffer) {
-    const texts = await Promise.all(inis.map(async x => latin1(new Uint8Array(await x.e.file.arrayBuffer()))));
-    config = { path: inis[0].e.path, files: inis.length, distinct: new Set(texts).size, ...parseIni(new Uint8Array(await inis[0].e.file.arrayBuffer())) };
+  const filled = inis.filter(x => (x.e.size ?? x.e.file?.size) !== 0).sort((a, b) => a.t - b.t);
+  // Without sound, the missing sound is what the page has to name.
+  if (Object.keys(audio).length) for (const x of inis) if (!filled.includes(x)) unread.push({ path: x.e.path, start: x.t, until: x.t + 300000, error: coreError('vdr.fileEmpty', { path: x.e.path }) });
+  if (filled.length && filled[0].e.file?.arrayBuffer) {
+    const all = await Promise.all(filled.map(async x => new Uint8Array(await x.e.file.arrayBuffer()))), read = all.map(parseIni);
+    const first = Math.max(0, read.findIndex(c => c.lines.length || c.serials.length || c.sensors.length));
+    config = { path: filled[first].e.path, files: inis.length, distinct: new Set(all.map(latin1)).size, ...read[first] };
   }
   for (const x of inis) if (!config || x.e.path !== config.path) skipped.push(x.e.path);
   return { audio, logs, screens, unsupportedLogs: [], skipped, reused, channelInfo, hldbFiles, unread,

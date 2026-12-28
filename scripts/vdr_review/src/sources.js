@@ -21,7 +21,7 @@ function navigationFiles(sources, { sha256, blocks, uiError }) {
       if (l.members.some(m => !m.sha256)) return null;
       const r = await VDRFuruno.readSplitBlock(l, sha256);
       const s = r.sources.find(x => x.member === 'serial');
-      return { r, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
+      return { r, unread: r.unread, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
     }
     if (l.format === 'vee') return VDRVee.readLog(l, sha256);
     const sha = l.block ? l.block.sha256 : l.sha256;
@@ -30,7 +30,7 @@ function navigationFiles(sources, { sha256, blocks, uiError }) {
       // FURUNO：NMEA is the "serial" member inside the 15-second block, one UTC receive time per line.
       const { hash, bytes, r } = await blocks.run('readCheckedBlock', { file: l.block.file, path: l.path, blockId: l.blockId, start: l.start, sha256: sha });
       if (!r) throw uiError('sourceChanged', { path: l.path });
-      return { r, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
+      return { r, unread: r.unread, source: l.serial && { file: l.path, bytes, sha256: hash, member: 'serial', block_id: l.blockId,
         skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
     } else {
       const buf = await l.file.arrayBuffer(), hash = await sha256(buf);

@@ -449,7 +449,7 @@ $('loadbtn').onclick = async () => {
       if (result.unread) unreadLogs.push(result.unread);
     }
     // What could not be read, each file once: an empty log is known since the folder was read. The sentences of a period are those of the corrected time (`offset` s), the sound is not.
-    const unread = [...new Map([...(S.cls.unread || []), ...unreadLogs].map(f => [f.path, f])).values()];
+    const early = S.cls.unread || [], unread = [...early, ...unreadLogs.filter(f => !early.some(e => e.path === f.path))];
     S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
     S.veeDiagnostics = await VDRSources.diagnostics((S.cls.veeDiagnostics || []).filter(inScope), sha256);
     S.screens = null;
@@ -493,10 +493,10 @@ $('loadbtn').onclick = async () => {
     // 類比輸入與 HLD-B、Danelec 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
     S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
       : S.cls.hldb?.config ? await VDRInputs.transducers(whole, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
-        : veeConfig?.contacts ? await VDRInputs.points(whole, veeConfig.contacts, VDR.checksumOk, pause) : null;
+        : veeConfig?.contacts ? await VDRInputs.points(whole, veeConfig.contacts, VDR.checksumOk, pause, VDR.hasEngineReport) : null;
     // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
     const contacts = extras ? [] : S.inputs?.digital || [];
-    const switches = await VDRInputs.switches(whole, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, VDR.hasEngineReport);
+    const switches = await VDRInputs.switches(whole, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, r => VDR.hasEngineReport(r.s) || !!S.inputs?.used?.has(r));
     // The settings may name the input: that says more than the address in the sentence.
     for (const d of switches?.digital || []) d.category = serials.find(s => s.port === d.port)?.name || d.category;
     if (switches) S.inputs = S.inputs ? { ...S.inputs, switches } : switches;

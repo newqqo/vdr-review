@@ -8,7 +8,7 @@ const VDRDigitalView = (() => {
  * @param {VDRViewContext} deps
  */
 function create(deps) {
-  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, reviewStart, reviewEnd, tNow, seekReport } = deps;
+  const { $, tr, esc, html, errorText, infoNote, fmtDT, fmtClock, S, W0, W1, reviewStart, reviewEnd, tNow, queryMs, seekReport } = deps;
   const { PAGE_ROWS, pageStart, lastAtOrBefore, lastT, wholeSecond, signed } = VDRViewUtil;
   const pageControls = (offset, count) => VDRViewUtil.pageControls(offset, count, tr, esc);
   // Changes in the window: all, those that count as events, and those listed now (the events, or every change of the chosen input).
@@ -16,7 +16,7 @@ function create(deps) {
   const panel = $('digitalDetails');
   function digitalTick(t) {
     if (!digitalNowBody || panel.open === false) return;   // opening the panel shows the current moment
-    const ms = Math.floor(t * 1000 + 0.0005), i = lastAtOrBefore(listed, ms);
+    const ms = queryMs(t), i = lastAtOrBefore(listed, ms);
     const h = digitalNowBody(ms);
     if (h !== digitalNowLast) { digitalNowLast = h; const b = $('digitalNow'); if (b) b.innerHTML = h; }
     const v = analogBody(ms);
@@ -90,8 +90,8 @@ function create(deps) {
     }).join('');
     function digitalHTML() {
       digitalCur = -2;
-      digitalNowLast = digitalNowBody(Math.floor(tNow() * 1000 + 0.0005));
-      analogLast = analogBody(Math.floor(tNow() * 1000 + 0.0005));
+      digitalNowLast = digitalNowBody(queryMs(tNow()));
+      analogLast = analogBody(queryMs(tNow()));
       const changes = contacts ? 0 : fu.digital_configs.length - 1;
       return (changes > 0 ? '<p class="warn">' + esc(tr('digital.configChanges', { count: changes })) + '</p>' : '')
         + '<div class="inputs"><div>' + (analog.length ? '<h3>' + esc(tr('digital.analog')) + '</h3><table class="streams digital now"><thead><tr><th>' + [tr('digital.col.name'), tr('digital.col.value'), tr('digital.col.raw')].map(esc).join('</th><th>')

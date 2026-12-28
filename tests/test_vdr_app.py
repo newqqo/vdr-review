@@ -1162,7 +1162,7 @@ const VDRHldb={screenImage:async(f,digest,decode,signal)=>{
 const View=new Function('window','URL','VDRHldb','VDRViewUtil',
  require('node:fs').readFileSync(src+'view_radar.js','utf8')+'\nreturn VDRRadarView;'
 )(window,URL,VDRHldb,require(src+'view_util.js'));
-const view=View.create({S:{},$:()=>({open:true,value:'time'}),tNow:()=>now,au,html(){},htmlBindings:new Map(),
+const view=View.create({S:{},$:()=>({open:true,value:'time'}),tNow:()=>now,queryMs:require(src+'view_util.js').queryMs,au,html(){},htmlBindings:new Map(),
  warmDisplay(){},hlvDecode(){},sha256(){}});
 view.units.push(unit);
 const step=()=>new Promise(setImmediate);
