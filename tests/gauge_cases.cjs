@@ -21,13 +21,13 @@ function panel(records, open = true, nav = undefined) {
     html: (id, render) => { draws[id]++; shown[id] = render(); }, queryMs: t => t * 1000, tNow: () => now, nav });
   return { view, details, shown, draws, at(sec) { now = sec; view.tick(sec); return shown; } };
 }
-/** The strip under the player on these sentences; of(key) is what it shows of a value. */
-function stateLine(records, seconds) {
+/** The strip under the player on these sentences; of(key) is what it shows of a value. `view`: the panel that has the rows. */
+function stateLine(records, seconds, view = { rows: [], value: () => null }) {
   global.VDR = V; window.addEventListener = () => {};
   const Ship = new Function(fs.readFileSync(SRC + '/view_ship.js', 'utf8') + '\nreturn VDRShipView;')(), strip = { offsetHeight: 0, style: {}, getBoundingClientRect: () => ({ height: 0 }) }, nav = V.navSeries(records);
   let shown = ''; VDRViewUtil.patch = (el, html) => { shown = html; };
-  const ship = Ship.create({ $: () => strip, tr, esc: String, sourceLabel: String, S: {}, T0: 0, ofs: () => 0, queryMs: t => t * 1000, reviewStart: () => 0, reviewEnd: () => seconds * 1000, nav, ownReports: [], ownAge: 10000, conningRows: [], conningValue: () => null });
-  return { ship, nav, of: key => new RegExp(`data-k="${key}".*?<b>([^<]*)<`).exec(shown)[1] };
+  const ship = Ship.create({ $: () => strip, tr, esc: String, sourceLabel: String, S: {}, T0: 0, ofs: () => 0, queryMs: t => t * 1000, reviewStart: () => 0, reviewEnd: () => seconds * 1000, nav, ownReports: [], ownAge: 10000, conningRows: view.rows, conningValue: view.value });
+  return { ship, nav, of: key => new RegExp(`data-k="${key}"[^]*?<b>([^<]*)<`).exec(shown)[1] };
 }
 const rowsOf = shown => [...shown.conningList.matchAll(/<div class="k">([^<]*)<\/div><div>([^<]*)/g)].map(m => m.slice(1).join(': '));
 const words = html => [...html.matchAll(/<text[^>]*>([^<]*)<\/text>|<div(?: class="[^"]*")?>([^<]+)<\/div>|<span>([^<]*)<\/span>/g)].map(m => m[1] ?? m[2] ?? m[3]);
@@ -140,6 +140,15 @@ const cases = {
     for (let i = 0; i < 6; i++) { ship.tick(i * 20 + 1); out.push([of('sog'), ship.shipState.at(i * 20 + 1)[3], ship.briefAt(i * 20000 + 1000)[2].value, ship.items(i * 20 + 1)[3][2]]); }
     const said = ['zh-TW', 'en', 'ja', 'zh-CN'].map(locale => { I18N.setLocale(locale); ship.refreshLanguage(1); return of('sog'); });
     return { out, said };
+  },
+
+  // One rudder report and one order that nothing follows, after 40 s, 33 minutes and five hours: on the screen, and in the transcript export, the copied table and the video.
+  ages() {
+    const records = [rec(0, 'r', 'AGRSA,5.0,A,,V'), rec(0, 't', 'RCETL,000000.00,O,04,20,,0'), rec(0, 't', 'RCETL,000000.00,A,03,20,,0')], p = panel(records), { ship, of } = stateLine(records, 20000, p.view);
+    const bell = p.view.rows.find(r => r.key.startsWith('telegraph')).key.replace('|', '\\|');
+    return [40, 1970, 18608].map(s => { ship.tick(s); const shown = p.at(s), row = ship.shipState.at(s), brief = ship.briefAt(s * 1000).map(x => x.value), items = ship.items(s);
+      return { strip: [of('rudder'), of(bell)], panel: [...shown.conningList.matchAll(/（[^）]*前）/g)].map(m => m[0]), bar: words(shown.conningRudder).join(), keys: words(shown.conningGauges).filter(x => /[◀■]/.test(x)),
+        exports: [row[4], row[5], ...brief.slice(-2), ...items.slice(4, 6).map(x => x[2])] }; });
   },
 
   // Astern, one log on one input gives the speed through the water with a direction (VBW) and without one (VHW) in turns: what each place says of it from second to second.

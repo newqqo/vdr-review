@@ -4,7 +4,7 @@
 const VDRShipView = (() => {
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
-const { lastT, written, bearing } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
+const { lastT, written, bearing, ago } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
 // Keep the native calendar and year format. Within one UTC day,
 // finish the stamp using only integral milliseconds (TimeClip).
 const reportPairs = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -41,7 +41,7 @@ function reportInfo(report, ms, names, missing = '—') {
 }
 /**
  * What the strip and the transcript CSV say at a moment. Needs no page.
- * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel' | 'queryMs'> & { nav: any, ownReports: any[], ownAge: number, alerts: any[], conningRows: any[], conningValue: (row: any, ms: number) => any, scope?: number[] }} deps
+ * @param {Pick<VDRViewContext, 'tr' | 'sourceLabel' | 'queryMs'> & { nav: any, ownReports: any[], ownAge: number, alerts: any[], conningRows: any[], conningValue: (row: any, ms: number, words?: any) => any, scope?: number[] }} deps
  *   scope: from when to when the sentences were read; a case also has lines of other times
  */
 function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: alertSteps, conningRows, conningValue, scope }) {
@@ -51,7 +51,8 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
   const hasStw = nav.series.some((o) => o.stw != null), shipConning = conningRows.filter((row) => /^(rudder|steer|telegraph|rpm)/.test(row.key));
   const dm = (v, pos, neg, width) => { let a = Math.abs(v), d = Math.floor(a), m = Math.round((a - d) * 60000) / 1000; if (m >= 60) { d++; m = 0; }
     return String(d).padStart(width, '0') + '°' + m.toFixed(3).padStart(6, '0') + '′' + (v < 0 ? neg : pos); };
-  function shipItems(t, labels = true) {
+  /** @param {number} t @param {boolean} [labels] @param {typeof ago} [words] for the age of a value; without them it is written as in the exports */
+  function shipItems(t, labels = true, words = undefined) {
     const ms = queryMs(t), unread = !!scope && (ms < scope[0] || ms > scope[1]);
     const point = ownReports[lastT(ownReports, ms)];
     const lost = point?.lost <= ms, p = point && ms - point.t <= ownAge && !lost ? point : null, fix = lost ? 'none' : p?.fix;
@@ -62,7 +63,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
       items.push([k, labels && k.toUpperCase(), r ? k === 'hdg' || k === 'cog' ? bearing(r.value) + '°' : written(r.value) + ' kn' : '—', r]);
     }
     for (const row of shipConning) {
-      const x = unread ? null : conningValue(row, ms);
+      const x = unread ? null : conningValue(row, ms, words);
       const aged = (value) => [value, x.age].filter(Boolean).join(' ');
       const shown = x ? aged(x.shown ?? x.text) : row.key.startsWith('telegraph') ? tr('conn.noRecord') : null;
       items.push([row.key, labels && row.label(), x ? aged(x.text) : '—', x?.report, shown, x?.together]);
@@ -101,7 +102,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
 }
 /**
  * Builds the ship-state strip; shipState gives the CSV columns of the transcript export.
- * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, conningRows: any[], conningValue: (row: any, ms: number) => any, showTelegraph: (key: string) => void, showAlerts: () => void }} deps
+ * @param {VDRViewContext & { nav: any, ownReports: any[], ownAge: number, conningRows: any[], conningValue: (row: any, ms: number, words?: any) => any, showTelegraph: (key: string) => void, showAlerts: () => void }} deps
  */
 function create(deps) {
   const { $, tr, esc, S, T0, ofs, reveal, reviewStart, reviewEnd, showAlerts } = deps;
@@ -113,7 +114,7 @@ function create(deps) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (widest) height.grow(); else reserve(); }).observe($('shipNow'));
   /** In the strip a word goes with the abbreviations; the exports keep these alone. */
   const NAMES = /^(?:hdg|cog|sog|stw)$/;
-  const strip = t => shipItems(t).map(([key, label, value, report, shown]) => {
+  const strip = t => shipItems(t, true, ago).map(([key, label, value, report, shown]) => {
     const content = '<span class="k">' + esc(NAMES.test(key) ? tr('now.' + key) : label) + '</span> <b>' + esc(shown || value) + '</b>';
     if (key === 'alerts') return '<button type="button" class="sn alerts' + (!value.startsWith('0') ? ' on' : '') + '" title="' + esc(tr('now.alertsHint', { minutes: ALERT_STALE_MS / 60000 })) + '">' + content + '</button>';
     if (key.startsWith('telegraph')) {
@@ -140,7 +141,7 @@ function create(deps) {
       const from = reviewStart() / 1000, to = reviewEnd() / 1000, step = Math.max(1, (to - from) / 300);
       let most = 0;
       for (let t = from; t <= to; t += step) {
-        const length = shipItems(t).reduce((sum, [, , value, , shown]) => sum + (shown || value).length, 0);
+        const length = shipItems(t, true, ago).reduce((sum, [, , value, , shown]) => sum + (shown || value).length, 0);
         if (length > most) { most = length; widest = strip(t); }
       }
     }

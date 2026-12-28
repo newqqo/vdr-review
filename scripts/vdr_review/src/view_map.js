@@ -404,7 +404,7 @@ function create(deps) {
     if (!row) return '';
     const track = targetTrack(m), source = track && track === aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse';
     return esc(tr('map.targetTip', { name: names[m] || tr('unknownVessel'), mmsi: m, time: fmtDT(row[0]).slice(11, 19),
-      age: Math.max(0, Math.round((lastTargetMs - row[0]) / 1000)), source: tr(source),
+      age: VDRViewUtil.apart(Math.max(0, lastTargetMs - row[0]), tr), source: tr(source),
       sog: fmtNum(row[3], 1), cog: fmtNum(row[4]), hdg: fmtNum(row[5]) })).replace(/\n/g, '<br>');
   }
   function makeTarget(m) {
@@ -468,7 +468,7 @@ function create(deps) {
     const lines = [tr('map.stationTip', { name: stationName(e), mmsi: e.mmsi })];
     if (e.kind === 'aid') lines.push([aidType(e.one.type), e.one.virtual && tr('aton.virtual'), e.row[3] && tr('aton.offPosition')].filter(Boolean).join(tr('conn.sep')));
     if (e.kind === 'sar') lines.push(tr('map.stationMotion', { altitude: fmtNum(e.row[3]), sog: fmtNum(e.row[4]), cog: fmtNum(e.row[5]) }));
-    lines.push(tr('map.stationReport', { time: fmtDT(e.row[0]).slice(11, 19), age: Math.max(0, Math.round((lastTargetMs - e.row[0]) / 1000)) }));
+    lines.push(tr('map.stationReport', { time: fmtDT(e.row[0]).slice(11, 19), age: VDRViewUtil.apart(Math.max(0, lastTargetMs - e.row[0]), tr) }));
     return lines.map(esc).join('<br>');
   }
   function dressStation(e) {

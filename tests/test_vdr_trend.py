@@ -128,7 +128,7 @@ def test_lines_break_where_reports_stop():
     assert r["telegraph"] == [[10, 130, 4, False, False], [130, 300, 4, True, True], [300, 400, 0, False, True]]
     assert r["order"] == [[1, 2, 5, False, False], [2, 12, 6, False, True], [30, 40, 7, False, False]]
     assert r["values"] == [None, {"value": 3, "age": 0}, None, {"value": 4, "age": 121000}, {"value": 0, "age": 0}]
-    assert r["readout"] == ["telegraphd6|0　c04 conn.age(190)"]
+    assert r["readout"] == ["telegraphd6|0　c04 conn.ago(moves.minutes(3|10))"]
 
 
 def test_an_invalid_report_ends_the_value_before_it():

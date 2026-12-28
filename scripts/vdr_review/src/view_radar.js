@@ -56,7 +56,7 @@ function createCache(radarUnits, { warmDisplay, hlvDecode, sha256 }) {
  */
 function create(deps) {
   const { $, tr, esc, html, errorText, uiError, fmtDT, screenLabel, S, NAME, tz, tNow, queryMs, saveExtra, au, htmlBindings, framesByMember, seekReport, reviewStart, reviewEnd } = deps;
-  const { lastAtOrBefore } = VDRViewUtil;
+  const { lastAtOrBefore, apart } = VDRViewUtil;
   // ---- 雷達畫面（FURUNO）：顯示播放位置當下或之前最近的一張；圖播放到才讀，最近用過的留著 ----
   // 與航行資料一樣用校正後時間選圖；畫面上的數值是雷達當時的顯示，不是本工具計算。
   const radarUnits = [], radarDialog = $('radarDialog'), radarClock = $('radarClock');
@@ -70,7 +70,7 @@ function create(deps) {
     const at = firstScreen(u, ms);
     if (at == null) return esc(tr('radar.none'));
     if (at > reviewEnd()) return esc(tr('radar.noneInWindow', { time: fmtDT(at) }));
-    return esc(tr('radar.firstAt', { time: fmtDT(at), seconds: Math.ceil((at - ms) / 1000) }))
+    return esc(tr('radar.firstAt', { time: fmtDT(at), wait: apart(Math.ceil((at - ms) / 1000) * 1000, tr) }))
       + ' <button type="button" class="linkbtn" data-jump="' + at + '">' + esc(tr('radar.jumpFirst')) + '</button>';
   }
   function radarStateHTML(u, f, ms) {
@@ -86,10 +86,10 @@ function create(deps) {
     // The time of the picture stands out, as playback can be a quarter of a minute past it. A narrow thumbnail shows the short form
     // ("16:00:57 · 13 s before"); the rest is in its tooltip and in the enlarged view (#78).
     const name = { time: VDRI18n.t('ui.radar.byImage'), recv: VDRI18n.t('ui.radar.byReceipt') }, at = fmtDT(f[field]);
-    const rest = [age && tr('radar.before', { seconds: age }), own && name[second] + ' ' + fmtDT(f[second]).slice(11)].filter(Boolean).map((text) => ' · ' + text).join('');
+    const rest = [age && tr('radar.before', { time: apart(age * 1000, tr) }), own && name[second] + ' ' + fmtDT(f[second]).slice(11)].filter(Boolean).map((text) => ' · ' + text).join('');
     const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join(tr('sep.list')) }) : '';
     return '<span title="' + esc(name[field] + ' ' + at + rest) + '"><span class="rs-full">' + esc(name[field]) + ' ' + at.slice(0, 11) + '</span><b class="rs-time">' + at.slice(11, 19) + '<span class="rs-full">' + at.slice(19) + '</span></b>'
-      + (age ? '<span class="rs-short"> · ' + esc(tr('radar.shortAge', { seconds: age })) + '</span>' : '') + '<span class="rs-full">' + esc(rest) + '</span></span>'
+      + (age ? '<span class="rs-short"> · ' + esc(tr('radar.shortAge', { time: apart(age * 1000, tr) })) + '</span>' : '') + '<span class="rs-full">' + esc(rest) + '</span></span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
       + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')

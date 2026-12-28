@@ -60,7 +60,7 @@ def test_telegraph_keeps_order_answer_and_engines_apart():
     # Engine 1: answer half ahead, order slow ahead, two steps apart by one row; engine 2: slow astern.
     assert r["now"]["lit"] == [["lit", "半速 HALF"], ["lit", "慢速 SLOW"]]
     assert [m[0] for m in r["now"]["marks"]] == ["ahead on", "ink", "astern on"]
-    assert all(m[0].endswith(" old") for m in r["later"]["marks"]) and "149 秒前" in r["later"]["keys"][0]
+    assert all(m[0].endswith(" old") for m in r["later"]["marks"]) and "2 分 29 秒前" in r["later"]["keys"][0]
     assert ["stop on", 1, 76, 153] in r["stop"]["marks"] and ["lit", "停俥 STOP"] in r["stop"]["lit"]
     # A report without a lever position leaves the ladder unmarked, like the text row; without any position there is no ladder.
     assert r["noLever"]["lit"] == [["now", "慢速 SLOW"]] and r["subOnly"] == ""
@@ -152,6 +152,16 @@ def test_going_astern_over_the_ground_is_said_on_the_strip_and_in_no_export():
     # The transcript export, the table copied from the events and the video.
     assert [others for _, *others in r["out"]] == [[value] * 3 for value in ("6.2 kn", "0.4 kn", "4.0 kn", "4.0 kn", "4.0 kn", "6.2 kn")]
     assert r["said"] == ["6.2 kn 後退", "6.2 kn astern", "6.2 kn 後進", "6.2 kn 后退"]
+
+
+def test_an_age_is_in_minutes_and_hours_on_the_screen_and_in_seconds_in_every_export():
+    soon, later, much_later = case("ages")
+    assert soon["strip"][0].endswith("（40 秒前）") and "前）" not in soon["strip"][1]
+    for shown, age, seconds in ((later, "（32 分 50 秒前）", "（1970 秒前）"), (much_later, "（5 小時 10 分前）", "（18608 秒前）")):
+        rudder, bell = shown["strip"]
+        assert rudder.endswith(age) and bell.count(age) == 2 and shown["panel"] == [age] * 3 and age in shown["bar"] and all(x.endswith(age) for x in shown["keys"]) and len(shown["keys"]) == 2, shown
+        # The transcript export, the table copied from the events and the video: rudder and telegraph.
+        assert [x.count(seconds) for x in shown["exports"]] == [1, 2] * 3 and age not in "".join(shown["exports"]), shown
 
 
 def test_a_value_written_as_zero_has_no_side_and_a_heading_is_never_360():
