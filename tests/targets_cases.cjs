@@ -196,6 +196,12 @@ const cases = {
       // One report beside a ship under way elsewhere is no vessel that lay there: it counts at its own time.
       stray: say([...each(10, 580, s => spot(s, 3000, s * 5, 10, 90, 90)), spot(600, 0, 26, 0, null, 0)]) };
   },
+  /** Three hours at a berth with a report every ten seconds, then away at 3 m/s for a minute and a half; the same way round; one wrong position. Where she is, in metres from the berth. */
+  leaving() {
+    const quiet = 10800, off = s => Math.max(0, s - quiet) * 3, reports = each(10, quiet + 90, s => spot(s, off(s), 0, off(s) ? 5.8 : 0, 0, 0)), metres = (way, s) => Math.round((W.whereAt(way, s * 1000)[0] - 24) * 111132);
+    const back = reports.map(r => [(quiet + 90) * 1000 - r[0], ...r.slice(1)]).reverse(), wrong = each(10, quiet, s => spot(s, s === 6000 ? 500 : 0, 0, s === 6000 ? 5 : 0, 0, 0)), swings = each(10, quiet, s => spot(s, s >= 9000 && s < 9060 ? 35 : 0, 0, 0.1, null, 0));
+    return { leaves: [5000, quiet + 90].map(s => metres(reports, s)), comes: [0, 5000].map(s => metres(back, s)), wrong: metres(wrong, 6000), swings: metres(swings, 9020) };
+  },
   /** The list at one moment: which hull distances it knows, in what order the vessels stand, and what is written. */
   now() {
     const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), at = (y, x, sog = 0, hdg = 0, step = 10) => W.windowTrack(each(step, 600, s => spot(s, y, x, sog, null, hdg)), 0, 600000);
@@ -242,6 +248,8 @@ const cases = {
       together: round(T.approach(own, { lat: 0, lon: -1 * mile, sog: 10, cog: 0 })),
       silent: round(T.approach(own, { lat: 0, lon: 1 * mile, sog: null, cog: null })),
       noCourse: round(T.approach(own, { lat: 0, lon: 1 * mile, sog: 5, cog: null })),
+      // The own ship at anchor, at less than half a knot and at half a knot, without a course; the other one two miles off comes straight at her.
+      anchored: [0.4, 0.5].map(sog => round(T.approach({ lat: 0, lon: 0, sog, cog: null }, { lat: 2 * mile, lon: 0, sog: 12, cog: 180 }))),
       dateLine: round(T.approach({ lat: 60, lon: 179.99, sog: 0, cog: null }, { lat: 60, lon: -179.99, sog: 0, cog: null })),
     };
   },
