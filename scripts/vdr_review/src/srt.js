@@ -7,6 +7,8 @@
 const inNode = typeof module !== 'undefined' && !!module.exports;
 /** @type {typeof import('./case_file.js')} */
 const CASE_FILE = inNode ? require('./case_file.js') : root.VDRCaseFile;
+/** @type {typeof import('./review_state.js')} */
+const STATE = inNode ? require('./review_state.js') : root.ReviewState;
 /** @type {typeof VDRI18n} */
 const I18N = inNode ? (require('./i18n_editor.js'), require('./i18n.js')) : root.VDRI18n;
 const tr = (/** @type {string} */ key, params = {}) => I18N.t('editor.' + key, params);
@@ -223,7 +225,7 @@ function srtAlignment(got, options) {
 function joinedParts(cue, options) {
   if (cue?.timing_review?.reason !== 'srt_join' || cue.srt_source?.method !== 'compact_receipt' || !Array.isArray(options?.receipts)) return [];
   const { srt_source: source, srt_range: range, start, end } = cue;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(options.duration) || start < 0 || end <= start || end > options.duration
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(options.duration) || end <= start || STATE.leavesRecording(start, end, options.duration)
     || !Array.isArray(range) || range.length !== 2 || range.some(t => !Number.isFinite(t) || Math.abs(Math.round(t * 1000) / 1000 - t) > 1e-9)) return [];
   const receipt = options.receipts.find(r => r?.version === 2 && r.channel === options.channel
     && r.audio_file === source.audio_file && r.audio_sha256 === source.audio_sha256);
@@ -363,7 +365,7 @@ function create({ $, write, rec, clock, lines }) {
     if (!limited.hidden) write(limitText, () => tr('srtWithin', { count: part.got.length, omitted: part.omitted }));
     try {
       const a = alignment(part), got = a.got, ch = channel.value, count = got.length, had = lines.of(ch), present = had.length;
-      const overlaps = countSrtOverlaps(a.mapped, had, a.shift), outside = a.mapped.filter(c => c.s + a.shift < 0 || c.e + a.shift > (rec.duration || Infinity)).length;
+      const overlaps = countSrtOverlaps(a.mapped, had, a.shift), outside = a.mapped.filter(c => STATE.leavesRecording(c.s + a.shift, c.e + a.shift, rec.duration || Infinity)).length;
       const zero = got.filter(c => c.e === c.s).length, joins = a.mapped.filter(c => c.join).length;
       // As the subtitles of this tool end: 〔聽不清楚〕, [Unclear].
       const mark = got.map(c => /(?:〔[^〔〕]+〕|\[[^\[\]]+\])\s*$/.exec(c.text)?.[0].trim()).find(Boolean);
