@@ -953,6 +953,32 @@ def test_sentence_play_button_runs_once_and_keeps_its_bounded_end_in_advanced_mo
     assert result["paused"] and result["time"] == 12.1 and result["pauses"] == [12.1] and result["playCalls"] == 1
 
 
+def test_a_subtitle_without_a_length_is_heard_with_room_on_both_sides_until_its_times_are_set():
+    result = in_row_workbench(r"""
+(async()=>{await settle();
+ Element.prototype.focus=function(){document.activeElement=this;};
+ for(let k=81;k<85;k++)ctx.ENV.A1[k]=k%2?180:140;
+ const data=doc();data.uid=3;data.state.A1=[{...cue,id:1,start:20,end:20.1,text:'Midships',st:0,origNo:1,timing_review:
+   {reason:'srt_zero_duration',original_start:20,original_end:20,placeholder_seconds:0.1,origin_t0_utc:data.t0_utc}},
+  {...cue,id:2,start:40,end:42,st:0,origNo:2}];await load(data);
+ const reach=async t=>{audioTime=t;audioEvent('timeupdate');await settle();return au.paused;},hear=async()=>[au.currentTime,await reach(20.2),await reach(22.2)];
+ const set=a=>$('edtool').events.click({target:{closest:()=>({dataset:{a}})}}),out={};
+ clickSubtitle(1,{kind:'[data-a=play]'});await settle();out.alone=await hear();
+ // The words heard just after that moment are those of this line: the cursor stays in it for a correction.
+ clickSubtitle(1);await settle();await reach(22);au.pause();await settle();out.cursor=document.activeElement===subtitleText(1);
+ $('edlist').contains=n=>!!n?.closest?.('.er');
+ au.currentTime=50;$('edcRepeat').onclick();await settle();out.repeat=[au.currentTime,await reach(20.4),await reach(22.3)];$('edcRepeat').onclick();au.pause();
+ selectCue(1);$('reviewPlay').onclick();await settle();out.review=await hear();
+ au.currentTime=19;set('setS');au.currentTime=20;set('setE');const c=editor.state().A1[0];out.times=[c.start,c.end,!!c.timing_review];
+ clickSubtitle(1,{kind:'[data-a=play]'});await settle();out.settled=[au.currentTime,await reach(19.5),await reach(20.1)];
+ console.log(JSON.stringify(out));
+})();
+""", "for(const ch in known)known[ch].fill(1);ctx.pending=()=>0;")
+    assert result["alone"] == result["review"] == [18, False, True] and result["cursor"]
+    assert result["repeat"] == [17.7, False, False]
+    assert result["times"] == [19, 20, False] and result["settled"] == [18.85, False, True]
+
+
 def test_bounded_loop_remains_bound_to_played_cue_after_focusing_a_different_row():
     result = in_row_workbench(r"""
 (async()=>{

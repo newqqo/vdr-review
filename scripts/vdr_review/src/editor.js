@@ -698,7 +698,7 @@ function updTool(){const c=find(active),pending=reviewLine||parkedLine;
 /** A line of the list below; null for one outside the period or hidden by the search or the filter. */
 function onPage(c){return c&&renderedRows.has(c.id)?c:null;}
 function playCue(c){finishCompose();if(reviewLine===c)textBox(c)?.focus({preventScroll:true});
- if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),c.end);startPlaying()}
+ if(piece.plays(c.id)){au.pause();return}select(c.id);piece.take(c.id,PIECE.before(c),PIECE.after(c));startPlaying()}
 function moveToCue(c){finishCompose();piece.free();au.currentTime=PIECE.before(c);}
 function playFromCue(c){finishCompose();select(c.id);piece.free();au.currentTime=PIECE.before(c);startPlaying();}
 function startPlaying(){
@@ -708,7 +708,8 @@ const piece=PIECE.create({au,end:ctx.dur||Infinity,line:find,heard:justHeard,jum
  changed:on=>{const b=$('edcRepeat');b.classList.toggle('on',on);b.setAttribute?.('aria-pressed',String(on));}});
 // What to hear again when no piece is being played: the line being typed or changed, or the sound that the next line would get, as shown beside the button.
 function justHeard(){
- const c=composeCue()||(editingLine()?find(active):null);if(c)return [c.start,c===composeCue()?times.endOf(composeEntry,c):c.end];
+ const c=composeCue()||(editingLine()?find(active):null);
+ if(c){const room=PIECE.around(c);return [c.start-room,(c===composeCue()?times.endOf(composeEntry,c):c.end)+room];}
  const t=au.currentTime||0;return times.next()||times.lastTurn()||[Math.max(0,t-5),Math.max(t,2)];
 }
 function togglePlay(){
@@ -1177,7 +1178,7 @@ au.addEventListener('play',()=>{
  revised=false;if(composeEntry)composeEntry.resumed=true;readyToType();});
 // A line clicked to hear it again keeps the cursor for a correction, until more was heard than that line: what is typed then is new.
 au.addEventListener('pause',()=>{const text=document.activeElement,c=!revised&&text?.classList?.contains?.('tx')?find(+text.closest('.er').dataset.id):null;
- if(!reviewLine&&c&&times.past(c))compose.focus({preventScroll:true});});
+ if(!reviewLine&&c&&times.past({...c,end:PIECE.after(c)}))compose.focus({preventScroll:true});});
 for(const id of ['ts','te'])$(id).addEventListener('change',e=>{const c=find(active);if(!c)return;
  // The field shows hundredths, so the end of the recording may be written a little too late.
  const v=parseT(e.target.value),last=Math.max(ctx.dur||Infinity,c.end);
@@ -1203,7 +1204,7 @@ function stopReview(keep=false){
 function playReview(c){
  const parts=reviewParts(c);
  if(parts.length)piece.listen(c.id,parts);
- else piece.take(c.id,PIECE.before(c),c.end);
+ else piece.take(c.id,PIECE.before(c),PIECE.after(c));
  startPlaying();
 }
 function doneWith(c){

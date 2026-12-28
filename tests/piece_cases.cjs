@@ -22,7 +22,7 @@ function world() {
     stepped: t => step != null && Math.abs(t - step) < 0.25, play: () => au.play(), changed: on => shown.push(on) });
   return { piece, au, lines, seeks, shown, put,
     /** Plays one line, as the button of the line does. */
-    line(k) { step = null; piece.take(k, P.before(lines[k]), lines[k].end); au.play(); },
+    line(k) { step = null; piece.take(k, P.before(lines[k]), P.after(lines[k])); au.play(); },
     go(t) { step = null; au.currentTime = t; },
     step(s) { step = au.currentTime + s; au.currentTime = step; },
     run(seconds) {
@@ -96,6 +96,15 @@ const cases = {
     const c = world(); c.line(7); c.piece.toggle(); c.lines[7].start = 10.5; c.run(2.5); delete c.lines[7]; c.piece.relisted(); c.run(2.5);
     const o = world(); o.line(7); delete o.lines[7]; o.piece.relisted();
     return { first, corrected, deleted, elsewhere: [c.seeks, c.now().slice(2)], once: o.run(5) };
+  },
+  /** A subtitle too short for a syllable: a moment, not a length. 0.1 s stands for the same start and end. */
+  moment() {
+    const set = (w, start, length) => { w.lines[7] = { start, end: start + length }; return w; };
+    const heard = (start, length) => { const w = set(world(), start, length); w.line(7); return [w.au.currentTime, w.run(6)[1]]; };
+    const w = set(world(), 20, 0.1); w.line(7); w.piece.toggle(); w.seeks.length = 0; w.run(5);
+    const again = [...w.seeks]; w.seeks.length = 0;
+    set(w, 19, 1); w.run(6);
+    return { heard: [0.02, 0.1, 0.18, 0.2].map(length => heard(20.1, length)), edges: [heard(0.5, 0.1), heard(59.5, 0.1)], again, corrected: w.seeks };
   },
   /** Moving while a line is played by itself. */
   moves() {
