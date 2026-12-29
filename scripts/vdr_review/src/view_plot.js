@@ -224,24 +224,12 @@ function create(deps) {
     draw(tNow());
     const r = cv.getBoundingClientRect(), ratio = Math.max(2, px), w = Math.round(r.width * ratio), h = Math.round(r.height * ratio);
     if (!w || !h) return;
-    const picture = document.createElement('canvas'), g = picture.getContext('2d'), font = 13 * ratio + 'px sans-serif', first = 8 * ratio;
-    let pen = first, row = 0;
-    g.font = font;
-    const keys = (drawn || '').split(',').filter(Boolean).map((/** @type {string} */ k) => {
-      const name = tr('plot.key.' + k), wide = g.measureText(name).width + 38 * ratio;
-      if (pen > first && pen + wide > w) { pen = first; row++; }
-      pen += wide;
-      return { k, name, x: pen - wide, y: (row * 18 + 14) * ratio };
-    });
-    const head = (row * 18 + 24) * ratio;
+    const picture = document.createElement('canvas'), g = picture.getContext('2d');
+    const keys = VDRRadarView.legend(g, w, ratio, (drawn || '').split(',').filter(Boolean).map((/** @type {string} */ k) => (
+      { name: tr('plot.key.' + k), color: INK[/** @type {keyof typeof INK} */ (k)], dash: k === 'note' ? [4, 3] : [] }))), head = keys.height;
     picture.width = w; picture.height = head + h;
     place(w, h, ratio); g.translate(0, head); paintPlot(g); g.translate(0, -head); fitChart();
-    g.font = font; g.lineWidth = 3 * ratio;
-    for (const { k, name, x, y } of keys) {
-      g.strokeStyle = INK[/** @type {keyof typeof INK} */ (k)]; g.setLineDash(k === 'note' ? [4 * ratio, 3 * ratio] : []);
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18 * ratio, y); g.stroke();
-      g.fillStyle = '#132f43'; g.fillText(name, x + 23 * ratio, y + 4.5 * ratio);
-    }
+    keys.draw();
     // What was painted has no ground of its own.
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, w, head + h);
     const [start, end] = [from, from + span].map(t => fmtDT(Math.round(timeAt(t) * 1000)).slice(0, 19)), title = VDRI18n.t('layout.navigation'), stamp = (/** @type {string} */ s) => s.replace(/[-:]/g, '').replace(' ', '-');

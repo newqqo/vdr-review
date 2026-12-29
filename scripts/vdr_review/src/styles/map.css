@@ -10,7 +10,10 @@
 .map-tools button{display:flex;align-items:center;gap:3px;font-size:12.5px;padding:2px 7px;min-height:26px;white-space:nowrap}
 .legend{margin-left:10px;color:var(--mut);font-size:12px;font-weight:400;white-space:nowrap}
 .map-title .sw{border-radius:2px;width:11px;height:4px;vertical-align:3px}
-@container tracks (width < 620px){.map-title .legend{display:none}}
+@container tracks (width < 700px){.map-title .legend{display:none}}
+/* On a narrow map the sign alone, so that the title keeps its words; the English ones are longer. */
+@container tracks (width < 370px){#mapSave>span{display:none}}
+@container tracks (width < 430px){:lang(en) #mapSave>span{display:none}}
 #map{position:relative;flex:1;min-height:0;isolation:isolate;z-index:0;border-top:1px solid var(--grid);border-radius:0 0 7px 7px;background:#dfeef3}
 #map .leaflet-bar,#map .leaflet-control-layers{border:1px solid #9eb8c5;box-shadow:0 2px 6px #18384512}
 #map .leaflet-control-layers,#map .leaflet-control-layers-list{max-width:calc(100cqw - 90px)}

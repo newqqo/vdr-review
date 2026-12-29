@@ -1,5 +1,5 @@
 // @ts-check
-// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、AIS 目標、本船與對方船的船形、速度向量、船影與跟隨。
+// 地圖（Leaflet）：底圖與圖磚狀態、CSV 本船歷史航跡、經緯線、比例尺、海圖圖層、AIS 目標、本船與對方船的船形、速度向量、船影、跟隨與存圖。
 // The map of one loaded window. Hull samples and the selected vessel come from view_vessels.js;
 // the nautical-chart layers themselves are read by charts.js.
 const VDRMapView = (() => {
@@ -45,7 +45,7 @@ function stillCanvas() {
  */
 function create(deps) {
   const { $, tr, esc, fmtDT, seekReport, tz, S, W0, ownM, own, ownAt, ownMid, reviewStart, reviewEnd, queryMs, tNow, ownHdgAt, ownMotion,
-    BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther } = deps;
+    BASEMAPS, rememberBasemap, chartName, chartFrames, osel, names, aisSources, stations, otherTrack, dims, samples, hAt, chooseOther, NAME } = deps;
   let credit = '<a href="https://maps.nlsc.gov.tw/pro/use_clause.jsp" target="_blank" rel="noopener">' + esc(tr('map.credit')) + '</a>';
   const photo = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: credit });
   const emap = L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 17, attribution: credit });
@@ -150,7 +150,7 @@ function create(deps) {
         }));
       };
       const key = cur ? 'map.currentDay' : 'map.otherDay';
-      const entry = { layer: g, key, day, mark };
+      const entry = { layer: g, key, day, mark, color: col };
       g.addTo(map); history.push(entry); overlayLabels.push(entry); layerControl.addOverlay(g, tr(key, { day }));
     }
     markHistory();
@@ -660,6 +660,73 @@ function create(deps) {
     for (const e of stationMarks) dressStation(e);
     for (const [m, entry] of targetMarks) entry.marker.getElement()?.setAttribute('aria-label', tr('map.targetLabel', { name: names[m] || tr('unknownVessel'), mmsi: m }));
   }
+  // ---- The map as a picture for a report ----
+  /** Where an element lies on the map. @param {Element} el */
+  const lie = el => { const r = el.getBoundingClientRect(), box = $('map'), b = box.getBoundingClientRect(); return { x: r.left - b.left - box.clientLeft, y: r.top - b.top - box.clientTop, w: r.width, h: r.height }; };
+  /** Words of the page as they are set there, in the colours of the day. @param {any} el @param {string} color @param {string} [edge] @param {'top' | 'bottom'} [open] */
+  const wordsOf = (el, color, edge, open) => {
+    const { paddingLeft, borderLeftWidth, fontWeight, fontSize, fontFamily, lineHeight } = el.ownerDocument.defaultView.getComputedStyle(el);
+    return { ...lie(el), pad: parseFloat(paddingLeft) + parseFloat(borderLeftWidth), font: [fontWeight, fontSize, fontFamily].join(' '), lines: el.innerText.split('\n'), step: parseFloat(lineHeight) || parseFloat(fontSize) * 1.5, color, edge, open };
+  };
+  /** A tile of the basemap once more, now one that may go into a file: the browser still has it. Null where it cannot be had. @param {string} src @returns {Promise<HTMLImageElement | null>} */
+  const tileAgain = src => new Promise(done => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous'; image.onload = () => done(image); image.onerror = () => done(null); setTimeout(() => done(null), 10000);
+    image.src = src;
+  });
+  /** What the map shows at this moment, at least two pixels to one of the page: the legend above, and below what the other saved pictures have there. The buttons stay out. */
+  async function savePicture() {
+    if (map._animatingZoom) await new Promise(done => map.once('zoomend', done));
+    const t = tNow(), s = drawMap(t), size = map.getSize();
+    if (!size.x || !size.y) return;
+    const every = (/** @type {Element} */ el, /** @type {string} */ what) => /** @type {any[]} */ ([...el.querySelectorAll(what)]);
+    const at = ll => { const { x, y } = map.latLngToContainerPoint(ll); return { x, y }; }, seen = p => p.x > -20 && p.y > -20 && p.x < size.x + 20 && p.y < size.y + 20;
+    const tiles = every(map.getPane('tilePane'), '.leaflet-tile-container').sort((a, b) => b.style.zIndex - a.style.zIndex).flatMap((level, i) => every(level, i ? 'img.leaflet-tile-loaded' : 'img.leaflet-tile'))
+      .map(img => ({ ...lie(img), src: img.src, failed: img.complete && !img.naturalWidth })).filter(r => r.x < size.x && r.y < size.y && r.x + r.w > 0 && r.y + r.h > 0);
+    const beacons = !map.hasLayer(stationLayer) ? [] : stationMarks.filter(e => e.shown).map(e => ({ ...at(e.marker.getLatLng()), path: STATION_SHAPES[e.kind],
+      color: e.kind !== 'aid' ? '#334155' : e.row?.[3] === true ? '#c81e1e' : '#86198f', dashed: !!e.one.virtual, faded: e.faded })).filter(seen);
+    const ships = !map.hasLayer(targets) ? [] : [...targetMarks.values()].filter(e => e.shown && e.row)
+      .map(e => ({ ...at(e.marker.getLatLng()), size: 13, color: '#334155', heading: headingOf(e.row), faded: e.faded })).filter(seen).sort((a, b) => a.y - b.y);
+    const otherPin = otherShown && map.hasLayer(otherMarker) ? [{ ...at(otherShown.ll), size: 21, color: '#c25e00', heading: otherShown.h, faded: otherShown.faded }].filter(seen) : [];
+    const ownPin = map.hasLayer(ownMarker) ? [{ ...at(ownMarker.getLatLng()), size: 24, color: '#007c80', heading: s ? s[3] : ownHdgAt(t), faded: false }].filter(seen) : [];
+    const words = [], label = map.hasLayer(otherMarker) && otherMarker.getTooltip()?.getElement(), ruler = measure.label();
+    if (label) words.push(wordsOf(label, '#8a4300', '#e07b00'));
+    if (ruler) words.push(wordsOf(ruler, '#a3126b', '#a3126b'));
+    every($('map'), '.map-scale .leaflet-control-scale-line').forEach((el, i) => words.push(wordsOf(el, '#243b47', '#243b47', i ? 'bottom' : 'top')));
+
+    // The legend names what is in the picture and nothing else: a line by the box around what is left of it on the map.
+    const ratio = Math.max(2, window.devicePixelRatio || 1), picture = document.createElement('canvas'), g = /** @type {CanvasRenderingContext2D} */ (picture.getContext('2d')), wide = Math.round(size.x * ratio);
+    const view = L.bounds(map.containerPointToLayerPoint([0, 0]), map.containerPointToLayerPoint(size)), shown = [];
+    const inView = (/** @type {any} */ l) => l.getLayers ? map.hasLayer(l) && l.getLayers().some(inView) : l._parts ? l._parts.some(part => L.bounds(part).intersects(view)) : l._pxBounds?.intersects(view);
+    const sign = paint => (/** @type {number} */ x, /** @type {number} */ y) => { g.save(); g.translate(x, y); g.scale(ratio, ratio); paint(); g.restore(); };
+    if (ownPin.length || inView(ownLine)) shown.push({ name: VDRI18n.t('ui.ownVessel'), color: '#007c80' });
+    if (otherPin.length || inView(othTracks)) shown.push({ name: VDRI18n.t('ui.otherVessel') + ' ' + (names[osel.value] || osel.value) + ($('fixed').checked ? tr('map.fixedMedian') : '') + ' · ' + tr(otherTrack() === aisSources.gatehouse[osel.value] ? 'aisGatehouse' : 'aisVdr'), color: '#e07b00' });
+    if (ships.length) shown.push({ name: tr('map.savedTargets'), color: '#334155', sign: sign(() => VDRMapPicture.pin(g, { x: 0, y: 0, size: 13, color: '#334155', heading: 0 })) });
+    if (beacons.length) shown.push({ name: tr('map.aisStations'), color: '#86198f', sign: sign(() => VDRMapPicture.station(g, { x: 0, y: 0, path: STATION_SHAPES.aid, color: '#86198f' })) });
+    for (const { layer, day, color } of history) if (inView(layer)) shown.push({ name: VDRI18n.t('ui.ownVessel') + ' ' + day + ' · ' + tr('aisGatehouse'), color });
+    for (const { layer, chart } of chartGroups.values()) if (inView(layer)) shown.push({ name: tr('chart.layer', { kind: chartName(chart) }) + (chart.date ? ' ' + chart.date : ''), color: CHART_COLOR[chart.kind] || CHART_COLOR.other });
+    const legend = VDRRadarView.legend(g, wide, ratio, shown), head = shown.length ? legend.height : 0, onMap = () => g.setTransform(ratio, 0, 0, ratio, 0, head);
+    picture.width = wide; picture.height = Math.round(head + size.y * ratio);
+    onMap();
+    VDRMapPicture.draw(g, { size, origin: map.layerPointToContainerPoint([0, 0]), canvases: [map._paneRenderers.graticule, map.options.renderer].filter(Boolean),
+      labels: every(map.getPane('graticule'), '.grat-label span').map(el => wordsOf(el, '#4d6b79')), stations: beacons, pins: [...ships, ...otherPin, ...ownPin], words: words.filter(w => w.x < size.x && w.y < size.y && w.x + w.w > 0 && w.y + w.h > 0) });
+    g.resetTransform(); legend.draw();
+    // From here on the map may move: all that depends on it has been drawn or noted.
+    const { navState, interpolated } = $('map').dataset, title = VDRI18n.t('layout.map'), time = fmtDT(queryMs(t));
+    const state = navState !== 'position' ? tr('map.missingNow') : interpolated === 'true' ? tr('map.savedBetween') : '';
+    const images = await Promise.all(tiles.map(async tile => ({ ...tile, image: tile.failed ? null : await tileAgain(tile.src) }))), lost = images.filter(tile => !tile.image).length;
+    onMap(); VDRMapPicture.ground(g, size, images); g.resetTransform();
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, picture.width, picture.height);
+    const blob = await VDRRadarView.captioned(picture, picture.width, picture.height, [title + ' · ' + NAME,
+      time.slice(0, 21) + ' (UTC' + (tz() >= 0 ? '+' : '') + tz() / 3600 + ')' + (state && ' · ' + state),
+      [lost < images.length ? tr('map.credit') : '', lost && lost < images.length ? tr('map.partial') : '', VDRI18n.t('app.title') + ' v' + BUILD_INFO.version].filter(Boolean).join(' · ')], 13 * ratio);
+    const file = NAME + '_' + title.replace(/[\\/:*?"<>|\s]+/g, '_') + '_' + time.slice(0, 19).replace(/[-:]/g, '').replace(' ', '-') + '.png';
+    const note = $('mapSaved'), said = !blob ? tr('values.failed', { message: 'PNG' }) : tr('radar.saved', { file }) + (lost ? ' · ' + tr(lost < images.length ? 'map.partial' : 'map.failed') : '');
+    note.textContent = said; setTimeout(() => { if (note.textContent === said) note.textContent = ''; }, 6000);
+    if (blob) VDRViewUtil.download(file, blob);
+  }
+  const saveButton = $('mapSave');
+  saveButton.onclick = async () => { saveButton.disabled = true; try { await savePicture(); } finally { saveButton.disabled = false; } };
   // Switched on again, the AIS layers show the moment of the playhead and not the one at which they were switched off.
   map.on('overlayadd', e => { if (e.layer === targets || e.layer === stationLayer) drawMap(tNow()); });
   return { map, ownMarker, drawMap, drawOtherStatic, refreshOwnLine, ownHistory, mapLabels, tileSt, refreshStatus,

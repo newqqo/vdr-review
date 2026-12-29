@@ -869,6 +869,8 @@ const rows=[
  ['map.addAis','加入 AIS 檔','Add AIS files','AIS ファイルを追加','加入 AIS 文件'],
  ['map.missingNow','此刻沒有可用船位','No position available at this time','この時刻の船位はありません','此刻无可用船位'],
  ['map.aisTargets','AIS 目標','AIS targets','AIS ターゲット','AIS 目标'],
+ ['map.savedTargets','AIS 目標（最後報位）','AIS targets (last report)','AIS ターゲット（最終位置報告）','AIS 目标（最后报位）'],
+ ['map.savedBetween','船位為內插估算','positions interpolated','船位は補間値','船位为插值估算'],
  ['targets.minutes','分','min','分','分'],
  ['targets.limit.cpa','CPA 界限（NM）','CPA limit (NM)','CPA 限界（NM）','CPA 界限（NM）'],
  ['targets.limit.tcpa','TCPA 界限（分）','TCPA limit (min)','TCPA 限界（分）','TCPA 界限（分）'],

@@ -88,7 +88,7 @@
     new Ruler().addTo(map);
     const labels = () => { button.title = tr('measure.mapHint'); button.setAttribute('aria-label', tr('measure.name')); };
     labels();
-    return { labels, set };
+    return { labels, set, /** The words beside a line, for a saved picture of the map. */ label: () => line.line() ? label.getElement() : null };
   }
 
   /**
