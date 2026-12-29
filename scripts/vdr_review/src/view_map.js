@@ -171,6 +171,8 @@ function create(deps) {
     gridAuto = true;
     if (blankBase) grid.addTo(map); else grid.remove();
     gridAuto = false;
+    // The list does not look at the map while one of its own choices is handled: with the old tick the next choice would bring the old grid back.
+    for (const box of layerControl._layerControlInputs) if (box.layerId === L.stamp(grid)) box.checked = blankBase;
   };
   gridFollowsBase(baseKey === 'blank');
   map.on('baselayerchange', e => gridFollowsBase(e.layer === blank));
