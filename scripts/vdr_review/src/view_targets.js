@@ -65,11 +65,12 @@
     const ten = { 2: 'wing', 4: 'fast', 6: 'passenger', 7: 'cargo', 8: 'tanker', 9: 'other' };
     return /** @type {any} */ (one)[code] || /** @type {any} */ (ten)[Math.floor(code / 10)] || null;
   }
-  /** On which side of the ship something is: eight parts of the horizon around her bow, and how far round from it. @param {number | null} bearing true @param {number | null} heading @returns {{ part: string, angle: number } | null} */
+  /** On which side of the ship something is: eight parts of the horizon around her bow, and how far round from it. Ahead and astern reach to both hands, so these say which. @param {number | null} bearing true @param {number | null} heading @returns {{ part: string, angle: number } | null} */
   function sideOf(bearing, heading) {
     if (bearing == null || heading == null) return null;
-    const round = ((bearing - heading) % 360 + 360) % 360, part = Math.round(round / 45) % 8;
-    return { part: ['ahead', 'bowS', 'beamS', 'quarterS', 'astern', 'quarterP', 'beamP', 'bowP'][part], angle: Math.round(round > 180 ? 360 - round : round) };
+    const round = ((bearing - heading) % 360 + 360) % 360, part = Math.round(round / 45) % 8, angle = Math.round(round > 180 ? 360 - round : round);
+    const hand = part % 4 || angle % 180 === 0 ? '' : round > 180 ? 'P' : 'S';
+    return { part: ['ahead', 'bowS', 'beamS', 'quarterS', 'astern', 'quarterP', 'beamP', 'bowP'][part] + hand, angle };
   }
   /** The destination last received by then. @param {[number, string][] | undefined} list @param {number} ms */
   function destinationAt(list, ms) {
@@ -84,7 +85,7 @@
   const SLICE_MS = 50;
   /** The columns now, and for the whole period. */
   const COLUMNS = { now: ['name', 'hull', 'side', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
-    period: ['name', 'hull', 'side', 'mmsi', 'range', 'at', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
+    period: ['name', 'hull', 'at', 'side', 'mmsi', 'range', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
   /**
    * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open, and to the moment where it stops.
    * @param {VDRViewContext & { au: any, ais: any, nav: any, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps

@@ -124,27 +124,32 @@ const chKind = (ch) => {
   const info = S.cls?.channelInfo?.[ch], kind = info ? info.kind : ch[0] === 'C' ? 'VHF' : 'MIC';
   return kind === 'VHF' ? tr('channel.radio') : kind === 'MIC' && !ELSEWHERE.test(chPlaces(ch)) ? tr('channel.bridge') : '';
 };
-const chLabel = (ch, rate, full = false, bare = false) => {
+/** @param {string} ch @param {number} [rate] @param {boolean} [full] with the places of all inputs behind it @param {boolean} [bare] @param {string} [place] written before the inputs */
+const chLabel = (ch, rate, full = false, bare = false, place = '') => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   const channel = [ch, bare ? '' : chKind(ch)].filter(Boolean).join(' ');
   if (info) {
     // The place comes first: the channel list is narrow and cuts off the end. "Audio 1" says no more than A1, so a place replaces it.
-    const place = bare ? '' : infoPlace(info);
+    const at = bare ? '' : infoPlace(info);
     const input = info.mixed ? tr(bare ? 'channel.mixedInputs' : 'channel.mixed', { kind: info.kind, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1] })
-      : place && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
-    return tr('channel.info', { channel, list: [place, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
+      : at && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
+    return tr('channel.info', { channel, list: [at, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
   }
-  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel, kind, first: nums[0], last: nums[nums.length - 1], rate: rateText });
+  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel, kind: [place, kind].filter(Boolean).join(tr('channel.sep')), first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
 };
+/** The inputs of a JRC channel that its settings name, with their numbers. */
+const chWired = (ch) => chInputs(ch).map((k) => [k, S.jrcConfig?.inputs?.[(ch[0] === 'C' ? 'V' : 'M') + k]]).filter(([, x]) => x);
+const wiredPlace = (x) => [x.location, x.comment].filter(Boolean).join(' ');
 const chPlaces = (ch) => {
   if (S.cls?.channelInfo?.[ch]) return infoPlace(S.cls.channelInfo[ch]);
-  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', inputs = S.jrcConfig?.inputs;
-  const mine = inputs ? nums.map((k) => [k, inputs[(kind === 'VHF' ? 'V' : 'M') + k]]).filter(([, x]) => x) : [];
-  return mine.map(([k, x]) => tr('channel.input', { kind, number: k,
-    place: x.enabled === false ? tr('channel.off') : [x.location, x.comment, x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
+  return chWired(ch).map(([k, x]) => tr('channel.input', { kind: ch[0] === 'C' ? 'VHF' : 'MIC', number: k,
+    place: x.enabled === false ? tr('channel.off') : [wiredPlace(x), x.model].filter(Boolean).join(' ') || '—' })).join(tr('channel.listSep'));
 };
+// 選單裡 JRC 的聲道也先寫麥克風裝在哪裡（FURUNO、.vee 本來就是），未啟用的輸入不寫；其他地方與匯出的名稱不變。
+// In the channel menu a JRC channel says where its inputs are, as the other makers' do. Names elsewhere and in exports stay as they were.
+const chWhere = (ch) => S.cls?.channelInfo?.[ch] ? '' : [...new Set(chWired(ch).filter(([, x]) => x.enabled !== false).map(([, x]) => wiredPlace(x)))].filter(Boolean).join(tr('channel.listSep'));
 const fmtDur = s => VDRViewUtil.duration(s, tr), fmtOffset = s => VDRViewUtil.difference(s, tr);
 // 句內日期是 GPS 週數翻轉（早 1024 週的整數倍）時，顯示與判斷都用扣除後的差。
 const clockRest = (u, s) => u.rollover_weeks ? +(s - u.rollover_weeks * 604800).toFixed(3) : s;
@@ -713,7 +718,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
 
   // ---- 音訊 ----
   const sel = $('ch'); sel.innerHTML = '';
-  const optionText = (o) => { o.textContent = chLabel(o.value, CHS[o.value]?.rate); o.title = chLabel(o.value, CHS[o.value]?.rate, true); };
+  const optionText = (o) => { const rate = CHS[o.value]?.rate; o.textContent = chLabel(o.value, rate, false, false, chWhere(o.value)); o.title = chLabel(o.value, rate, true); };
   const selTitle = () => { sel.title = sel.selectedOptions[0]?.title || ''; };
   for (const k of Object.keys(CHS)) { const o = document.createElement('option'); o.value = k; optionText(o); sel.appendChild(o); }
   selTitle();

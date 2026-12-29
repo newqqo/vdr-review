@@ -120,7 +120,9 @@ function create(deps) {
     const headings = bearings(inWin.map(o => o.hdg)), hs = headings.filter(v => v != null);
     const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
-    const Ys = v => B - (v - smin) / (smax - smin) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (dist ? d / dist.max : 0) * (B - TOP);
+    // Two ships that meet: the last miles would lie flat on a scale made for the first.
+    const apart = dist && distanceScale(H.filter(r => r[0] >= xmin && r[0] <= xmax));
+    const Ys = v => B - (v - smin) / (smax - smin) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (apart ? d / apart.max : 0) * (B - TOP);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
     const tall = (B - TOP) / px, kstep = stepFor([2, 4, 10, 20], smax - smin, tall), hstep = stepFor(hmax - hmin > 120 ? [40, 90, 180] : [20, 40], hmax - hmin, tall);
     for (let v = smin; v <= smax; v += 2) { ctx.beginPath(); ctx.moveTo(Lp, Ys(v)); ctx.lineTo(Rp, Ys(v)); ctx.stroke(); if (v % kstep === 0) ctx.fillText(v + 'kn', 4 * px, Ys(v) + 4 * px); }
@@ -135,13 +137,13 @@ function create(deps) {
     const back = astern().filter(([a, b]) => b > xmin && a < xmax);
     ctx.fillStyle = INK.astern;
     for (const [a, b] of back) { const x = X(Math.max(a, xmin)); ctx.fillRect(x, B - 4 * px, Math.max(px, X(Math.min(b, xmax)) - x), 4 * px); }
-    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(back.length ? ['astern'] : []), ...(dist ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
+    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(back.length ? ['astern'] : []), ...(apart ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
     ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += hstep) ctx.fillText((v < 0 ? v + 360 : v > 360 ? v - 360 : v) + '°', Rp + 4 * px, Yh(v) + 4 * px);
-    if (dist) {
-      const every = (B - TOP) / (dist.max / dist.step) >= 15 * px ? 1 : 2;
+    if (apart) {
+      const every = (B - TOP) / (apart.max / apart.step) >= 15 * px ? 1 : 2;
       ctx.fillStyle = '#b3001b';
-      for (let k = 0; k * dist.step <= dist.max; k += every) ctx.fillText(distLabel(k * dist.step), Rp + 42 * px, Yd(k * dist.step) + 4 * px);
+      for (let k = 0; k * apart.step <= apart.max; k += every) ctx.fillText(distLabel(k * apart.step), Rp + 42 * px, Yd(k * apart.step) + 4 * px);
     }
     if (lanes.length) {
       const at = { X, left: Lp, right: Rp, top: trendTop, px, end: xmax * 1000 };

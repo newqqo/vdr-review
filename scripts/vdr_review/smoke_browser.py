@@ -711,9 +711,9 @@ def run(html: Path, executable: str, out: Path) -> dict:
         # The playing begins at the accident time.
         assert page.locator("#clock").inner_text().startswith("17:00:30"), page.locator("#clock").inner_text()
         # G.726 channels group three inputs each (A1 = MIC 1-3, C1 = VHF 1-3); the radar image is placed by the time the VDR stored it.
-        # The channel list and waveform rows keep the names short; where each input sits is in the tooltip and the waveform's second line.
+        # The channel list says where the connected microphones are; each input with its own place is in the tooltip and the waveform's second line.
         label, vhf = (page.locator("#ch option").nth(k).inner_text() for k in (0, 1))
-        assert label == "A1 駕駛台（MIC 1–3，14 kHz）" and vhf == "C1 無線電（VHF 1–3，8 kHz）", (label, vhf)
+        assert label == "A1 駕駛台（Synthetic console；Synthetic table，MIC 1–3，14 kHz）" and vhf == "C1 無線電（VHF 1–3，8 kHz）", (label, vhf)
         label, vhf = (page.locator("#ch option").nth(k).get_attribute("title") for k in (0, 1))
         assert "A1 駕駛台（MIC 1–3" in label and "MIC 1 Synthetic console；MIC 2 Synthetic table；MIC 3 未啟用" in label, label
         assert "C1 無線電（VHF 1–3" in vhf and "VHF 1 VHF-1；VHF 2 未啟用；VHF 3 未啟用" in vhf, vhf
@@ -871,6 +871,7 @@ def run(html: Path, executable: str, out: Path) -> dict:
         page.wait_for_function("document.querySelectorAll('#radarGrid img:not([hidden])').length === 2")
         # JCY-1900 settings name the inputs and sensors; RPM and PRC are conning rows, the door and AIS text are events.
         assert "MIC 1 Centre console；MIC 2 未啟用" in page.locator("#ch option").first.get_attribute("title"), page.locator("#ch option").first.get_attribute("title")
+        assert page.locator("#ch option").first.inner_text() == "A1 駕駛台（Centre console，MIC 1–2，16 kHz）", page.locator("#ch option").first.inner_text()
         page.locator("#toolDock [data-tab=conning]").click()
         page.wait_for_function("document.getElementById('conningList').innerText.includes('109.9 rpm')", timeout=30000)
         conning = page.locator("#conningList").inner_text()

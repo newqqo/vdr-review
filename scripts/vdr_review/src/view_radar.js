@@ -94,7 +94,7 @@ function create(deps) {
       + (charts ? '<span class="rs-full"><br>' + esc(charts) + '</span><span class="rs-short charts" title="' + esc(charts) + '"> · ' + esc(tr('screen.chartCount', { count: f.charts.length })) + '</span>' : '')
       + (warn.length ? ' · <span class="warn">' + esc(warn.join(' · ')) + '</span>' : '')
       + (f.ownTime != null ? '<span class="rs-full"> · ' + esc(tr('radar.ownTime', { time: fmtDT(f.ownTime) })) + '</span>' : '')
-      + (own ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { ms: Math.round(f.recv - f.time) })) + '</span>' : '');
+      + (own ? '<span class="rs-full"> · ' + esc(tr('radar.delay', { seconds: ((f.recv - f.time) / 1000).toFixed(1) })) + '</span>' : '');
   }
   const cache = createCache(radarUnits, deps);
   function clearImage(img) {

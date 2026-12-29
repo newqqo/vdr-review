@@ -5,7 +5,7 @@
 (function (/** @type {any} */ root) {
   'use strict';
   const TREND = typeof module !== 'undefined' && module.exports ? require('./view_trend.js') : root.VDRTrend;
-  const { wholeSecond, lasting, ONE_REPORT } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { wholeSecond, lasting, lastT, ONE_REPORT } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** A rudder is large from 30 degrees and stays one place until it is 5 degrees inside that; a shaft is reversed, a pitch or an order astern, from 10 rpm or %.
    * An order is stop inside 5: some equipment sends an order of a few revolutions, of either sign, while the engine is stopped. */
   const LARGE = 30, EASED = 5, REVERSED = 10, STOPPED = 5;
@@ -16,6 +16,8 @@
   const PERIOD = 300000, LEAD = 30000, LEAST = 3, MOST = 10, NEAR = 1800000, FROM_ONE = 2;
   /** A rudder movement counts from 10 degrees; after 8 s within 3 degrees the next one starts from there. */
   const HELM = 10, STEADY = 3, REST = 8000;
+  /** Steering modes (HTD) in which the autopilot moves the rudder: heading control, set on it or from outside, and track control. A report holds for 2 minutes. */
+  const AUTOPILOT = /^[SHT]$/, MODE_HOLDS = 120000;
   /** Losses of speed: the 5 largest within 20 s, 0.2 kn or more and a minute apart, of a ship making 0.5 kn or more: below that a GPS scatters as much. */
   const FALL_SPAN = 20000, FALL_LEAST = 0.2, FALL_MOVING = 0.5, FALL_APART = 60000, FALL_MOST = 5;
   /** Where the browser keeps the person's own condition. */
@@ -235,18 +237,19 @@
   }
 
   /**
-   * Where a value meets a condition. A value that wavers around the number is one place until it stays away for 30 s.
+   * Where a value meets a condition. A value that wavers around the number is one place until it stays away for 30 s or goes over to the other side.
    * The actual values count; an order only where nothing else was recorded. Either side means two searches: a swing from one to the other is two places.
    * @param {Lane} lane @param {string} side @param {number} limit @param {number} from @param {number} to @returns {Hit[]}
    */
   function meeting(lane, side, limit, from, to) {
     if (side === 'either' || side === 'both') return (side === 'either' ? ['stbd', 'port'] : ['plus', 'minus']).flatMap(s => meeting(lane, s, limit, from, to)).sort((a, b) => a.t - b.t);
     const score = SCORE[side], least = side === 'under' ? -limit : limit, test = (/** @type {number} */ v) => score(v) >= least;
+    const crossed = (/** @type {Point[]} */ points, /** @type {number} */ a, /** @type {number} */ b) => side !== 'over' && side !== 'under' && TREND.cut(points, a, b).some((/** @type {Point} */ [t, v]) => t >= a && t < b && score(v) < 0);
     const actual = lane.series.filter(s => !s.order), lists = (actual.length ? actual : lane.series).map(s => {
       const hits = /** @type {Hit[]} */ ([]);
       for (const r of runs(s, test, test, from, to, score)) {
         const last = hits[hits.length - 1];
-        if (!last || r.from - last.to > TOGETHER) { hits.push({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }); continue; }
+        if (!last || r.from - last.to > TOGETHER || crossed(s.points, last.to, r.from)) { hits.push({ t: r.from, to: r.to, peak: r.peak, already: r.already, order: null, answer: null, alone: false, text: lane.text, who: [s.label] }); continue; }
         last.to = r.to;
         if (score(r.peak) > score(last.peak)) last.peak = r.peak;
       }
@@ -270,10 +273,26 @@
   }
 
   /**
-   * The busiest periods by telegraph changes (other engine orders without a telegraph) and rudder movements, in time order.
-   * @param {Lane[]} lanes @param {number} from @param {number} to @returns {Period[]}
+   * Whether the autopilot moved the rudder at t: in a sea it corrects all the time, and nobody ordered that. Every instrument that reports the steering mode
+   * has to say so; if none does, or one says otherwise, the movement counts.
+   * @param {any[]} steer reports of the steering mode, in time order @param {number} t
    */
-  function busy(lanes, from, to) {
+  function byAutopilot(steer, t) {
+    const seen = new Set();
+    for (let i = lastT(steer, t); i >= 0 && t - steer[i].t <= MODE_HOLDS; i--) {
+      const x = steer[i], instrument = x.port + '|' + x.talker;
+      if (seen.has(instrument)) continue;
+      if (x.lost <= t || !AUTOPILOT.test(x.mode)) return false;
+      seen.add(instrument);
+    }
+    return seen.size > 0;
+  }
+
+  /**
+   * The busiest periods by telegraph changes (other engine orders without a telegraph) and rudder movements steered by hand, in time order.
+   * @param {Lane[]} lanes @param {number} from @param {number} to @param {any[]} [steer] reports of the steering mode @returns {Period[]}
+   */
+  function busy(lanes, from, to, steer = []) {
     const moves = /** @type {{ t: number, bell: number }[]} */ ([]);
     const telegraphs = lanes.filter(l => l.key.startsWith('telegraph'));
     const bells = (telegraphs.length ? telegraphs.flatMap(l => {
@@ -284,7 +303,7 @@
     for (const t of bells) if (t >= from && !(moves.length && t - moves[moves.length - 1].t < 3000)) moves.push({ t, bell: 1 });
     // Two instruments report the same helm, and one of them may stand still all the time: here too the one that moved most.
     const helm = (lanes.find(l => l.key === 'rudder')?.series || []).filter(s => !s.order).map(s => helmMoves(s.points)).reduce((a, b) => b.length > a.length ? b : a, []);
-    for (const t of helm) if (t >= from) moves.push({ t, bell: 0 });
+    for (const t of helm) if (t >= from && !byAutopilot(steer, t)) moves.push({ t, bell: 0 });
     moves.sort((a, b) => a.t - b.t);
     const all = /** @type {Period[]} */ ([]);
     let first = 0, end = 0, bell = 0;
@@ -350,7 +369,7 @@
       builtFor = from + '|' + tz(); stop();
       const lanes = V ? TREND.lanes({ rudder: V.rudder, order: V.order, telegraph: V.telegraph, rpm: V.rpm, prc: V.prc, thruster: V.thruster, rot: V.rot, depth: V.depth }, from, to, names) : [];
       const speeds = TREND.speeds(nav, from, to, tr);
-      found = choices([...lanes, ...speeds], from, to); periods = busy(lanes, from, to); order = periods;
+      found = choices([...lanes, ...speeds], from, to); periods = busy(lanes, from, to, V?.steer); order = periods;
       values = [...speeds, ...lanes.filter(l => !l.levels)];
       const orders = ordered(lanes);
       counted = !orders.length || found.some(c => c.group === 'telegraph') ? 'moves.count' : orders[0].inferred ? 'moves.countInferred' : 'moves.countDemand';

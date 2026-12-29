@@ -164,6 +164,9 @@ def test_an_own_condition_is_one_place_until_the_value_stays_away():
     assert r["late"][0][0] == 100 and r["late"][0][3] is True and r["late"][1][3] is False  # already so when the window starts
     assert [x[0] for x in r["stbd"]] == [40] and [x[0] for x in r["port"]] == [80]  # the order of 30 degrees does not count beside the actual angle
     assert [x[0] for x in r["either"]] == [40, 80] and r["none"] == [] and len(r["ordersOnly"]) == 1
+    # Eased from 22 to 5 degrees for 5 s and put back is one place. Through midships to the other side and back within 6 s is two, whichever side is asked for.
+    assert r["eased"] == [[0, 45, "conn.portSide(24.0°)"]]
+    assert r["swung"] == [[[0, 20, "conn.portSide(22.0°)"], [26, 45, "conn.portSide(24.0°)"]]] * 2
     # Both engines slowed down together: one place with the lowest speed. One alone is named.
     assert r["engines"][0][:3] == [100, 140, "40.0 rpm"] and r["engines"][0][4] == [] and len(r["engines"][1][4]) == 1
     assert r["sides"] == {"rudder": ["stbd", "port", "either"], "depth": ["over", "under"]}
@@ -201,6 +204,17 @@ def test_overlapping_sound_is_counted_once():
 def test_a_rudder_report_that_stands_still_hides_no_busy_period():
     alone, first, last = case("still")
     assert alone == first == last == [[85, 9]], (alone, first, last)
+
+
+def test_rudder_moved_by_the_autopilot_is_no_operation():
+    r = case("autopilot")
+    # Without a word about who steered, everything counts: the sea hides the four movements by hand behind its own.
+    assert r["silent"] == [[0, 15], [310, 14]], r
+    assert r["hand"] == r["track"] == r["override"] == [[1170, 8]], r
+    # Steered by an order of the rudder angle from outside, or one of two instruments says by hand: it counts. Always on the autopilot: nothing does.
+    assert r["rudder"] == r["two"] == r["silent"] and r["always"] == [], r
+    # A steering mode is taken to last 2 minutes after its last report, and no longer than the instrument itself says that it has none.
+    assert r["stopped"] == [[390, 9], [1170, 8]] and r["blank"] == [[290, 15], [1170, 8]], r
 
 
 def test_levers_sent_in_turn_are_found_once():

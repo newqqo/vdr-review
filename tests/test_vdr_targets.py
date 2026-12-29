@@ -223,10 +223,11 @@ def test_the_list_has_the_distance_between_the_hulls_beside_the_name_and_begins_
 def test_the_list_says_on_which_side_of_the_own_ship_a_vessel_lies():
     # The bearing alone is from north: beside it stands the side of the ship, eight parts of 45 degrees around her bow, with the angle from the bow.
     now, period = case("sides")["known"]
-    parts = {"ahead": [0, 22, 338, 359], "bowS": [23, 67], "beamS": [68, 90], "quarterS": [113, 157], "astern": [158, 180], "quarterP": [203], "beamP": [270], "bowP": [337]}
+    # Ahead and astern reach to both hands: these say to which, except right ahead and right astern.
+    parts = {"ahead": [0], "aheadS": [22], "aheadP": [338, 359], "bowS": [23, 67], "beamS": [68, 90], "quarterS": [113, 157], "asternS": [158], "astern": [180], "asternP": [181, 202], "quarterP": [203], "beamP": [270], "bowP": [337]}
     assert now == {str(a): "targets.side.%s %d" % (part, min(a, 360 - a)) for part, angles in parts.items() for a in angles}
     assert period == now
-    assert set(map(tuple, map(dict.values, case("sides")["none"]))) == {("—",) * 15}, "nothing is said without a heading"
+    assert set(map(tuple, map(dict.values, case("sides")["none"]))) == {("—",) * 17}, "nothing is said without a heading"
 
 
 def test_vessels_are_listed_by_their_true_distance():

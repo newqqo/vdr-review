@@ -249,7 +249,8 @@ const cases = {
     const at = t => new Date(t * 1000).toISOString().slice(11, 21), au = {}, make = DUR => plotted.create({ $: id => nodes[id], tr: names.tr, esc: String, html() {}, fmtClock: at, DUR, incident: 5430000, tz: () => 0, timeAt: place => place, placeOf: utc => utc,
       tNow: () => now, nav: { series: Array.from({ length: DUR }, (_, i) => ({ utc: i, sog: 5, stw: 5, hdg: 90 })) }, au, noteMarkers: () => marks, samples: () => hull, tick() {}, S: { conning: { values: values(rudder) } },
       sourceLabel: String, editor: () => null, conningRows: [], lever: String });
-    const marks = [], hull = [], rudder = Array.from({ length: 1080 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${(i % 30).toFixed(1)},A,,V`));
+    let hull = [];
+    const marks = [], rudder = Array.from({ length: 1080 }, (_, i) => rec(i * 10, 'd5', `AGRSA,${(i % 30).toFixed(1)},A,,V`));
     let now = 5400;
     const plot = make(10800), times = () => painted.at(-1).filter(e => e.kind === 'text' && /^\d\d:/.test(e.text)).map(e => e.text), cursor = () => shown.log.at(-1).path[0][1];
     const look = t => { now = t; plot.draw(t); return [times()[0], times().at(-1), cursor(), painted.length]; };
@@ -263,6 +264,14 @@ const cases = {
     out.on = look(5429); out.moved = look(5431); out.start = look(3); out.accident.push(accident()); out.end = look(10799);
     nodes.cv.listeners.click({ clientX: 50 }); out.clicked = au.currentTime;
     nodes.plotRange.value = '0'; nodes.plotRange.onchange(); out.back = look(5400);
+    // The distance between the hulls, from 18 km to 60 m at the position and out again: its scale, and how much of the height its line takes.
+    const metres = value => {
+      nodes.plotRange.value = value; plot.draw(now);
+      const log = painted.at(-1), ys = log.filter(e => e.ink === '#d0021b' && e.path).flatMap(e => e.path.map(p => p.at(-1)));
+      return [log.filter(e => e.kind === 'text' && /^[\d.]+k?m$/.test(e.text)).map(e => e.text), ys.length ? Math.round(Math.max(...ys) - Math.min(...ys)) : 0];
+    };
+    hull = Array.from({ length: 10800 }, (_, i) => [i, 24, 121, 5, 60 + Math.abs(i - 5400) * 10 / 3, null]); out.apart = ['0', '120'].map(metres);
+    hull = hull.map(r => Math.abs(r[0] - 5400) < 100 ? [...r.slice(0, 4), null, null] : r); out.unknown = metres('120');
     make(100); out.short = nodes.plotRange.hidden;
     return out;
   },

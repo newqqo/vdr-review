@@ -1097,9 +1097,10 @@ SIDES = ("船艏方向", "右舷前方", "右舷正橫", "右舷後方", "船艉
 
 def on_side(text: str, bearing: float, heading: float) -> bool:
     """Whether the side of the ship and the angle from her bow fit, to a degree."""
-    name, angle = text.rstrip("°").split(" ")
+    name, *hand, angle = text.rstrip("°").split(" ")
     round_from_bow = [(bearing - heading + d) % 360 for d in (-1, 0, 1)]
-    return any(SIDES[round(r / 45) % 8] == name and abs(min(r, 360 - r) - int(angle)) <= 1 for r in round_from_bow)
+    said = lambda r: ["右" if r < 180 else "左"] if name in ("船艏方向", "船艉方向") and angle not in ("0", "180") else []
+    return any(SIDES[round(r / 45) % 8] == name and abs(min(r, 360 - r) - int(angle)) <= 1 and hand == said(r) for r in round_from_bow)
 
 
 def check_targets(page, t0: int) -> dict:
