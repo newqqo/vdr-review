@@ -343,6 +343,7 @@ def check_map_picture(page, t0: int) -> dict:
     written = save()[1]
     assert len(reading) == 2 and all(line in written for line in reading), (reading, written)
     page.locator("#mapMeasure").click()
+    page.evaluate(zoom, 13)  # close in there is no line in view
     choose_base("不載入底圖（不連網）", True)
     page.evaluate("__unwatch()")
     page.evaluate(zoom, 15)
