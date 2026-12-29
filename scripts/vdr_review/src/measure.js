@@ -40,40 +40,45 @@
     };
   }
 
-  /** The ruler under the zoom buttons of the map. @param {{ map: any, tr: (key: string) => string }} deps */
-  function onMap({ map, tr }) {
+  /** The ruler under the zoom buttons of the map. @param {{ map: any, tr: (key: string) => string, name: () => HTMLElement | null }} deps name: the label of the other ship */
+  function onMap({ map, tr, name }) {
     const box = map.getContainer(), button = document.createElement('button');
     /** @type {any} */ let edge, /** @type {any} */ core, /** @type {any} */ label, on = false;   // made when the ruler is first used
-    /** The words sit past the end of the line, on the side it points to, where the map has room for them. */
-    function place() {
-      const l = line.line();
-      if (!l) return;
-      const p = map.latLngToContainerPoint(l.to), { x: wide, y: tall } = map.getSize(), room = 140, right = l.to[1] >= l.from[1];
-      const up = l.to[0] >= l.from[0] ? p.y > 60 : p.y > tall - 60;
-      const side = (right ? p.x + room < wide : p.x > room) ? (right ? 'right' : 'left')
-        : p.x > room / 2 && p.x < wide - room / 2 ? (up ? 'top' : 'bottom') : right ? 'left' : 'right';
-      label.options.direction = side;
-      label.options.offset = L.point(side === 'right' ? 12 : side === 'left' ? -12 : 0, side === 'top' ? -10 : side === 'bottom' ? 10 : 0);
-      label.setLatLng(l.to);
+    /**
+     * The words stand beside the end of the line, on the side it points to. Where the map has no room for them or the name of the ship measured to
+     * stands there, they go above it, below it or to the other side.
+     * @param {number[]} from @param {number[]} to
+     */
+    function place(from, to) {
+      label.setLatLng(to).addTo(map);
+      const el = label.getElement(), w = el.offsetWidth / 2, h = el.offsetHeight / 2, p = map.latLngToContainerPoint(to), size = map.getSize();
+      const right = to[1] >= from[1] ? 1 : -1, up = to[0] >= from[0] ? -1 : 1, frame = box.getBoundingClientRect(), taken = name()?.getBoundingClientRect();
+      const within = (/** @type {number} */ n, /** @type {number} */ half, /** @type {number} */ all) => Math.max(half, Math.min(all - half, n));
+      const spots = [[right, 0], [0, up], [0, -up], [-right, 0]].map(([a, b]) => [a ? p.x + a * (18 + w) : within(p.x, w, size.x), b ? p.y + b * (16 + h) : within(p.y, h, size.y)]);
+      const inside = spots.filter(([x, y]) => x >= w && x <= size.x - w && y >= h && y <= size.y - h);
+      const free = inside.find(([x, y]) => !taken || x + w <= taken.left - frame.left || x - w >= taken.right - frame.left || y + h <= taken.top - frame.top || y - h >= taken.bottom - frame.top);
+      const [x, y] = free || inside[0] || spots[0];
+      label.options.offset = L.point(x - p.x, y - p.y);
+      label.setLatLng(to);
     }
     const line = twoClicks(l => {
       const ends = l ? [l.from, l.to] : [];
       edge.setLatLngs(ends); core.setLatLngs(ends);
       if (!l) return;
       const { metres, bearing } = between(l.from, l.to);
-      label.setContent(lengthText(metres) + '<br>' + degrees(bearing)); place();
+      label.setContent(lengthText(metres) + '<br>' + degrees(bearing)); place(l.from, l.to);
     });
     const at = (/** @type {any} */ e) => [e.latlng.lat, e.latlng.lng];
-    const events = { moveend: place, click: (/** @type {any} */ e) => { line.click(at(e)); label.addTo(map); },
+    const events = { moveend: () => { const l = line.line(); if (l) place(l.from, l.to); }, click: (/** @type {any} */ e) => line.click(at(e)),
       mousemove: (/** @type {any} */ e) => {
         if (line.line()) line.move(at(e));
-        else label.setContent(tr('measure.start')).setLatLng(e.latlng).addTo(map);
+        else { label.setContent(tr('measure.start')); place(at(e), at(e)); }
       } };
     function set(/** @type {boolean} */ next) {
       if (on === next) return;
       edge ??= L.polyline([], { color: '#fff', weight: 5, opacity: 0.8, interactive: false });
       core ??= L.polyline([], { color: '#a3126b', weight: 2, interactive: false });
-      label ??= L.tooltip({ permanent: true, direction: 'right', offset: [12, 0], className: 'measure-label' });
+      label ??= L.tooltip({ permanent: true, direction: 'center', className: 'measure-label' });
       on = next; button.setAttribute('aria-pressed', String(on)); box.classList.toggle('measuring', on);
       map[on ? 'on' : 'off'](events);
       map.doubleClickZoom[on ? 'disable' : 'enable']();

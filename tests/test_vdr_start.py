@@ -39,9 +39,16 @@ def test_what_cannot_be_loaded_is_refused_with_the_reason_and_the_page_stays_ope
     r = case("choice")
     assert r["nothing"] == ["請先選一份可讀取的 VDR 資料", False]
     assert [reason.split("。")[0].split("：")[0] for reason, _, _ in r["refused"]] == [
-        "請確認時區", "看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "起訖超出錄音範圍，請核對完整日期與時間", "事故時間不在這份錄音範圍內，請確認日期與時區"]
+        "請確認時區", "看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "事故時間不在這份錄音範圍內，請確認日期與時區"]
     # Nothing is locked: the minutes around the accident are off only where none is given.
-    assert [(loading, off) for _, loading, off in r["refused"]] == [(False, ["span"])] * 5 + [(False, [])]
+    assert [(loading, off) for _, loading, off in r["refused"]] == [(False, ["span"])] * 4 + [(False, [])]
+
+
+def test_of_a_period_wider_than_the_recording_the_recorded_part_is_loaded():
+    # Begins ten minutes before the recording, ends after it, both by days; the last one ends before the recording begins.
+    r = case("choice")["over"]
+    assert r[:3] == [[0, 300, None, "", True], [180, 720, None, "", True], [0, 720, None, "", True]]
+    assert r[3] == ["這段時間沒有錄音", False, ["span"]]
 
 
 def test_while_loading_only_cancel_can_be_pressed_and_a_failure_opens_the_page_again():

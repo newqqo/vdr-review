@@ -742,7 +742,6 @@ const rows=[
  ['endAfterStart','結束時間必須晚於開始時間','End time must be later than start time','終了時刻は開始時刻より後にしてください','结束时间必须晚于开始时间'],
  ['periodTooLong','時段最長 180 天，請指定起訖','The period can be 180 days at most. Enter its start and end.','時間帯は最長 180 日です。開始と終了を指定してください','时段最长 180 天，请指定起止'],
  ['noAudio','這段時間沒有錄音','No recording in this interval','この時間帯に録音がありません','此时段无录音'],
- ['outsideRecording','起訖超出錄音範圍，請核對完整日期與時間','The interval exceeds the recording. Check the full date and time.','録音範囲外です。日付と時刻を確認してください。','起止时间超出录音范围，请核对完整日期与时间'],
  ['hashStart','建立來源識別…','Identifying sources…','原本を識別中…','正在建立来源标识…'],
  ['hashProgress','核對來源檔 {done}／{total}…','Verifying source files {done}/{total}…','原本照合 {done}／{total}…','核对来源文件 {done}／{total}…'],
  ['readNavigation','讀取航行資料…','Reading navigation data…','航海データを読込中…','正在读取航行数据…'],

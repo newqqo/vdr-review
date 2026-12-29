@@ -344,6 +344,15 @@ def check_map_picture(page, t0: int) -> dict:
     assert len(reading) == 2 and all(line in written for line in reading), (reading, written)
     page.locator("#mapMeasure").click()
     page.evaluate(zoom, 13)  # close in there is no line in view
+    # From the own ship to the other: the reading does not cover the name.
+    page.locator("#mapMeasure").click()
+    for pin in (".ownship-pin", ".other-pin"):
+        at = page.locator(pin).bounding_box()
+        page.mouse.click(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+    reading, label = (page.locator(".leaflet-tooltip" + q).bounding_box() for q in (".measure-label", ".other-label"))
+    assert page.locator(".measure-label").inner_text() != "點起點" and (reading["x"] >= label["x"] + label["width"] or reading["x"] + reading["width"] <= label["x"]
+        or reading["y"] >= label["y"] + label["height"] or reading["y"] + reading["height"] <= label["y"]), (reading, label)
+    page.locator("#mapMeasure").click()
     choose_base("不載入底圖（不連網）", True)
     page.evaluate("__unwatch()")
     page.evaluate(zoom, 15)

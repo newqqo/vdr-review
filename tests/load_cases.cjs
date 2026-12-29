@@ -539,7 +539,7 @@ const cases = {
       const said = await p.load(), view = p.page.__vdrReview; return [line, p.$('wstart').value, p.$('wend').value, said, ...(view ? [(view.W0 - T) / 1000, (view.W1 - T) / 1000] : [])];
     };
     return { read: [await run('08:03', '08:07'), await run('0803', '080700'), await run('８：０３', '08:07:00'), await run('2030-01-01 08:03:00', '2030-01-01 08:07:00')], night: await run('23:55', '0005', recorded(20, T + 950 * MIN)),
-      refused: [await run('08:03', '8.7'), await run('08:07', '08:03'), await run('08:30', '08:40'), await run('08:03', '08:40')] };
+      refused: [await run('08:03', '8.7'), await run('08:07', '08:03'), await run('08:30', '08:40')], over: [await run('08:03', '08:40'), await run('07:59', '0807'), await run('07:59', '08:13')] };
   },
   // A recording that begins and ends between two seconds: whole seconds are shown and all of it is loaded, also when its folder is opened again,
   // until somebody types a time of his own.
