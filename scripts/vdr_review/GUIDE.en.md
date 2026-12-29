@@ -467,7 +467,7 @@ Below the chart is what this recording contains and what was read: the sentence 
 
 When the ship has two or more positioning devices, "Position comparison" lists how far the others are from the one in use; click the time to go to the greatest difference. Antennas stand in different places, so a difference of a few meters to a few tens of meters is normal; look into it when the difference suddenly grows. The map draws only the device in use.
 
-Recordings of the FURUNO VR-7000 have "Charts in use": when each ECDIS changed to which charts, with their edition and update; click a time to go there. An ECDIS whose screen was not recorded is listed too. The times are when the VDR received the report; those outside the loaded period are shown with their date and cannot be clicked.
+Recordings of the FURUNO VR-7000 have "Charts in use": when each ECDIS changed to which charts within the loaded period, with their edition and update; click a time to go there. The first row gives the charts in use as the period begins; if the VDR had received them before it, the row has the date and time only and cannot be clicked. An ECDIS whose screen was not recorded is listed too. The model of an ECDIS comes from the settings of the VDR, and the one below its screen from the screen picture itself, so they can differ. The times are when the VDR received the report.
 
 ### Where the values come from
 

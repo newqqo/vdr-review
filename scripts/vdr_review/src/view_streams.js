@@ -133,6 +133,7 @@ function create(deps) {
       const chartsMember = (n) => { const read = ex?.charts.filter(c => c.input === n) || [];
         return !read.length ? null : read.some(c => c.charts.length) ? 'charts' : 'chartsNone'; };
       // The charts in use on each ECDIS (FURUNO), one row for each change, by the time the VDR received them. An ECDIS whose screen is not recorded has them too.
+      // More is read than the period (app.js), so of the changes outside it only the last one before is told: the charts in use as the period begins.
       const chartLines = () => {
         const by = new Map();
         for (const c of [...ex?.charts || []].sort((a, b) => a.time - b.time)) {
@@ -140,7 +141,8 @@ function create(deps) {
           if (rows.at(-1)?.text !== text) rows.push({ time: c.time, text });
           by.set(c.input, rows);
         }
-        const lines = [...by].filter(([, rows]) => rows.some(r => r.text)).sort((a, b) => a[0] - b[0]).map(([n, rows]) => {
+        const from = reviewStart(), to = reviewEnd(), told = (rows) => rows.filter((r, i) => r.time < to && (rows[i + 1]?.time ?? Infinity) > from);
+        const lines = [...by].map(([n, rows]) => [n, told(rows)]).filter(([, rows]) => rows.some(r => r.text)).sort((a, b) => a[0] - b[0]).map(([n, rows]) => {
           const input = conf?.screens?.find(i => i.id === n + 1), recorded = members.some(([m]) => /^radar\d+_(\d+)$/.exec(m)?.[1] === String(n));
           return '<p>' + esc([input?.name, input?.equipment].filter(Boolean).join(' ') || 'attachedinfo' + n) + (recorded ? '' : ' <span class="note">' + esc(tr('streams.chartsNoScreen')) + '</span>') + '</p>'
             + list(rows, r => jumpTime(r.time) + ' ' + esc(r.text || '—'));
