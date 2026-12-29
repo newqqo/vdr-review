@@ -139,3 +139,15 @@ def test_the_pictures_of_one_file_need_one_read_and_one_check():
 def test_the_restart_points_belong_to_the_file_in_use():
     # Of two large files on one display the one in use restarts in its middle: picture 9 after 12 costs two decodings, not nine. The room for both is the same.
     assert case("points") == [[[[1, 7], []], 2, True, True], [[[1], [1, 7]], 2, True, True], [[[1, 7], [1]], 2, True, True]]
+
+
+def test_the_charts_in_use_of_every_ecdis_are_listed_where_they_change():
+    r = case("chartsInUse")
+    # One row for each change, not for each block; a time within the period is a button. The input the settings do not name has the name of its member.
+    assert r["zh"]["list"] == ["使用中海圖", "E1 SYNTHETIC &lt;A&gt;", "展開 3 項", "2031-04-06 06:59:40 SY400001（第 8 版、更新 4）", "[30] 07:00:30 SY400001（第 8 版、更新 4）、SY400002（第 3 版、更新 —）",
+                               "[59.999] 07:00:59 SY400001（第 8 版、更新 4）",
+                               "attachedinfo5 沒有錄畫面", "展開 3 項", "[10] 07:00:10 SY400001（第 8 版、更新 4）", "[45] 07:00:45 —", "2031-04-06 07:01:00 SY400002（第 3 版、更新 —）"]
+    assert r["zh"]["members"] == ["attachedinfo0：2 個區塊 已讀取：沒有使用中海圖", "attachedinfo4：4 個區塊 已讀取：使用中海圖", "attachedinfo5：4 個區塊 已讀取：使用中海圖", "attachedinfo6：4 個區塊 尚未解讀"]
+    assert r["en"]["list"][0] == "Charts in use" and r["en"]["list"][6] == "attachedinfo5 screen not recorded", r["en"]["list"]
+    assert r["sought"] == [45000]
+    assert r["none"]["list"] is None, "no ECDIS, no list"

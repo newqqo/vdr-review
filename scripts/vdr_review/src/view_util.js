@@ -39,6 +39,8 @@
   const apart = (ms, tr) => { const s = Math.round(ms / 1000); return s < 3600 ? lasting(ms, tr) : tr('hoursMinutes', { hours: Math.floor(s / 3600), minutes: Math.floor(s % 3600 / 60) }); };
   /** How old a value is, on the screen; the exports count the seconds (conn.age). @param {number} ms @param {(key: string, params?: object) => string} tr */
   const ago = (ms, tr) => tr('conn.ago', { time: apart(ms, tr) });
+  /** The charts in use on an ECDIS, as the recording names them. @param {{ id: string, edition: string, update: string }[]} charts @param {(key: string, params?: any) => string} tr */
+  const chartText = (charts, tr) => charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join(tr('sep.list'));
   /** Reports within 2 s (ms) are one: some equipment sends each twice. What changed between two further apart can have changed at any time in between. */
   const ONE_REPORT = 2000;
   /**
@@ -238,7 +240,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, apart, ago, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, written, bearing, toSide, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, apart, ago, chartText, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, written, bearing, toSide, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

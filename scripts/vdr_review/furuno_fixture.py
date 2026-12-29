@@ -49,6 +49,11 @@ INPUTS = (
     ("Analog", 3, True, "Synthetic tank gauge", "Analog"),
     ("ImageRecordSetting", 1, True, "Radar1", ""),
     ("ImageRecordSetting", 2, True, "Radar2", ""),
+    # The screen inputs: channel n + 1 is input n of radar<unit>_<n> and attachedinfo<n>.
+    ("ImageInterface", 1, True, "R1", ""),
+    ("ImageInterface", 2, True, "E1", ""),
+    ("ImageInterface", 3, False, "R3", ""),
+    ("ImageInterface", 6, True, "E2", ""),
 )
 HIDDEN = "SYNTHETIC HIDDEN VESSEL NAME"   # in the Vessel category, which the tool must not show
 STATUS = {"Safety: FIRE": ("Closed", "Opened"), "Safety: WATER-INGRESS": ("Alarm", "Normal")}   # Active Status(1)/(0)
@@ -170,7 +175,7 @@ def configure(channels=CHANNELS, *, codec: str = "oggvorbis", delay: str = "0", 
     other = {}
     for cat, cid, active, name, category in INPUTS:
         params = [("Active", "true" if active else "false"), ("Brand", "SYNTHETIC"), ("Type No.(Equipment Name)", f"SYN-{cat[:3].upper()}{cid}"),
-                  ("Data Name", name), ("Equipment Category", category)] + ([("No", name)] if cat == "ImageRecordSetting" else [])
+                  ("Data Name", name), ("Equipment Category", category)] + ([("No", name)] if cat.startswith("Image") else [])
         if cat == "Digital" and category in STATUS:
             params += [("Active Status(1)", STATUS[category][0]), ("Active Status(0)", STATUS[category][1])]
         if cat == "Analog" and cid in ANALOG:

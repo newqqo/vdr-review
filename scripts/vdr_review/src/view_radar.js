@@ -87,7 +87,7 @@ function create(deps) {
     // ("16:00:57 · 13 s before"); the rest is in its tooltip and in the enlarged view (#78).
     const name = { time: VDRI18n.t('ui.radar.byImage'), recv: VDRI18n.t('ui.radar.byReceipt') }, at = fmtDT(f[field]);
     const rest = [age && tr('radar.before', { time: apart(age * 1000, tr) }), own && name[second] + ' ' + fmtDT(f[second]).slice(11)].filter(Boolean).map((text) => ' · ' + text).join('');
-    const charts = f.charts?.length ? tr('screen.charts', { list: f.charts.map((c) => tr('screen.chart', { id: c.id, edition: c.edition || '—', update: c.update || '—' })).join(tr('sep.list')) }) : '';
+    const charts = f.charts?.length ? tr('screen.charts', { list: VDRViewUtil.chartText(f.charts, tr) }) : '';
     return '<span title="' + esc(name[field] + ' ' + at + rest) + '"><span class="rs-full">' + esc(name[field]) + ' ' + at.slice(0, 11) + '</span><b class="rs-time">' + at.slice(11, 19) + '<span class="rs-full">' + at.slice(19) + '</span></b>'
       + (age ? '<span class="rs-short"> · ' + esc(tr('radar.shortAge', { time: apart(age * 1000, tr) })) + '</span>' : '') + '<span class="rs-full">' + esc(rest) + '</span></span>'
       // ECDIS 畫面附帶的使用中海圖（錄音內記錄，不是本工具判斷）。
