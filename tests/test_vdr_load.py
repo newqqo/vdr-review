@@ -339,9 +339,14 @@ def test_start_and_end_typed_without_a_date_belong_to_the_recording():
     assert r["read"] == [[line, day + "08:03:00", day + "08:07:00", "完成", 180, 420]] * 4
     assert r["night"] == [f"將載入指定時段：{day}23:55:00 ～ 2030-01-02 00:05:00 UTC+8，共 10 分鐘", day + "23:55:00", "2030-01-02 00:05:00", "完成", 57300, 57900]
     # What the button would refuse stands in the line before it is pressed, in the same words. Nothing is loaded.
-    assert [len(x) == 4 and x[0] == x[3] for x in r["refused"]] == [True] * 4
-    assert [x[0].split("。")[0] for x in r["refused"]] == ["看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "起訖超出錄音範圍，請核對完整日期與時間"]
+    assert [len(x) == 4 and x[0] == x[3] for x in r["refused"]] == [True] * 3
+    assert [x[0].split("。")[0] for x in r["refused"]] == ["看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音"]
     assert r["refused"][0][1:3] == [day + "08:03:00", "8.7"]                                      # what cannot be read stays as it was typed
+    # Wider than the recording: the fields keep what was typed, the line names what is loaded.
+    custom, whole = "將載入指定時段：", "將載入整份錄音："
+    assert r["over"] == [[f"{custom}{day}08:03:00 ～ {day}08:12:00 UTC+8，共 9 分鐘", day + "08:03:00", day + "08:40:00", "完成", 180, 720],
+                         [f"{custom}{day}08:00:00 ～ {day}08:07:00 UTC+8，共 7 分鐘", day + "07:59:00", day + "08:07:00", "完成", 0, 420],
+                         [f"{whole}{day}08:00:00 ～ {day}08:12:00 UTC+8，共 12 分鐘", day + "07:59:00", day + "08:13:00", "完成", 0, 720]]
 
 
 def test_the_period_shows_whole_seconds_and_loads_the_recording_to_the_millisecond():

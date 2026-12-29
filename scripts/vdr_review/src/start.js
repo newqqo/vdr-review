@@ -517,6 +517,11 @@
       const t = $('evtdate').value ? null : ReviewState.timeWithin(ReviewState.withColons($('evt').value), S.cover[0], S.cover[1], parseDT, fmtDT);
       return t == null ? $('evtdate').value : fmtDT(t).slice(0, 10);
     }
+    /** The period in its two fields. It may begin before the recording or end after it: what was recorded of it is loaded. Whole seconds are shown, so less than a second is no difference. */
+    function typedPeriod() {
+      const from = fieldTime('wstart'), to = fieldTime('wend'), [first, last] = S.cover;
+      return from == null || to == null || from >= last || to <= first ? [from, to] : [from < first - 1000 ? first : from, to > last + 1000 ? last : to];
+    }
     /** Why this period cannot be loaded, null when it can. */
     function refusal(from, to) {
       if (from == null || to == null) return 'invalidDate';
@@ -524,7 +529,7 @@
       // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
       if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < to && f.start + f.duration * 1000 > from))) return 'noAudio';
       // Files with a wrong date can lie years apart, and the seconds between them are more than a page can hold; half a year still fits.
-      return from < S.cover[0] - 1000 || to > S.cover[1] + 1000 ? 'outsideRecording' : to - from > 180 * 86400000 ? 'periodTooLong' : null;
+      return to - from > 180 * 86400000 ? 'periodTooLong' : null;
     }
     // P.all: all of the recording was asked for with an accident time, which then only says where to begin.
     function setWindowFromEvent() {
@@ -541,7 +546,7 @@
         if (P.all) period = S.cover;
         fillTime('wstart', fmtDT(period[0])); fillTime('wend', fmtDT(period[1]));
       }
-      const a = fieldTime('wstart'), b = fieldTime('wend'), no = refusal(a, b);
+      const [a, b] = typedPeriod(), no = refusal(a, b);
       if (no) { html('winsum', () => errHTML(tr(no))); return; }
       const start = toSecond(fmtDT(a)), end = toSecond(fmtDT(b));
       if (around) { text('winsum', 'loadWindowMinutes', { start, end, zone, minutes: Math.round((b - a) / 60000) }); return; }
@@ -608,7 +613,7 @@
       if (P.held) return null;   // AIS files are being read
       if (!S.cls || !S.cover) { text('loadmsg', 'selectSource'); return null; }
       if ($('evt').value.trim()) { setWindowFromEvent(); if (P.eventError) { const error = P.eventError; html('loadmsg', () => errHTML(errorText(error))); return null; } }
-      const W0 = fieldTime('wstart'), W1 = fieldTime('wend'), no = refusal(W0, W1);
+      const [W0, W1] = typedPeriod(), no = refusal(W0, W1);
       if (no) { html('loadmsg', () => errHTML(tr(no))); return null; }
       const typed = $('evt').value.trim() ? parseDT(eventDay() + ' ' + ReviewState.withColons($('evt').value)) : null;
       const incident = typed != null && typed < W0 && W0 < typed + 1000 ? W0 : typed;   // the second in which the recording begins

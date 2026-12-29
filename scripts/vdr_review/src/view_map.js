@@ -104,7 +104,7 @@ function create(deps) {
   over[tr('map.aisTargets')] = targets; overlayLabels.push({ layer: targets, key: 'map.aisTargets' }); targets.addTo(map);
   const stationLayer = L.layerGroup();
   over[tr('map.aisStations')] = stationLayer; overlayLabels.push({ layer: stationLayer, key: 'map.aisStations' }); stationLayer.addTo(map);
-  const measure = VDRMeasure.onMap({ map, tr: VDRI18n.t });
+  const measure = VDRMeasure.onMap({ map, tr: VDRI18n.t, name: () => otherName() });
   // Leaflet opens a collapsed list as soon as the pointer is over it, with the first base map where the button was: the click
   // meant for the button loaded it from the network. Here only the button opens and closes the list, and stays in place.
   const layerControl = L.control.layers(BASES, over, { collapsed: false }).addTo(map);
@@ -514,6 +514,8 @@ function create(deps) {
     tip.options.direction = side; tip.options.offset = L.point(SIDES[side][0] * 10, SIDES[side][1] * 10); tip.update();
   }
   otherMarker.on('add', () => pin(otherMarker.getElement(), otherShown?.h ?? null, !!otherShown?.faded));
+  /** The label with that name, while the ship is on the map. */
+  const otherName = () => map.hasLayer(otherMarker) && otherMarker.getTooltip()?.getElement() || null;
   /** @type {{ ll: number[], h: number | null, faded: boolean, own: number[] | null } | null} */
   let otherShown = null;
   const fmtDistance = (m) => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
@@ -691,7 +693,7 @@ function create(deps) {
       .map(e => ({ ...at(e.marker.getLatLng()), size: 13, color: '#334155', heading: headingOf(e.row), faded: e.faded })).filter(seen).sort((a, b) => a.y - b.y);
     const otherPin = otherShown && map.hasLayer(otherMarker) ? [{ ...at(otherShown.ll), size: 21, color: '#c25e00', heading: otherShown.h, faded: otherShown.faded }].filter(seen) : [];
     const ownPin = map.hasLayer(ownMarker) ? [{ ...at(ownMarker.getLatLng()), size: 24, color: '#007c80', heading: s ? s[3] : ownHdgAt(t), faded: false }].filter(seen) : [];
-    const words = [], label = map.hasLayer(otherMarker) && otherMarker.getTooltip()?.getElement(), ruler = measure.label();
+    const words = [], label = otherName(), ruler = measure.label();
     if (label) words.push(wordsOf(label, '#8a4300', '#e07b00'));
     if (ruler) words.push(wordsOf(ruler, '#a3126b', '#a3126b'));
     every($('map'), '.map-scale .leaflet-control-scale-line').forEach((el, i) => words.push(wordsOf(el, '#243b47', '#243b47', i ? 'bottom' : 'top')));

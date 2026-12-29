@@ -51,7 +51,8 @@ const cases = {
     const all = p => p.$('allRecording').onclick();
     return { nothing: page(minutes(12)).begin(), whole: await run(), typed: await run({ wstart: '08:03', wend: '0807', cname: ' SYNTHETIC ' }), accident: await run({ evt: '0806', span: '2' }), all: await run({ evt: '08:06', span: '2' }, all),
       west: await run({ tz: '-3.5', wstart: '20:33', wend: '20:37' }), first: await run({ evt: '08:00:00', span: '2' }, () => {}, minutes(12, T + 123)),
-      refused: [await run({ tz: '5.30' }), await run({ wend: '8.7' }), await run({ wstart: '08:07', wend: '08:03' }), await run({ wstart: '08:40', wend: '08:50' }), await run({ wstart: '08:03', wend: '08:40' }), await run({ evt: '12:00' })] };
+      refused: [await run({ tz: '5.30' }), await run({ wend: '8.7' }), await run({ wstart: '08:07', wend: '08:03' }), await run({ wstart: '08:40', wend: '08:50' }), await run({ evt: '12:00' })],
+      over: [await run({ wstart: '07:50', wend: '08:05' }), await run({ wstart: '08:03', wend: '08:40' }), await run({ wstart: '2029-12-31 08:00', wend: '2030-01-03 08:00' }), await run({ wstart: '07:50', wend: '07:58' })] };
   },
   // While it loads nothing but "Cancel" can be pressed and no other folder is opened. After a failure the page is as it was, and it can be tried again.
   async lock() {
