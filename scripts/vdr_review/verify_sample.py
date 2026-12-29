@@ -275,6 +275,13 @@ def check_map_picture(page, t0: int) -> dict:
     page.locator("#follow").check()
     zoom = "z => __vdrReview.map.setZoom(z, {animate: false})"
     base = """name => { const l = [...document.querySelectorAll('.leaflet-control-layers-base label')].find(x => x.textContent.trim() === name); l.querySelector('input').click(); }"""
+    lines = """() => [document.querySelectorAll('#map .grat-label').length > 0,
+      [...document.querySelectorAll('.leaflet-control-layers-overlays label')].find(x => x.textContent.trim() === '經緯線').querySelector('input').checked]"""
+
+    def choose_base(name: str, grid: bool) -> None:
+        page.evaluate(base, name)
+        assert page.evaluate(lines) == [grid, grid], (name, "the grid is there without a basemap only, and its tick says so")
+
     page.evaluate(zoom, 13)
     page.evaluate("""() => { const real = CanvasRenderingContext2D.prototype.fillText; window.__written = [];
       window.__unwatch = () => { CanvasRenderingContext2D.prototype.fillText = real; };
@@ -290,12 +297,13 @@ def check_map_picture(page, t0: int) -> dict:
         return Path(download.value.path()).read_bytes(), page.evaluate("__written"), said
 
     refused.append(2)
-    page.evaluate(base, "國土電子地圖（只涵蓋臺灣）")
+    choose_base("國土電子地圖（只涵蓋臺灣）", False)
     page.wait_for_function("() => { const t = [...document.querySelectorAll('#map .leaflet-tile')]; return t.length > 1 && t.every(x => x.complete); }")
     refused.clear()
     written, said = save()[1:]
     assert all("部分底圖未載入" in words for words in (said, "".join(written))) and "國土測繪中心" in "".join(written), (said, written)
-    page.evaluate(base, "國土正射影像（只涵蓋臺灣）")
+    choose_base("不載入底圖（不連網）", True)
+    choose_base("國土正射影像（只涵蓋臺灣）", False)
     page.wait_for_function("() => { const t = [...document.querySelectorAll('#map .leaflet-tile')]; return t.length > 0 && t.every(x => x.classList.contains('leaflet-tile-loaded')); }")
     there = page.evaluate(ON_MAP_JS)
     assert all(there.values()), there
@@ -335,7 +343,8 @@ def check_map_picture(page, t0: int) -> dict:
     written = save()[1]
     assert len(reading) == 2 and all(line in written for line in reading), (reading, written)
     page.locator("#mapMeasure").click()
-    page.evaluate(base, "不載入底圖（不連網）")
+    page.evaluate(zoom, 13)  # close in there is no line in view
+    choose_base("不載入底圖（不連網）", True)
     page.evaluate("__unwatch()")
     page.evaluate(zoom, 15)
     page.locator("#other").evaluate(choose, before)
