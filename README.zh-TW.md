@@ -39,7 +39,7 @@
 | FURUNO VR-7000／7000S | Live Player 以 Furuno Format 抽取出的資料夾，含 `block.*` 與 `Track.txt` | Ogg Vorbis | 雷達／ECDIS |
 | FURUNO 較舊機型，例如 VR-3000 系列（分檔匯出） | 含 `audio0.*`、`serial.*` 與 `Track.txt` 的資料夾 | 16 位元 PCM | 雷達 |
 | Highlander HLD-B2、HLD-S2（HLD-B 匯出，每小時一個資料夾） | 含各小時資料夾（年月日時，10 位數字）的那一層 | Ogg Vorbis | H.264 影像 |
-| Danelec DM100 等，檔名為「年月日,時分秒,種類,序號」 | 整份匯出，含各日期資料夾與設定檔資料夾 | MPEG-2 Layer II 或 Speex | 截圖 |
+| NSR NVR-9000 等，檔名為「年月日,時分秒,種類,序號」 | 整份匯出，含各日期資料夾與設定檔資料夾 | MPEG-2 Layer II 或 Speex | 截圖 |
 | Danelec 下載檔（`.vee`），也包括 Sperry Marine VoyageMaster IV | 放 `.vee` 檔的資料夾，或單獨拖進 `.vee` 檔 | MPEG Layer III | 雷達／ECDIS |
 | 每分鐘一個資料夾的匯出（廠牌不明） | 含各分鐘資料夾（年-月-日-時-分）與 `sys.ini` 的那一層 | G.722.1（`.itu`） | — |
 
@@ -80,7 +80,7 @@
 
 - 這是個人專案，不代表任何機關或 VDR 廠商，也不是經認證的鑑定工具。正式引用前，請以原廠播放軟體與獨立時鐘核對。
 - 格式多半是依實際匯出推定的，不是原廠文件。目前沒有任何機型完成[驗收清單](scripts/vdr_review/ACCEPTANCE.md)。
-- 下列錄音有一部分內容和原廠播放軟體比對過：JCY-1900 一份、VR-7000 兩份，JCY-1800／1850、FURUNO 較舊機型、HLD-B 與 `.vee` 各三份。DM100 命名與每分鐘一個資料夾的匯出還沒和原廠播放軟體比對；JCY-1950 沒有匯出檔可以測試。比對了什麼、結果如何、還有哪些沒驗，見[驗證報告](scripts/vdr_review/VALIDATION.md)。
+- 下列錄音有一部分內容和原廠播放軟體比對過：JCY-1900 一份、VR-7000 兩份，JCY-1800／1850、FURUNO 較舊機型、HLD-B 與 `.vee` 各三份。NVR-9000 命名與每分鐘一個資料夾的匯出還沒和原廠播放軟體比對；JCY-1950 沒有匯出檔可以測試。比對了什麼、結果如何、還有哪些沒驗，見[驗證報告](scripts/vdr_review/VALIDATION.md)。
 - 九份錄音的 VDR 時鐘用 AIS 岸台廣播的時間核對過，精度約 1 秒，結果見[驗證報告](scripts/vdr_review/VALIDATION.md)。聲音與畫面的時間戳還沒有用船外的來源（例如同一通話的 VTS 錄音）核對過。
 - AAC（JCY-1900）與 Ogg Vorbis（VR-7000、HLD-B）由瀏覽器解碼，只在 Chrome 上檢查過。
 - 加強音只供聽辨，不能證明聽不清楚的字句或講者是誰。

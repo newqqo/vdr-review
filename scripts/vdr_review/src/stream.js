@@ -467,7 +467,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       for (let i = 0; i < r.samples; i++) pcm[i] = dv.getInt16(2 * i, true);
       return { pcm };
     }
-    // DM100: MP2 needs one prior synthesis frame. Speex replays the entire
+    // NVR-9000-style export: MP2 needs one prior synthesis frame. Speex replays the entire
     // previous file for its noise seeds and pulse phase, then primes its filters.
     let prime = null, primedBy = null;
     if (prev && (codec === 'mp2' || codec === 'speex')) {

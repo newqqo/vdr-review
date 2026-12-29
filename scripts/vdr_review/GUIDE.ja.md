@@ -74,7 +74,7 @@
 | FURUNO VR-7000/7000S | Live Player で Furuno Format を指定して抽出した、`block.*` と `Track.txt` が入ったフォルダー |
 | FURUNO の旧機種（VR-3000 シリーズなど）で、入力系統ごとにファイルを分けて出力したもの | `audio0.*`、`serial.*`、`Track.txt` が入ったフォルダー |
 | Highlander HLD-B2、HLD-S2（HLD-B 形式で出力） | 1 時間ごとのフォルダー（数字 10 桁）が並ぶ階層 |
-| Danelec DM100 などで、`yymmdd,hhmmss,kind,sequence`（年月日、時分秒、種別、連番）という名前のファイルに分けて出力したもの | 日付ごとのフォルダーと設定フォルダーを含む、出力データ全体のフォルダー |
+| NSR NVR-9000 などで、`yymmdd,hhmmss,kind,sequence`（年月日、時分秒、種別、連番）という名前のファイルに分けて出力したもの | 日付ごとのフォルダーと設定フォルダーを含む、出力データ全体のフォルダー |
 | Danelec のダウンロードファイル（Sperry Marine VoyageMaster IV のものを含む） | `.vee` ファイルが入ったフォルダー。`.vee` ファイルだけをドロップすることもできます |
 | 1 分ごとにフォルダーを分けて出力したもの | 1 分ごとのフォルダー（年-月-日-時-分）と `sys.ini` が並ぶ階層 |
 

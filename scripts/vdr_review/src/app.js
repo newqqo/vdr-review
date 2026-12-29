@@ -87,7 +87,7 @@ const sourceLabel = (p) => p == null ? tr('streams.noSource') : typeof p === 'nu
   : /^c\d+$/.test(p) ? tr('streams.serial', { number: p.slice(1) }) : /^d\d+$/.test(p) ? tr('streams.lan', { number: p.slice(1) }) : inputName(p) || tr('streams.other', { source: p });
 // 螢幕畫面的名稱：JRC 依畫面自帶的來源（Xband.1 → 雷達 1（X 波段），ECDIS.2 → ECDIS 2）。
 // FURUNO、.vee 的畫面也可能附 VDRI 標記的 Source，說得出是 ECDIS 或哪個波段的雷達時照它標；
-// 沒標或看不懂的，FURUNO 依成員編號（radar0_… → 雷達 1），DM100、.vee、HLD-B 依畫面編號（畫面 S1）。
+// 沒標或看不懂的，FURUNO 依成員編號（radar0_… → 雷達 1），NVR-9000、.vee、HLD-B 依畫面編號（畫面 S1）。
 // JCY-1800／1850 只錄一台雷達的畫面（接兩台時依設定或主雷達是否發射切換），檔內不標示是哪一台，所以只稱「雷達」。
 const SOURCE_ECDIS = /^ECDIS[ ._-]?(\d{1,2})$/i, SOURCE_RADAR = /^([XS])-?band[ ._-]?(\d{1,2})$/i;
 function screenSourceLabel(source) {
@@ -521,7 +521,7 @@ $('loadbtn').onclick = async () => {
       if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })), digital: sensors('DI'), analog: sensors('AI') };
       for (const o of S.streams.nmea) if (S.inputs?.ports.has(o.port)) o.uses.push('inputs');
     } else if (S.cls.dm100) {
-      // DM100 式：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
+      // NVR-9000 式分檔匯出：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
       const c = S.cls.dm100.config;
       if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.equipment })) };
     } else if (S.cls.itu) {

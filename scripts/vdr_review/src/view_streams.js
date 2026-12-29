@@ -24,7 +24,7 @@ function create(deps) {
   // 岸台參考是清單的第一座直接取得 UTC 的岸台（ais.js 已排好）。岸台的日期也可能早 1024 週，和 GPS 句子一樣扣除後再比。
   const shoreRef = () => S.streams?.shoreTimes?.find((/** @type {any} */ u) => u.direct);
   const shoreRest = () => { const u = shoreRef(); return u ? clockRest(u, u.median_s) : null; };
-  // GPS 句子差很多，岸台卻差不多：不準的是那個 GPS 來源，不是 VDR 時鐘（實例：一份 DM100 匯出的 GPS 句子晚了 8 秒，岸台只差 1 秒）。
+  // GPS 句子差很多，岸台卻差不多：不準的是那個 GPS 來源，不是 VDR 時鐘（實例：一份 NVR-9000 匯出的 GPS 句子晚了 8 秒，岸台只差 1 秒）。
   const shoreAgrees = (/** @type {number} */ rest) => { const shore = shoreRest(); return shore != null && Math.abs(shore) <= CLOCK_WARN_S && Math.abs(rest) > CLOCK_WARN_S; };
   const shoreLines = () => {
     const list = S.streams?.shoreTimes || [];

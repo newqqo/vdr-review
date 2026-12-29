@@ -230,7 +230,7 @@
         + (hd.listed_absent ? '<br><span class="warn">' + esc(tr('hldbListedAbsent', { count: hd.listed_absent })) + '</span>' : '')
         + (hl.empty_audio.length ? '<br><span class="warn">' + esc(tr('hldbEmpty', { count: hl.empty_audio.length })) + '</span>' : '')
         + (hl.files.screens ? '<br><span class="note">' + esc(tr('hldbScreens', { count: hl.files.screens })) + '</span>' : '');
-      // DM100-style export: periods and files; screens are not read.
+      // NVR-9000-style export: periods and files; screens are not read.
       const dm = S.cls.dm100;
       const dm100Lines = () => !dm ? '' : '<br><span class="ok">' + esc(tr('dm100Found', { periods: dm.periods, audio: dm.files.audio, nmea: dm.files.nmea,
           codec: dm.codecs.map((c) => c === 'mp2' ? 'MPEG Layer II' : 'Speex').join(tr('sep.slash')) || '—' })) + '</span>'

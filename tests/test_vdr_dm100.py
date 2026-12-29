@@ -1,4 +1,4 @@
-"""DM100-style per-file exports (src/dm100.js), the MPEG-2 Layer II decoder (src/mp2.js) and the Speex decoder
+"""NVR-9000-style per-file exports (src/dm100.js), the MPEG-2 Layer II decoder (src/mp2.js) and the Speex decoder
 (src/speex.js) on generated data."""
 from __future__ import annotations
 
@@ -343,7 +343,7 @@ def test_store_decodes_each_file_after_the_previous_files_last_frame(made, tmp_p
     assert r["changedPrevious"] == "core.stream.hashMismatch"
 
 
-# ---- Speex variant (Danelec DM100) ----
+# ---- Speex variant (NSR NVR-9000) ----
 
 @pytest.fixture(scope="module")
 def made_speex(tmp_path_factory):

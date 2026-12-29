@@ -74,7 +74,7 @@ To explore the controls, you can also download the [two-minute synthetic sample]
 | FURUNO VR-7000/7000S | The folder Live Player extracted in Furuno Format, with `block.*` and `Track.txt` |
 | FURUNO older models such as the VR-3000 series, per-stream export | The folder with `audio0.*`, `serial.*` and `Track.txt` |
 | Highlander HLD-B2 and HLD-S2 (HLD-B export) | The level that holds the hourly folders (10 digits) |
-| Per-file exports named `yymmdd,hhmmss,kind,sequence`, such as Danelec DM100 | The whole export, with the date folders and the settings folder |
+| Per-file exports named `yymmdd,hhmmss,kind,sequence`, such as NSR NVR-9000 | The whole export, with the date folders and the settings folder |
 | Danelec download file, also from the Sperry Marine VoyageMaster IV | The folder with the `.vee` file, or drop the `.vee` file on its own |
 | Exports with one folder per minute | The level that holds the minute folders (year-month-day-hour-minute) and `sys.ini` |
 

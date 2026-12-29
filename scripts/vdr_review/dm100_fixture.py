@@ -1,4 +1,4 @@
-"""Synthetic DM100-style per-file exports for tests and browser checks.
+"""Synthetic NVR-9000-style per-file exports for tests and browser checks.
 
 Every value here is generated: tones, positions, equipment names, file times and the settings file (its identity
 attributes name a synthetic vessel and engineer only). The layout follows what src/dm100.js reads:
@@ -8,7 +8,7 @@ A1..A3 .spx (mono MPEG-2 Layer II, 16 kHz, 32 kbit/s, whole frames and 4 trailin
 (screen captures: one gzip member holding a 16-bit BMP, then 4 unknown bytes and the capture's milliseconds as a
 little-endian 32-bit number). Settings (CF .xml, declared gb2312), a status report (OP .xml) and a .log sit elsewhere.
 
-make_speex_export writes the other observed variant (a Danelec DM100): A1..A3 .spx are raw Speex wideband frames
+make_speex_export writes the other observed variant (an NSR NVR-9000): A1..A3 .spx are raw Speex wideband frames
 (no Ogg; narrowband submode 5 + wideband submode 2 = 412 bits padded to 52 bytes, 20 ms each) filled with seeded
 random bits after the mode headers (every bit pattern is a legal frame in a fixed mode, and FFmpeg decodes the same frames for comparison),
 A4 files are all 0 bytes, NMEA sits in "Data" folders as "TIME:yyyy-mm-dd hh:mm:ss UTC" blocks of "COM<port>:sentence"
@@ -173,7 +173,7 @@ def make_export(out: Path, ffmpeg: str | None = None) -> dict:
     return {"folder": str(root), "vdr": str(vdr), "files": files, "rate": RATE, "streams": {ch: s for ch, s in streams.items()}}
 
 
-# ---- Speex variant (Danelec DM100) ----
+# ---- Speex variant (NSR NVR-9000) ----
 SPX_FRAME_BYTES = 52                                   # NB submode 5 (300 bits) + WB submode 2 (112 bits), padded "0111"
 SPX_FRAME_SAMPLES = 320                                # 20 ms at 16 kHz
 SPX_FRAMES = {1: (1000, 1000, 1000, 1000, 1000), 2: (1001, 1003, 996, 1000, 1000), 3: (1000, 1000, 1000, 1000, 1000)}

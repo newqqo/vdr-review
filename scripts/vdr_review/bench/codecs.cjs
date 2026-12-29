@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
 module.exports=async function(folder,{times,outputs,counts,digest,stamp,epoch,now,workers,prepare,warmCodec,decodeChannel}){
-  // Start the ITU worker between the two DM100 codecs. Either DM100
+  // Start the ITU worker between the two NVR-9000 codecs. Either NVR-9000
   // decoder can otherwise inherit the other's prepared worker.
   for(const [codec,samples,frames,frameSize,loops] of [
     ['mp2',4167*1152,4167,288,4],['g7221',960000,3000,86,10],['speex',4800000,15000,52,4],['mp3',414*576,414,108,20]]){
