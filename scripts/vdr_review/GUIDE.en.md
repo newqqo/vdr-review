@@ -338,7 +338,7 @@ Some transcription tools tell the speakers apart and write `Guest-1`, `Guest-2`.
 - Press "Measure" under an enlarged image to measure between two points on it. First measure a known distance, such as from the center to a range ring, and type its length in nautical miles; the lines after it are converted to nautical miles and meters, with the angle clockwise from the top of the image. The scale does not follow the range set on the radar; the row below tells which image it was taken from. After a range change, measure a known distance again to reset it. Each source has its own scale, which is not kept after the page is closed.
 - "Select frames by", under "ⓘ About", is "Image time" by default; an image without one, or with one more than 1 minute from the receive time, uses the receive time. To compare with the JRC playback program or FURUNO Live Player, choose "VDR receive time"; the time in bold is then that one. The difference between the two cannot be used directly as the recording's time correction.
 - When playback has not reached a source's first image, the time of that image is shown; press "Go there". The line below an image says when it is more than 30 seconds old, when the radar is on standby and when there is no image input.
-- Below an ECDIS screen are the charts in use at the time, when the recording has them. Where there is little room only their number is given; hover over it or enlarge the image for the list.
+- Below an ECDIS screen are the charts in use at the time, when the recording has them. Where there is little room only their number is given; hover over it or enlarge the image for the list. For recordings of the FURUNO VR-7000, "[Data check](#data-check)" also lists when the charts changed.
 - Enlarging a `.vee` screen lists the counter and delay fields in the file. They are not used to adjust the time.
 - Values on the screens are what the equipment displayed. Where the file does not say whether a source is radar or ECDIS, it is given a number.
 
@@ -466,6 +466,8 @@ Below the chart is what this recording contains and what was read: the sentence 
 "Shore station time" lists the difference between VDR time and the UTC that each AIS base station broadcasts; see "[Time correction](#time-correction)" for its use.
 
 When the ship has two or more positioning devices, "Position comparison" lists how far the others are from the one in use; click the time to go to the greatest difference. Antennas stand in different places, so a difference of a few meters to a few tens of meters is normal; look into it when the difference suddenly grows. The map draws only the device in use.
+
+Recordings of the FURUNO VR-7000 have "Charts in use": when each ECDIS changed to which charts, with their edition and update; click a time to go there. An ECDIS whose screen was not recorded is listed too. The times are when the VDR received the report; those outside the loaded period are shown with their date and cannot be clicked.
 
 ### Where the values come from
 

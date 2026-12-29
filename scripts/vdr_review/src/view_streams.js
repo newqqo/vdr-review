@@ -12,13 +12,16 @@ const VDRStreamsView = (() => {
 function create(deps) {
   const { $, tr, esc, html, errorText, fileError, firstFiles, infoNote, fmtDT, fmtClock, sourceLabel, screenLabel, confText, chLabel, S, CHS, W0, W1, timeAt, ofs, reveal, nav, seekReport, reviewStart, reviewEnd,
     sel, codecName, fmtDur, fmtOffset, clockRest, CLOCK_WARN_S, named, inputConf, screenFrameInfo, checkSummary, checkItem } = deps;
-  // Positions of the other devices against the one in use; the time of the greatest difference is a jump.
+  // A time within the period is a button that goes there.
+  const jumpTime = (/** @type {number} */ at) => at >= reviewStart() && at < reviewEnd()
+    ? '<button type="button" class="etime" data-jump="' + at + '">' + esc(fmtDT(at).slice(11, 19)) + '</button>' : esc(fmtDT(at).slice(0, 19));
+  // Positions of the other devices against the one in use, with the time of the greatest difference.
   const positionLines = () => {
     if (!nav.positions?.length) return '';
     const name = (/** @type {any} */ d) => sourceLabel(d.port) + ' ' + d.tag, m = (/** @type {number} */ v) => v.toFixed(v < 9.95 ? 1 : 0);
     return '<h3>' + esc(tr('streams.positions')) + '</h3><ul>' + nav.positions.map((/** @type {any} */ p) => '<li>'
       + esc(tr('streams.positionLine', { other: name(p), main: name(p.main), median: m(p.median), high: m(p.high), max: m(p.max), count: p.n })) + ' '
-      + (p.at >= reviewStart() && p.at < reviewEnd() ? '<button type="button" class="etime" data-jump="' + p.at + '">' + esc(fmtDT(p.at).slice(11, 19)) + '</button>' : esc(fmtDT(p.at).slice(0, 19))) + '</li>').join('') + '</ul>';
+      + jumpTime(p.at) + '</li>').join('') + '</ul>';
   };
   // ---- 岸台時間：AIS 岸台廣播自己的 UTC（第 4 型），是船外的時間。不是直接取得 UTC 的岸台只列出，不作參考。----
   // 岸台參考是清單的第一座直接取得 UTC 的岸台（ais.js 已排好）。岸台的日期也可能早 1024 週，和 GPS 句子一樣扣除後再比。
@@ -127,9 +130,23 @@ function create(deps) {
         : /^radar\d+(?:_\d+)?$/.test(n) && ex?.radar.some(f => f.member === n) ? 'radar' : n === 'sporadic' && ex?.sporadicRead ? 'sporadic'
         : n === 'alarmblock' && ex?.alarms.length ? 'alarms' : /^v(?:dr|lc\w*)_version$/.test(n) ? 'version'
         : /^attachedinfo\d+$/.test(n) ? chartsMember(+n.slice(12)) : null;
-      // attachedinfo<n> goes with the radar<k>_<n> screens: read when those screens were read; charts listed only for ECDIS inputs.
-      const chartsMember = (n) => { const fs = ex?.radar.filter(f => +String(f.member).split('_')[1] === n) || [];
-        return !fs.length ? null : fs.some(f => f.charts?.length) ? 'charts' : 'chartsNone'; };
+      const chartsMember = (n) => { const read = ex?.charts.filter(c => c.input === n) || [];
+        return !read.length ? null : read.some(c => c.charts.length) ? 'charts' : 'chartsNone'; };
+      // The charts in use on each ECDIS (FURUNO), one row for each change, by the time the VDR received them. An ECDIS whose screen is not recorded has them too.
+      const chartLines = () => {
+        const by = new Map();
+        for (const c of [...ex?.charts || []].sort((a, b) => a.time - b.time)) {
+          const rows = by.get(c.input) || [], text = VDRViewUtil.chartText(c.charts, tr);
+          if (rows.at(-1)?.text !== text) rows.push({ time: c.time, text });
+          by.set(c.input, rows);
+        }
+        const lines = [...by].filter(([, rows]) => rows.some(r => r.text)).sort((a, b) => a[0] - b[0]).map(([n, rows]) => {
+          const input = conf?.screens?.find(i => i.id === n + 1), recorded = members.some(([m]) => /^radar\d+_(\d+)$/.exec(m)?.[1] === String(n));
+          return '<p>' + esc([input?.name, input?.equipment].filter(Boolean).join(' ') || 'attachedinfo' + n) + (recorded ? '' : ' <span class="note">' + esc(tr('streams.chartsNoScreen')) + '</span>') + '</p>'
+            + list(rows, r => jumpTime(r.time) + ' ' + esc(r.text || '—'));
+        });
+        return lines.length ? '<h3>' + esc(tr('streams.charts')) + '</h3>' + lines.join('') : '';
+      };
       const other = new Map(), vu = S.cls.vee?.unread, { sizeText } = VDRViewUtil;
       const layout = S.cls.vee?.structure, diagnostics = S.veeDiagnostics || [];
       const displays = S.screens?.veeText || [];
@@ -170,6 +187,7 @@ function create(deps) {
         + (fu ? (st.configError ? '<p class="warn">' + esc(tr('streams.configError', { message: errorText(st.configError) })) + '</p>' : conf ? (
           inputLists() + '<h3>' + esc(tr('streams.image', { count: conf.image.length })) + '</h3><p>' + (conf.image.length ? esc(conf.image.map(i => i.name).join(tr('sep.list'))) + ' <span class="note">' + esc(tr('streams.imageNote')) + '</span>' : '') + '</p>'
           ) : '')
+          + chartLines()
           + '<h3>' + esc(tr('streams.members')) + '</h3><ul>' + members.map(([n, k]) => { const u = usedMember(n); return '<li>' + esc(n) + tr('sep.colon') + esc(tr('streams.memberBlocks', { count: k })) + ' <span class="' + (u && u !== 'inactive' ? 'ok' : 'note') + '">' + esc(tr('streams.member.' + (u || 'notRead'))) + '</span></li>'; }).join('') + '</ul>'
           + (ex.serialSkipped ? '<p class="warn">' + esc(tr('streams.serialSkipped', { count: ex.serialSkipped })) + '</p>' : '')
           + (radarErrors.length ? '<p class="warn">' + esc(tr('streams.radarErrors', { count: radarErrors.length, message: errorText(radarErrors[0].error) })) + '</p>' : '')

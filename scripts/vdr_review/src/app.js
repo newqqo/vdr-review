@@ -435,11 +435,12 @@ $('loadbtn').onclick = async () => {
     const logs = S.cls.logs.filter(inScope);
     // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
-    const extras = S.cls.furuno ? { radar: [], digital: [], analog: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const extras = S.cls.furuno ? { radar: [], charts: [], digital: [], analog: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
     const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
     const addFuruno = (r, l) => {
       for (const x of r.records) recs.push(x);
       for (const f of r.radar) extras.radar.push({ ...f, path: f.path || l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
+      extras.charts.push(...r.charts);
       if (r.digital) { extras.digital.push(...r.digital); extras.analog.push(...r.analog); extras.sporadicRead++; }
       for (const a of r.alarms) extras.alarms.push(a);
       extras.alarmSkipped += r.alarmSkipped;

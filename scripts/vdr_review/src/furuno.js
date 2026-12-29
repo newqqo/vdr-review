@@ -317,6 +317,7 @@ function inventory(text) {
     analog: active('Analog').map(({ id, p }) => ({ id, name: [...new Set([clean(p['Type No.(Equipment Name)']), clean(p['Data Name'])].filter(Boolean))].join(' / '),
       category: clean(p['Equipment Category']), unit: clean(p['Engineering Value Unit']), scale: calibration(p) })),
     image: active('ImageRecordSetting').map(({ id, p }) => ({ id, name: clean(p.No) || String(id) })),
+    screens: active('ImageInterface').map(({ id, p }) => ({ id, name: clean(p.No), equipment: equipment(p) })),
   };
 }
 // 區塊裡的 vdr_version、vlc1_version、vlc2_version（實例：類別 Softversion／VLC1Version…，參數 name＝項目、value＝版本號）。
@@ -489,7 +490,8 @@ function parseRadar(bytes, path, blockStart) {
 }
 
 // ---- 使用中海圖：attachedinfo<n>（依實例推定，不是原廠文件）----
-// n 是畫面輸入的編號，與畫面成員 radar<台>_<n> 的第二個數字相同；每個區塊存一份當時的現值。
+// n 是畫面輸入的編號，與畫面成員 radar<台>_<n> 的第二個數字相同，也是設定 ImageInterface 的頻道編號減 1；每個區塊存一份當時的現值。
+// 沒有錄畫面的輸入也有（實例：第二台 ECDIS 設為備援，第一台有訊號就不錄它）。
 // u32 Unix 秒（VDR 最後收到的時間）、u32 旗標（最高位元＝這個輸入有送），之後是 CR LF 分行的 key=value：
 // identifier=VDRI、identifier.version、chart.chart<i>（圖幅）、chart.chart<i>.edition、chart.chart<i>.update。雷達輸入寫 NoInput。
 // Danelec .vee 的類型 16 記錄是同樣的文字。不是 identifier=VDRI 的回傳 null（看不懂）；看不懂就不列海圖：只是畫面說明，不影響其他資料。
@@ -507,9 +509,11 @@ function chartList(text, onField) {
   }
   return out;
 }
+// 沒有送的輸入海圖是空的；看不懂的回傳 null。
 function parseAttachedInfo(bytes) {
-  if (bytes.length < 8 || bytes.length > 65536 || !(bytes[7] & 0x80)) return [];
-  return chartList(latin1(bytes.subarray(8))) || [];
+  if (bytes.length < 8 || bytes.length > 65536) return null;
+  const charts = bytes[7] & 0x80 ? chartList(latin1(bytes.subarray(8))) : [];
+  return charts && { time: new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true) * 1000, charts };
 }
 
 // ---- sporadic：每個區塊存一份「各輸入目前狀態＋最後變化時間」（依實例推定）----
@@ -625,7 +629,7 @@ function readSerial(out, bytes, block, path, split) {
 // 雷達或 sporadic 讀不出來只記下錯誤，不影響錄音與航行資料。
 async function readBlockData(bytes, log) {
   const members = await readBlock(bytes, log.path, log.blockId), serial = members.get('serial');
-  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [] };
+  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], charts: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [] };
   if (serial) readSerial(out, serial, log, log.path);
   const alarm = members.get('alarmblock');
   if (alarm && alarm.length) { const a = parseAlarmText(latin1(alarm), log.start); out.alarms = a.alarms; out.alarmSkipped = a.skipped; }
@@ -634,11 +638,12 @@ async function readBlockData(bytes, log) {
     try { out.radar.push({ member: name, ...parseRadar(data, log.path + ':' + name, log.start) }); }
     catch (e) { out.errors.push({ kind: 'radar', error: e }); }
   }
-  // 使用中海圖接到同一區塊、同一輸入的畫面。
-  for (const f of out.radar) {
-    const info = members.get('attachedinfo' + +RADAR_RE.exec(f.member)[2]);
-    f.charts = info ? parseAttachedInfo(info) : [];
+  // 使用中海圖每個輸入一筆，再接到同一區塊、同一輸入的畫面。
+  for (const [name, data] of members) {
+    const n = /^attachedinfo(\d{1,2})$/.exec(name), info = n && parseAttachedInfo(data);
+    if (info) out.charts.push({ input: +n[1], ...info });
   }
+  for (const f of out.radar) f.charts = out.charts.find((c) => c.input === +RADAR_RE.exec(f.member)[2])?.charts || [];
   const sporadic = members.get('sporadic');
   if (sporadic) {
     try { const s = parseSporadic(sporadic, log.path + ':sporadic', log.start); out.digital = s.digital; out.analog = s.analog; }
@@ -1137,7 +1142,7 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
 }
 // 分檔版一個區塊在載入時要讀的內容（serial、sporadic、alarmblock、雷達）：逐檔比對 SHA-256 後解析，回傳格式同 readBlockData，另附讀過的檔。
 async function readSplitBlock(block, digest) {
-  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
+  const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], charts: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
   for (const r of block.members) {
     let buffer;
     try { buffer = await r.file.arrayBuffer(); } catch (e) { throw coreError('furuno.read', { path: r.path }); }

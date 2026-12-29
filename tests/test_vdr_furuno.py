@@ -404,6 +404,7 @@ def test_stream_list_combines_the_configured_inputs_with_what_actually_arrived(m
     # The recorded labels for state 1 and 0 come with each digital input.
     assert [(d["on"], d["off"]) for d in inv["digital"]] == [("Closed", "Opened"), ("Closed", "Opened"), ("Alarm", "Normal")]
     assert inv["image"] == [{"id": 1, "name": "Radar1"}, {"id": 2, "name": "Radar2"}]
+    assert inv["screens"] == [{"id": n, "name": name, "equipment": f"SYNTHETIC SYN-IMA{n}"} for n, name in ((1, "R1"), (2, "E1"), (6, "E2"))]
     # Software versions from the version member of the same block; values that do not look like a version are left out.
     assert inv["versions"] == [{"name": "Synthetic program", "value": "0000000-00.01"}]
     # Vessel identity is in the configuration but never read into the list; a changed block still stops reading.
@@ -659,18 +660,22 @@ def test_charts_in_use_go_with_the_screen_of_the_same_input(made, extract):
             m[f"attachedinfo0.{bid}"] = FX.attached(t, None)                       # a radar input: NoInput
             m[f"attachedinfo1.{bid}"] = (FX.attached(t - 400_000, None, text="identification: synthetic\r\n") if i == 4
                                          else FX.attached(t - 400_000, first if i < 3 else second))
-            m[f"attachedinfo5.{bid}"] = FX.attached(t, first)                      # an input without a screen
+            m[f"attachedinfo5.{bid}"] = FX.attached(t + 3000, first)               # an input without a screen
         rewrite_block(extract, name, change)
     r = node("""run(async()=>{""" + READ_ALL + """
   return {frames:out.map(o=>o.radar.map(f=>[f.member,f.charts.map(c=>c.id)])),errors:out.flatMap(o=>o.errors),
+    inputs:out.map(o=>o.charts.map(c=>[c.input,c.time,c.charts.map(x=>x.id)])),
     one:out[5].radar.find(f=>f.member==='radar1_1').charts};
 });""", DIR=str(extract))
     ids = lambda charts: [c[0] for c in charts]
     # Each block keeps the charts current then; they go with the screen whose member ends in the same input number.
-    # NoInput, an input without a screen and text that is not a chart list add nothing, and none of it is an error.
+    # NoInput and text that is not a chart list add nothing to a screen, and none of it is an error.
     assert r["errors"] == []
     assert r["frames"] == [[["radar0_0", []], ["radar1_1", ids(first) if i < 3 else [] if i == 4 else ids(second)]] for i in range(6)]
     assert r["one"] == [{"id": c, "edition": e, "update": u} for c, e, u in second]
+    # Every input by itself with the time of receipt, also the one without a screen; what is not a chart list is not there.
+    assert r["inputs"] == [[[0, t, []], *([] if i == 4 else [[1, t - 400_000, ids(first if i < 3 else second)]]), [5, t + 3000, ids(first)]]
+                           for i, t in enumerate(made["block_times_ms"])]
 
 
 def test_a_radar_image_is_read_again_only_from_the_same_unchanged_block(made):

@@ -203,6 +203,27 @@ const cases = {
       return [by, points, big.style.transform !== before];
     });
   },
+  /** The charts in use, in the tab of what was read (view_streams.js): a radar, an ECDIS on show, one whose screen is not recorded, and an input whose text was not understood. */
+  chartsInUse() {
+    const Streams = new Function('VDRViewUtil', fs.readFileSync(SRC + '/view_streams.js', 'utf8') + '\nreturn VDRStreamsView;')(U), els = {}, sought = [];
+    const chart = (id, edition, update) => ({ id, edition, update }), a = chart('SY400001', '8', '4'), b = chart('SY400002', '3', ''), at = (input, second, ...charts) => ({ input, time: T + second * 1000, charts });
+    // Every block has what was received last: the same again and again.
+    const charts = [at(0, 15), at(4, -20, a), at(5, 10, a), at(0, 30), at(4, -20, a), at(5, 10, a), at(4, 30, a, b), at(5, 45), at(4, 59.999, a), at(5, 60, b)];
+    const S = { cls: { furuno: { members: { attachedinfo0: 2, attachedinfo4: 4, attachedinfo5: 4, attachedinfo6: 4, radar0_0: 4, radar1_4: 4 } } }, extras: { radar: [], alarms: [], errors: [], charts }, logSources: [],
+      streams: { nmea: [], blocks: 4, scope: [T, T + 60000], config: { nmea: [], digital: [], analog: [], image: [], screens: [{ id: 5, name: 'E1', equipment: 'SYNTHETIC <A>' }] } } };
+    const draw = locale => {
+      I.setLocale(locale);
+      Streams.create({ $: id => els[id] ||= new El(), tr: (key, params) => I.t('appui.' + key, params), esc: U.esc, html: (id, f) => { els[id].innerHTML = f(); }, fmtDT: ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), infoNote: () => '',
+        S, CHS: {}, nav: {}, reviewStart: () => T, reviewEnd: () => T + 60000, seekReport: t => sought.push(t - T), screenFrameInfo: new Map() }).renderStreams();
+      const html = els.streamList.innerHTML, from = html.indexOf('<h3>' + I.t('appui.streams.charts')), list = html.slice(from, html.indexOf('<h3>' + I.t('appui.streams.members')));
+      return { list: from < 0 ? null : list.replace(/<button[^>]*data-jump="(\d+)">/g, (_, t) => '[' + (t - T) / 1000 + '] ').replace(/<\/(h3|p|summary|li)>/g, '\n').replace(/<[^>]*>/g, '').trim().split('\n'),
+        members: [...html.matchAll(/<li>(attachedinfo\d.*?)<\/li>/g)].map(m => m[1].replace(/<[^>]*>/g, '')) };
+    };
+    const zh = draw('zh-TW'), en = draw('en');
+    els.streamList.onclick({ target: { closest: () => ({ dataset: { jump: String(T + 45000) } }) } });
+    S.extras.charts = [at(0, 15), at(0, 30)];
+    return { zh, en, sought, none: draw('zh-TW') };
+  },
   /** The pictures of one file: read and checked once, each decoder job with its own bytes, no more than four files kept, a failure not kept, and no hash for nobody. */
   async sameFile() {
     const H = require(SRC + '/hldb.js'), hash = async b => { hashed++; return digest(b); }, out = {};

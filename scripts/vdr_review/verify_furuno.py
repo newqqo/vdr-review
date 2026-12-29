@@ -288,14 +288,34 @@ def verify_corrected_window(page, t0: int) -> dict:
             "cross_day_position_ms": [before, after, outside], "next_day_position_ms": accepted}
 
 
+def verify_charts_in_use(page, t0: int) -> list[str]:
+    """A row for each change of charts on each ECDIS, also on the one whose screen is not recorded; a time within the period goes there."""
+    page.locator("#streamDetails").evaluate("n => { n.open = true; }")
+    rows = page.locator("#streamList li", has_text="SY30000")
+    rows.evaluate_all("all => all.forEach(li => { li.closest('details').open = true; })")
+    text, listed = page.locator("#streamList").inner_text(), rows.all_inner_texts()
+    assert "E1 SYNTHETIC SYN-IMA2\n" in text and "E2 SYNTHETIC SYN-IMA6 沒有錄畫面\n" in text, text
+    assert len(listed) == 3 and listed[0].endswith(" SY300001（第 2/20250101 版、更新 1/20250201）"), listed
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d 23:57:20 SY300002（第 5/20250101 版、更新 —）", listed[1]), listed
+    assert listed[2] == "23:59:10 SY300003（第 1/20250301 版、更新 2/20250401）", listed
+    rows.last.locator("button.etime").click()
+    page.wait_for_function("!__vdrReview.player.seeking")
+    assert abs(page.evaluate("__vdrReview.W0 + __vdrReview.player.currentTime * 1000") - (t0 + 50000)) < 2
+    return listed
+
+
 def synthetic(browser, html: Path, out: Path) -> dict:
     root = out / "fixture"
     made = FX.make_extract(root)
     # attachedinfo<n> goes with radar<k>_<n>: radar0_0's input sends no charts (NoInput), radar1_1's sends a chart list.
-    for name, bid, t in zip(made["blocks"], made["block_ids"], made["block_times_ms"]):
-        def change(m, bid=bid, t=t):
+    # Input 5 has no screen: its charts were received before the recording and change 5 s into the fourth block.
+    times = made["block_times_ms"]
+    for i, (name, bid, t) in enumerate(zip(made["blocks"], made["block_ids"], times)):
+        def change(m, i=i, bid=bid, t=t):
             m[f"attachedinfo0.{bid}"] = FX.attached(t, None)
             m[f"attachedinfo1.{bid}"] = FX.attached(t, [("SY300001", "2/20250101", "1/20250201")])
+            m[f"attachedinfo5.{bid}"] = (FX.attached(times[0] - 60000, [("SY300002", "5/20250101", "")]) if i < 3
+                                         else FX.attached(times[3] + 5000, [("SY300003", "1/20250301", "2/20250401")]))
         FX.rewrite_block(Path(made["folder"]), name, change)
     plan, cont = [], {}
     for cid, inputs, active, _, _ in FX.CHANNELS:
@@ -532,7 +552,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
                      "僅列出，尚未解讀", "網路感測器 9", "設定中找不到這個來源", "序列埠 3", "已設定，但載入範圍內沒有收到資料",
                      "數位輸入（設定啟用 3 個）", "Safety: FIRE 2", "雷達／影像輸入（設定啟用 2 個）", "Radar1", "Radar2",
                      "類比輸入（設定啟用 2 個）", "radar0_0：6 個區塊", "radar1_1：6 個區塊", "已讀取：錄音", "已讀取：雷達畫面", "已讀取：數位輸入狀態", "尚未解讀",
-                     "attachedinfo0：6 個區塊 已讀取：沒有使用中海圖（不是 ECDIS 輸入）", "attachedinfo1：6 個區塊 已讀取：使用中海圖"):
+                     "attachedinfo0：6 個區塊 已讀取：沒有使用中海圖", "attachedinfo1：6 個區塊 已讀取：使用中海圖", "attachedinfo5：6 個區塊 已讀取：使用中海圖"):
             assert text in streams, text
         assert FX.HIDDEN not in page.content(), "vessel identity shown"
         result["stream_rows"] = page.locator("#streamList table.streams tbody tr").count()
@@ -566,6 +586,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert window["raw_outside_buttons"] == 0 and window["dated_raw"], window
         assert all(abs(got - want) < 2 for got, want in zip(window["cross_day_position_ms"], (20000, 40000, 40000))), window
         assert abs(window["next_day_position_ms"] - 12000) < 2, window
+        result["charts_in_use"] = verify_charts_in_use(page, t0)
         enable_virtual_project_file(page)
         project = save_project(page)
         assert re.fullmatch(r"[0-9a-f]{64}", project["recording_id"]), project.get("recording_id")
