@@ -107,6 +107,13 @@ const cases = {
     const after = order().say('A boat ahead').atOnce('A boat ahead'), marked = after.lines(), apart = after.atOnce('A boat ahead').lines(), open = order().type('A boat ahead').atOnce('A boat ahead').enter().lines();
     return { next, answer, word, stopped, marked, apart, open };
   },
+  // Listened further on before, then back to a question and its answer, one line after the other: as if nothing had been heard further on.
+  beyond() {
+    const type = (d, asked, stop, on) => d.jump(8).play(stop).back(3).say(asked).play(on).say('Yes, I see it.').lines().A.map(c => c.slice(1));
+    const both = (sound, ...rest) => [type(desk({ A: sound }), ...rest), type(desk({ A: sound }).jump(8).play(22), ...rest)];
+    // Stopped as the answer began, and typed again before it was over; and an answer so soon after the question that both may be one line.
+    return { begun: both([[10, 10.9], [12.2, 14.85], [15.2, 16.6]], 'Captain, can you see it?', 13, 14), soon: both([[10, 11], [11.75, 13.25], [19, 20.5]], 'Message one?', 13, 13.7) };
+  },
   heardAgain() {
     // Speech that has a line already is passed over, and what sounded since comes first.
     const d = desk({ A: THREE }).play(12.5).say('first').play(33).say('third').back(17.5), shown = d.next();

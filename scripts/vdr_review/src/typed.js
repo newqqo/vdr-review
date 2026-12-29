@@ -197,9 +197,10 @@ function create({ channels, channel, held = () => false, lines, nextId, sound, r
     const next = list.filter(([s, e]) => e > t && (!due || s < b) && (s > t - noted || s < back.at));
     const untyped = HEARD.without(next, lines(ch).filter(c => c.id < back.id).map(span))[0];
     // One often stops as the next person begins to speak: of speech after the first that had no line then, only the beginning was heard.
-    const much = (/** @type {Range} */ [s, e]) => untyped && s > untyped[0] + 0.01 ? max(noted, min(1, (e - s) / 2)) : noted;
+    // That it had been heard further on some time before makes no difference.
+    const much = (/** @type {Range} */ [s, e]) => untyped && s > untyped[0] + 0.01 ? max(noted, min(1, (e - s) / 2)) : noted, stop = due ? min(had[1], b) : had[1];
     const heardBy = (/** @type {(p: Range) => number} */ enough) => {
-      const strange = next.findIndex(p => min(p[1], had[1]) - max(p[0], had[0]) < min(p[1] - p[0], enough(p)) - 0.01);
+      const strange = next.findIndex(p => min(p[1], stop) - max(p[0], had[0]) < min(p[1] - p[0], enough(p)) - 0.01);
       return strange < 0 ? next : next.slice(0, strange);
     };
     const well = heardBy(much), begun = () => heardBy(() => noted);
@@ -246,6 +247,12 @@ function create({ channels, channel, held = () => false, lines, nextId, sound, r
   const standing = (s, { t, playing }) => !playing && !s.items.some(i => i.ahead) && s.at != null && t > s.at - 0.05 && t < s.at + 1.5
     && s.at > s.phrases[0][0] && played[s.ch].run < until(s.phrases) && own(s) < s.phrases.length;
   /**
+   * Typed before the speech came, and then listened on: when the text is far too short for what was heard of its speech, the next
+   * line is about the rest of that and not about what came after it the time before.
+   * @param {Stretch} s @param {Moment} at
+   */
+  const listened = (s, { t }) => s.items.some(i => i.ahead) && HEARD.spare(s.phrases.filter(([a, b]) => a < t && b > played[s.ch].run), sizes(s));
+  /**
    * Gone back to the line typed last, whose text is far too short for what it was given: the new one begins with the speech
    * that comes next there, and the line before ends in front of it. Gone back to its first words, they share it by their length.
    * @param {Stretch} s @param {Moment} at @returns {About | null}
@@ -283,7 +290,7 @@ function create({ channels, channel, held = () => false, lines, nextId, sound, r
     }
     const all = s && sharedAhead(s, at);
     if (all) return { again: all, ahead: true };
-    const next = s && standing(s, at) ? null : ahead(ch, at), rest = next && s && unfinished(s, at);
+    const next = s && (standing(s, at) || listened(s, at)) ? null : ahead(ch, at), rest = next && s && unfinished(s, at);
     if (rest) return rest;
     if (next && !(at.same && last && next[0][0] > last.end - 0.3)) return { list: next, ahead: true };
     const part = steps.at(), p = replay(), changed = s || p || here ? [] : changedTo(ch, at);
