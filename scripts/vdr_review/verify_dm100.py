@@ -1,4 +1,4 @@
-"""Opt-in local Chrome/Edge check of DM100-style per-file exports.
+"""Opt-in local Chrome/Edge check of NVR-9000-style per-file exports.
 
 Developer-only; excluded from the colleague package. Builds a synthetic export (dm100_fixture.py) under
 output/playwright/vdr-dm100, opens it through the folder picker of the built HTML and checks: the folder summary
@@ -87,7 +87,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
     try:
         page.locator("#fdir").set_input_files(made["folder"])
         summary = finish_load(page)
-        for text in ("分檔匯出（檔名「年月日,時分秒,種類,序號」，與 Danelec DM100 匯出相同）：5 個 5 分鐘時段、15 個錄音檔（MPEG Layer II）、5 個 NMEA 檔",
+        for text in ("分檔匯出（檔名「年月日,時分秒,種類,序號」，與 NSR NVR-9000 匯出相同）：5 個 5 分鐘時段、15 個錄音檔（MPEG Layer II）、5 個 NMEA 檔",
                      "畫面截圖 10 張（R1、R2）"):
             assert text in summary, (text, summary)
         labels = page.locator("#ch option").all_inner_texts()
@@ -141,7 +141,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
             receipts = [json.loads(archive.read(n)) for n in archive.namelist() if n.lower().endswith(".json")]
         manifest = next(r for r in receipts if r.get("codec") == "mp2")
         assert manifest["channel"] == "A2" and manifest["channel_config"] == {"kind": "Audio", "number": 2}
-        assert "Danelec DM100" in manifest["source_format"] and "MPEG-2 Layer II" in manifest["decoder"]
+        assert "NSR NVR-9000" in manifest["source_format"] and "MPEG-2 Layer II" in manifest["decoder"]
         assert [r["files"] for r in manifest["dm100"]["audio_alignment"]] == [4, 1]
         assert [x["name"] for x in manifest["dm100"]["configured_serials"]] == ["Synthetic GPS", "Synthetic gyro", "Synthetic AIS"]
         assert manifest["dm100"]["settings_file"].endswith("261022,095920,CF,2.xml")

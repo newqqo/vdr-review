@@ -30,7 +30,7 @@ body:
         - JRC
         - FURUNO
         - HLD-B
-        - Danelec DM100 分檔匯出 / per-file export
+        - NSR NVR-9000 分檔匯出 / per-file export
         - Danelec .vee
         - 每分鐘一個資料夾（G.722.1）/ one folder per minute
         - 不限格式 / not format-specific

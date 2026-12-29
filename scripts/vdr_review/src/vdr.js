@@ -26,7 +26,7 @@
   const furuno = () => root.VDRFuruno || (typeof module !== 'undefined' && module.exports ? require('./furuno.js') : null);
   // HLD-B（Highlander）匯出資料夾另由 hldb.js 讀取。
   const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.exports ? require('./hldb.js') : null);
-  // 「年月日,時分秒,種類,序號」分檔匯出（Danelec DM100 式）另由 dm100.js 讀取。
+  // 「年月日,時分秒,種類,序號」分檔匯出（NSR NVR-9000 等）另由 dm100.js 讀取。
   const dm100 = () => root.VDRDm100 || (typeof module !== 'undefined' && module.exports ? require('./dm100.js') : null);
   const vee = () => root.VDRVee || (typeof module !== 'undefined' && module.exports ? require('./vee.js') : null);
   const itu = () => root.VDRItu || (typeof module !== 'undefined' && module.exports ? require('./itu.js') : null);

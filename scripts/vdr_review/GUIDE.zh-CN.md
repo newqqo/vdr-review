@@ -74,7 +74,7 @@
 | FURUNO VR-7000／7000S | 用 Live Player 按 Furuno Format 提取的文件夹，含 `block.*` 和 `Track.txt` |
 | FURUNO 较早机型（如 VR-3000 系列）分文件导出的数据 | 含 `audio0.*`、`serial.*` 和 `Track.txt` 的文件夹 |
 | Highlander HLD-B2、HLD-S2（HLD-B 导出） | 包含各小时文件夹（10 位数字）的上一级文件夹 |
-| Danelec DM100 等按“年月日,时分秒,种类,序号”命名的分文件导出数据 | 整份导出数据，含各日期的文件夹和配置文件夹 |
+| NSR NVR-9000 等按“年月日,时分秒,种类,序号”命名的分文件导出数据 | 整份导出数据，含各日期的文件夹和配置文件夹 |
 | Danelec 下载文件，也包括 Sperry Marine VoyageMaster IV | 存放 `.vee` 文件的文件夹，也可单独拖入 `.vee` 文件 |
 | 每分钟一个文件夹的导出数据 | 包含各分钟文件夹（年-月-日-时-分）和 `sys.ini` 的上一级文件夹 |
 

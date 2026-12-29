@@ -39,7 +39,7 @@ Each kit includes the video, the tool (v1.68.1) and the recording. Extract the Z
 | FURUNO VR-7000/7000S | The folder Live Player extracted in Furuno Format, with `block.*` and `Track.txt` | Ogg Vorbis | Radar/ECDIS |
 | FURUNO older models, such as the VR-3000 series (per-stream export) | The folder with `audio0.*`, `serial.*` and `Track.txt` | 16-bit PCM | Radar |
 | Highlander HLD-B2 and HLD-S2 (HLD-B export, one folder per hour) | The level that holds the hourly folders (10 digits: year, month, day, hour) | Ogg Vorbis | H.264 video |
-| Danelec DM100 and others that name files `yymmdd,hhmmss,kind,sequence` | The whole export, with the date folders and the settings folder | MPEG-2 Layer II or Speex | Screenshots |
+| NSR NVR-9000 and others that name files `yymmdd,hhmmss,kind,sequence` | The whole export, with the date folders and the settings folder | MPEG-2 Layer II or Speex | Screenshots |
 | Danelec download file (`.vee`), also from the Sperry Marine VoyageMaster IV | The folder with the `.vee` file, or drop the file on its own | MPEG Layer III | Radar/ECDIS |
 | Exports with one folder per minute (make unknown) | The level that holds the minute folders (year-month-day-hour-minute) and `sys.ini` | G.722.1 (`.itu`) | — |
 
@@ -80,7 +80,7 @@ Choose **Manual** at the top right to read the quick guide or the full instructi
 
 - This is a personal project. It does not represent any authority or VDR maker, and it is not a certified forensic tool. Before formal use, check the result against the maker's player and an independent clock.
 - Most formats were worked out from real exports, not from the makers' documents. No model has passed the [acceptance checklist](scripts/vdr_review/ACCEPTANCE.md) yet.
-- Parts of these recordings have been compared with the maker's playback software: one from the JCY-1900, two from the VR-7000, and three each from the JCY-1800/1850, the older FURUNO models, HLD-B and `.vee`. Exports with the DM100 file names or one folder per minute have not been compared with that software, and no JCY-1950 export has been available. The [validation report](scripts/vdr_review/VALIDATION.md#validation-report-english) lists what was compared, the results and what is still open.
+- Parts of these recordings have been compared with the maker's playback software: one from the JCY-1900, two from the VR-7000, and three each from the JCY-1800/1850, the older FURUNO models, HLD-B and `.vee`. Exports with the NVR-9000 file names or one folder per minute have not been compared with that software, and no JCY-1950 export has been available. The [validation report](scripts/vdr_review/VALIDATION.md#validation-report-english) lists what was compared, the results and what is still open.
 - The VDR clock of nine recordings has been checked against the time broadcast by AIS base stations, to about a second; the [validation report](scripts/vdr_review/VALIDATION.md#validation-report-english) has the results. The time stamps of sound and screens have not been checked against a source outside the ship, such as a VTS recording of the same call.
 - AAC (JCY-1900) and Ogg Vorbis (VR-7000, HLD-B) are decoded by the browser and have been checked only in Chrome.
 - Enhanced sound is a listening aid. It cannot prove unclear words or who was speaking.

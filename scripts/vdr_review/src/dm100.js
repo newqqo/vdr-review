@@ -1,8 +1,10 @@
-// 檔名為「年月日(6),時分秒(6),種類,序號.副檔名」的分檔匯出（與 Danelec DM100 實例的檔名、資料夾與設定檔格式相同）。
+// 檔名為「年月日(6),時分秒(6),種類,序號.副檔名」的分檔匯出（與 NSR NVR-9000 實例的檔名、資料夾與設定檔格式相同）。
+// 模組與欄位名稱 dm100 是最初認錯機型時取的，已寫進匯出的來源清單，所以保留。Danelec 自己的下載檔是 .vee（vee.js）。
+// The module and field name dm100 dates from a first wrong guess of the maker; it stands in exported manifests, so it stays. Danelec's own files are .vee (vee.js).
 // 依已觀察的實例實作；格式不符就停止，不猜測，也不代表各機型、各版本都已實機驗證。
 // 結構：…/年月日(8)/時(2)/<種類>/<檔>，每 5 分鐘一組：
 //   A1…A5 .spx：各聲道錄音。一份實例為 MPEG-2 Layer II（16 kHz 單聲道、32 kbit/s），每檔是連續的完整音框，最後多 4 byte；
-//     另一份（Danelec DM100）是沒有 Ogg 外殼的 Speex 寬頻音框（每框 52 bytes＝窄頻子模式 5＋寬頻子模式 2，20 毫秒），
+//     另一份（NSR NVR-9000）是沒有 Ogg 外殼的 Speex 寬頻音框（每框 52 bytes＝窄頻子模式 5＋寬頻子模式 2，20 毫秒），
 //     整檔同一模式、剛好整數框；某聲道的檔全是 0 byte（不使用，列出）。
 //   DD .dat：NMEA。一份實例每約 100 毫秒一段：「Recv Data!」加二進位資料一行、「Time : 年-月-日 時:分:秒.毫秒」一行，
 //     之後「CH<輸入>:句子」；另一份（Data 資料夾）是空行、「TIME:年-月-日 時:分:秒 UTC」（只到秒，一秒數段），之後「COM<輸入>:句子」。

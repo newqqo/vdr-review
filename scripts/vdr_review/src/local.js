@@ -295,7 +295,7 @@ async function indexFiles(cls) {
   }
   // FURUNO per-stream export: every content file (also configure, radar, sporadic, alarmblock) keeps its check result and hash.
   // HLD-B: every recording and NMEA file keeps its MD5 (checked against digest.txt) and, for audio, its rate and sample count.
-  // DM100-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
+  // NVR-9000-style export: every recording keeps its sample rate, sample count and where its last MPEG frame is.
   // Danelec .vee: one entry for the whole file, holding where each 15-second period's sections are and their SHA-256.
   for (const kind of ['furuno', 'hldb', 'dm100', 'vee', 'itu']) for (const f of cls[kind + 'Files'] || []) {
     const wait = pause(); if (wait) await wait;
