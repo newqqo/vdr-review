@@ -1,6 +1,6 @@
 // @ts-check
-// 匯出聲道 WAV ＋ 轉錄時間對照 ＋ 來源清單（ZIP）：逐分鐘解碼、雜湊、零填補缺段，來源清單寫明各格式的解碼與對時依據。
-// Channel WAV export with the alignment file and the source receipt (manifest). The receipt text states, per format,
+// 匯出聲道 WAV ＋ 同名字幕 ＋ 轉錄時間對照 ＋ 來源清單（ZIP）：逐分鐘解碼、雜湊、零填補缺段，來源清單寫明各格式的解碼與對時依據。
+// Channel WAV export with its subtitles, the alignment file and the source receipt (manifest). The receipt text states, per format,
 // how the audio was decoded and timed; it is evidence, so keep it next to the code that produces the export.
 const VDRExportWav = (() => {
 'use strict';
@@ -8,11 +8,12 @@ const VDRExportWav = (() => {
  * Wires the export buttons; returns what the transcript editor calls (bundle, clip, large-file download).
  * @param {VDRViewContext & { au: any, decodeChannel: (...args: any[]) => any, radarClock: any, radarUnits: any[],
  *   range: any, osel: any, usedSource: () => string | null, versionInfo: () => any, exportHistory: () => any[], setExportHistory: (list: any[]) => void,
- *   decoderLimit: number, downloaded: (name: string, key?: string) => void }} deps decoderLimit: how many decoders the page has; downloaded: says which file the buttons in "Export" made
+ *   decoderLimit: number, downloaded: (name: string, key?: string) => void, subtitles: (ch: string, start: number, end: number) => string | undefined }} deps decoderLimit: how many decoders the page has;
+ *   downloaded: says which file the buttons in "Export" made; subtitles: what is said on a channel in a range of the recording, as a subtitle file that begins with it
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, uiError, fmtDT, chInputs, S, CHS, W0, W1, DUR, NAME, tz, ofs, ofsBasis, reviewStart, reviewEnd, saveExtra,
-    au, decodeChannel, decoderLimit, range, radarClock, radarUnits, osel, usedSource, versionInfo, exportHistory, setExportHistory, downloaded } = deps;
+    au, decodeChannel, decoderLimit, range, radarClock, radarUnits, osel, usedSource, versionInfo, exportHistory, setExportHistory, downloaded, subtitles } = deps;
   const { download, lastAtOrBefore } = VDRViewUtil;
   // ---- 匯出整段聲道 WAV ＋ 來源清單 ----
   // A browser can cancel a long-running automatic download after user activation expires.
@@ -186,8 +187,8 @@ function create(deps) {
     if (intervals.length > 120000) throw uiError('asrShorter');
     return intervals;
   }
-  /** Decodes the range of each channel to a WAV with its alignment and manifest, and hands all of them to `deliver` at once.
-   * spare: a channel without sound there or with a damaged file is left out and handed over with its error; with none left it is an error as well. */
+  /** Decodes the range of each channel to a WAV with its subtitles, alignment and manifest, and hands all of them to `deliver` at once.
+   * spare: for the results package, which has subtitles of its own: a channel without sound there or with a damaged file is left out and handed over with its error; with none left it is an error as well. */
   async function audioEntries(channels, startUTC, endUTC, enhanced, deliver, { spare = false, compact = false } = {}) {
     // The button to cancel is there while anything is being exported, the video too.
     if (exportBusy || $('exportCancel').hidden === false) throw uiError('exportBusy');
@@ -210,7 +211,7 @@ function create(deps) {
     buttons.forEach(b => { b.disabled = true; });
     try {
       // A long export may outlive a change to the displayed clock or the AIS selection.
-      const offset = ofs(), basis = ofsBasis(), snapshots = compact ? [] : channels.map(ch => manifest(ch, startUTC, endUTC)), entries = [], alignments = [], receipts = [], missing = [];
+      const offset = ofs(), basis = ofsBasis(), snapshots = compact ? [] : channels.map(ch => manifest(ch, startUTC, endUTC)), words = compact || spare ? [] : channels.map(ch => subtitles(ch, startUTC, endUTC)), entries = [], alignments = [], receipts = [], missing = [];
       /** The sound file of one channel with its alignment and manifest. */
       const decodeOne = async (/** @type {number} */ index) => {
         const ch = channels[index], job = { store: /** @type {any} */ (null), wav: /** @type {any} */ (null) };
@@ -284,7 +285,7 @@ function create(deps) {
             sources: c.sources, decoder_records: c.decoder, gaps_s: actual.gaps, overlaps_s: actual.overlaps, rejected_files: c.qa.bad,
             covered_samples: actual.covered_samples, zero_filled_samples: actual.zero_filled_samples, verified_blocks: actual.verified_blocks,
             processing, output_wav_sha256: hash, decoded_samples: total, indexed_only: c.qa.indexedOnly, pending_records: c.qa.pending_records, cache_verification: store.stats() };
-          return { alignment, receipt, files: [{ name: base + '.wav', data: blob }, { name: base + tr('fileAlignment'), data: JSON.stringify(alignment, null, 2) }, { name: base + tr('fileManifest'), data: JSON.stringify(receipt, null, 2) }] };
+          return { alignment, receipt, files: [{ name: base + '.wav', data: blob }, ...(words[index] ? [{ name: base + '.srt', data: '\uFEFF' + words[index] }] : []), { name: base + tr('fileAlignment'), data: JSON.stringify(alignment, null, 2) }, { name: base + tr('fileManifest'), data: JSON.stringify(receipt, null, 2) }] };
         } finally {
           if (running.delete(job)) { job.wav?.close(); job.store?.destroy(); }
         }

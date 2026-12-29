@@ -184,7 +184,10 @@ function create({ $, rec, write, say, named, sound, time, work }) {
     } catch (e) { say(() => e.uiKey === 'exportCancelled' ? errorText(e) : tr('clipFailed', { message: errorText(e) })); }
   }
 
-  return { downloaded, clip, refreshLanguage() { if (dialog.open) previewHandoff(); } };
+  return { downloaded, clip,
+    /** The subtitles of a channel for the sound of a part of the period, in seconds of it. @param {string} ch @param {number} from @param {number} to */
+    subtitles(ch, from, to) { work.finish(); return texts.srt(ch, [from, to]); },
+    refreshLanguage() { if (dialog.open) previewHandoff(); } };
 }
 
 const api = { create };

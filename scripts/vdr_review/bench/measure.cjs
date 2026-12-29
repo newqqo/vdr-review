@@ -267,7 +267,7 @@ function makeExport(minutes){
     "const text=(id,key,params)=>progress.push([id,key,params]),clearArchive=()=>{},saveExtra=()=>{};",
     "const uiError=(key,params)=>Object.assign(Error(key),{uiKey:key,params}),tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS;",
     "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
-    "let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list};",
+    "let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list},subtitles=()=>'';",
     section('function screenSelection(', 'async function bundleEntries('),
     "return audioEntries;"
   ].join('\n'));

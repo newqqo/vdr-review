@@ -46,8 +46,6 @@ function stateRows(long, columns, height) {
 }
 /** The smallest radius that holds a distance. @param {number} miles */
 const radiusFor = miles => RADII.find(r => r >= miles) || RADII[RADII.length - 1];
-/** A line is on the page when it is heard in the chosen piece; the padding of a neighbour does not count. @param {{ start: number, end: number }} c @param {number} from @param {number} to */
-const within = (c, from, to) => Math.min(c.end, to) - Math.max(c.start, from) > Math.min(.2, (c.end - c.start) / 2);
 /** The lines in view at a time, oldest first. @param {{ from: number, to: number, who: string, text: string, rows: string[] | null }[]} lines @param {number} t */
 const linesAt = (lines, t) => lines.filter(l => l.from <= t && l.to + STAY > t);
 /**
@@ -156,8 +154,8 @@ function create(deps) {
   function painter(ctx, heard, from, to, zero, shown) {
     const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
-    const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && within(c, from, to))
-      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c), rows: /** @type {string[] | null} */ (null) }))).sort((a, b) => a.from - b.from);
+    const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && ReviewState.inPiece(c, from, to).heard)
+      .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c, true), rows: /** @type {string[] | null} */ (null) }))).sort((a, b) => a.from - b.from);
     const words = lines.some(l => l.who) ? 400 : 160;  // where the words start: after the time and, when there is one, the speaker
     const band = lines.length ? 236 : 0, start = queryMs(zero + from), end = queryMs(zero + to), plotted = ownReports.some(r => r.t >= start - ownAge && r.t <= end && !(r.lost <= start));
     const beside = units.length || plotted, area = { x: PAD, y: HEAD + 12, w: WIDTH - 2 * PAD - (beside ? SIDE + PAD : 0), h: HEIGHT - HEAD - FOOT - band - 20 };

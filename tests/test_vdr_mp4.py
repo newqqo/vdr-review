@@ -53,11 +53,16 @@ def test_what_is_encoded_goes_into_blobs_and_is_not_copied_for_the_file():
 
 
 def test_only_lines_heard_in_the_piece_are_on_the_page():
-    code = "const s=require('fs').readFileSync(process.argv[1],'utf8'),f=eval(/const within = ([^;]+);/.exec(s)[1]),c=(start,end)=>f({start,end},10,20);" \
-        "console.log(JSON.stringify([c(8,10.05),c(9,10.5),c(12,13),c(19.9,22),c(19.5,22),c(9.9,10.1),c(21,22),c(15,15)]))"
-    out = subprocess.run([NODE, "-e", code, str(CASES.parents[1] / "scripts" / "vdr_review" / "src" / "export_video.js")], check=True, capture_output=True, text=True, encoding="utf-8")
-    # The padding of a line before or after the piece does not bring it in.
-    assert json.loads(out.stdout) == [False, True, True, False, True, False, False, False]
+    r = case("piece")
+    # The room around the words of a line before or after the piece does not bring it in, and is not missed either.
+    assert [heard for heard, _ in r["lines"]] == [False, True, True, False, True, False, False, False]
+    assert [cut for heard, cut in r["lines"] if heard] == [True, False, True] and r["room"] == [[True, False], [True, False], [True, True]]
+
+
+def test_the_video_says_which_line_is_a_readback():
+    subtitles, video = case("marks")
+    assert subtitles == ["", "", "", "〔起訖待確認〕〔聽不清楚〕"]
+    assert video == ["", "〔覆誦〕", "〔覆誦〕", "〔起訖待確認〕〔聽不清楚〕〔覆誦〕"]
 
 
 def test_a_short_video_shows_the_ships_by_the_last_position_before_it():

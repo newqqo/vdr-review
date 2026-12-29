@@ -6,9 +6,9 @@ const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'),
 
 const BUTTONS = ['exportRange', 'exportWhole', 'exportAsr', 'exBundle', 'packNow', 'exportVideo'];
 
-/** Exports `seconds` of the channels; `silent` has no recording there, `damaged` a file that cannot be read, `spare` leaves such a channel out, `fails` breaks the delivery, `offset` corrects the clock, `at` is where it begins (ms); `decoders` is how many the page has, `slow` the ms a channel takes for each minute, `cancel` the ms until that button is pressed; `press` names the buttons to press instead. */
-async function run(channels, { seconds = 3, silent = '', damaged = '', spare = false, compact = false, fails = false, offset = 0, at = 0, video = false, decoders = 4, slow = {}, cancel = 0, press = null } = {}) {
-  const said = [], delivered = [], busy = [], saved = [], told = [], stores = { made: 0, closed: 0 }, elements = {};
+/** Exports `seconds` of the channels; `silent` has no recording there, `damaged` a file that cannot be read, `spare` leaves such a channel out, `fails` breaks the delivery, `offset` corrects the clock, `at` is where it begins (ms); `decoders` is how many the page has, `slow` the ms a channel takes for each minute, `cancel` the ms until that button is pressed; `press` names the buttons to press instead; `words` is what is said on a channel there. */
+async function run(channels, { seconds = 3, silent = '', damaged = '', spare = false, compact = false, fails = false, offset = 0, at = 0, video = false, decoders = 4, slow = {}, cancel = 0, press = null, words = {} } = {}) {
+  const said = [], asked = [], delivered = [], busy = [], saved = [], told = [], stores = { made: 0, closed: 0 }, elements = {};
   let history = ['before'], error = null, most = 0;
   // While a video is being made its button to cancel is there, with its own action.
   if (video) elements.exportCancel = { disabled: false, hidden: false, onclick: 'video' };
@@ -22,6 +22,7 @@ async function run(channels, { seconds = 3, silent = '', damaged = '', spare = f
     exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
     range: { channels: () => channels, times: () => [start + at, start + at + seconds * 1000] }, html: (id, get) => said.push(get()), esc: x => x, errorText: e => e.uiKey || e.message,
     downloadArchive: name => { if (fails) throw new Error('synthetic disk failure'); saved.push(name); }, downloaded: name => told.push(name),
+    subtitles: (ch, from, to) => { asked.push([ch, from - start, to - start, stores.made]); return words[ch]; },
     VDRStream: { createStore: ({ audio, collectEnvelopes }) => {
       const ch = Object.keys(audio)[0], rate = rates[ch]; stores.made++; most = Math.max(most, stores.made - stores.closed);
       let covered = 0;
@@ -54,9 +55,9 @@ async function run(channels, { seconds = 3, silent = '', damaged = '', spare = f
   // What was still being decoded must not begin another channel or say anything once the export is over.
   const after = [stores.made, said.length];
   if (cancel || Object.keys(slow).length) await new Promise(done => setTimeout(done, 60));
-  const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : JSON.parse(e.data).channel]));
+  const files = await Promise.all((delivered[0] || []).map(async e => [e.name, e.name.endsWith('.wav') ? e.data.size : e.name.endsWith('.srt') ? e.data : JSON.parse(e.data).channel]));
   const facts = (delivered[0] || []).filter(e => e.name.endsWith('fileAlignment')).map(e => JSON.parse(e.data)).map(a => [a.source_start_utc, a.source_end_utc, a.corrected_start_utc]);
-  return { files, facts, given, times: delivered.length, busy, error, said, stores, most, quiet: after[0] === stores.made && after[1] === said.length, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
+  return { files, facts, given, asked, times: delivered.length, busy, error, said, stores, most, quiet: after[0] === stores.made && after[1] === said.length, history: history.map(h => h.channel || h), free: Object.values(elements).every(e => !e.disabled), ...(video ? { cancel: elements.exportCancel } : {}) };
 }
 const cases = {
   transcription: () => run(['A1', 'A3', 'A2'], { seconds: 10, compact: true, silent: 'A3' }),
@@ -65,6 +66,8 @@ const cases = {
   unreadable: () => run(['A1', 'A2'], { seconds: 10, compact: true, damaged: 'A2' }),
   stopAnalysis: () => run(['A1', 'A2'], { seconds: 10, compact: true, slow: { A1: 45 }, cancel: 10, decoders: 1 }),
   several: () => run(['A1', 'A2']),
+  /** Lines on one of the channels, from a later moment on; the copy for transcription and the results package go without them. */
+  words: () => Promise.all([{ at: 500, offset: 37.25 }, { seconds: 10, compact: true }, { spare: true }].map(more => run(['A1', 'A2'], { words: { A2: 'WORDS' }, ...more }))),
   one: () => run(['A2']),
   corrected: () => run(['A2'], { offset: 37.25 }),
   /** From a fraction of a millisecond, as the first record of a recording can begin. */

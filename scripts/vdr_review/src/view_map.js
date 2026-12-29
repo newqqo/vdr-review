@@ -717,7 +717,9 @@ function create(deps) {
     g.resetTransform(); legend.draw();
     // From here on the map may move: all that depends on it has been drawn or noted.
     const { navState, interpolated } = $('map').dataset, title = VDRI18n.t('layout.map'), time = fmtDT(queryMs(t));
-    const state = navState !== 'position' ? tr('map.missingNow') : interpolated === 'true' ? tr('map.savedBetween') : '';
+    // The picture is looked at without the page: it says itself when it shows no other ships because there are none in the recording or because they are switched off.
+    const none = !Object.keys(aisSources.vdr).length && !Object.keys(aisSources.gatehouse).length;
+    const state = [navState !== 'position' ? tr('map.missingNow') : interpolated === 'true' ? tr('map.savedBetween') : '', none ? tr('map.noAis') : map.hasLayer(targets) ? '' : tr('map.savedHidden')].filter(Boolean).join(' · ');
     const images = await Promise.all(tiles.map(async tile => ({ ...tile, image: tile.failed ? null : await tileAgain(tile.src) }))), lost = images.filter(tile => !tile.image).length;
     onMap(); VDRMapPicture.ground(g, size, images); g.resetTransform();
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, picture.width, picture.height);

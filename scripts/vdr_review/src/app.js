@@ -899,6 +899,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   /** @param {string} name @param {string} [key] */
   const downloaded = (name, key) => editor?.downloaded(name, key);
   const { downloadArchive, bundleEntries, bundleFits, exportClip } = VDRExportWav.create({ ...view, au, decodeChannel, decoderLimit: workerLimit, range: exportRange, downloaded,
+    subtitles: (ch, start, end) => editor?.subtitles(ch, (start - W0) / 1000, (end - W0) / 1000),
     radarClock, radarUnits: radar.units, osel, usedSource, versionInfo,
     exportHistory: () => exportHistory, setExportHistory: list => { exportHistory = list; } });
 
