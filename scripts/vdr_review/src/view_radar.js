@@ -437,9 +437,33 @@ function wrapText(text, width, measure) {
   if (line.trim()) out.push(line.trimEnd());
   return out;
 }
-/** A picture as a PNG with a strip under it that says what it is; null where the browser cannot make one. The curves are saved the same way (view_plot.js). */
-function captioned(picture, w, h, lines) {
-  const size = Math.max(13, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8), font = size + 'px system-ui, "Microsoft JhengHei", sans-serif';
+/**
+ * What is drawn in a saved picture, in rows above it, as wide as the picture. The rows are laid out first, as setting the size of a canvas clears it.
+ * @param {CanvasRenderingContext2D} g @param {number} width @param {number} ratio pixels of the picture to one of the page
+ * @param {{ name: string, color: string, dash?: number[], sign?: (x: number, y: number) => void }[]} items a line in the colour, or a sign of its own around a place
+ */
+function legend(g, width, ratio, items) {
+  const font = 13 * ratio + 'px sans-serif', first = 8 * ratio;
+  let pen = first, row = 0;
+  g.font = font;
+  const keys = items.map(item => {
+    const wide = g.measureText(item.name).width + 38 * ratio;
+    if (pen > first && pen + wide > width) { pen = first; row++; }
+    pen += wide;
+    return { ...item, x: pen - wide, y: (row * 18 + 14) * ratio };
+  });
+  return { height: (row * 18 + 24) * ratio, draw() {
+    g.font = font; g.lineWidth = 3 * ratio;
+    for (const { name, color, dash = [], sign, x, y } of keys) {
+      if (sign) sign(x + 9 * ratio, y);
+      else { g.strokeStyle = color; g.setLineDash(dash.map(d => d * ratio)); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18 * ratio, y); g.stroke(); }
+      g.fillStyle = '#132f43'; g.fillText(name, x + 23 * ratio, y + 4.5 * ratio);
+    }
+  } };
+}
+/** A picture as a PNG with a strip under it that says what it is, its letters no smaller than `least`; null where the browser cannot make one. The curves (view_plot.js) and the map (view_map.js) are saved the same way. */
+function captioned(picture, w, h, lines, least = 13) {
+  const size = Math.max(least, Math.round(Math.max(w, 640) / 64)), pad = Math.round(size * 0.8), font = size + 'px system-ui, "Microsoft JhengHei", sans-serif';
   const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
   ctx.font = font;
   const rows = lines.flatMap(line => wrapText(line, w - 2 * pad, text => ctx.measureText(text).width));
@@ -450,5 +474,5 @@ function captioned(picture, w, h, lines) {
   rows.forEach((text, i) => ctx.fillText(text, pad, h + pad + (i + 0.5) * size * 1.5));
   return new Promise(done => canvas.toBlob(done, 'image/png'));
 }
-return { create, createCache, neighbours, columnsFor, wrapText, captioned };
+return { create, createCache, neighbours, columnsFor, wrapText, legend, captioned };
 })();

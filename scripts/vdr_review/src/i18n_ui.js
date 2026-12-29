@@ -251,6 +251,7 @@ const rows={
  'map.trail':['船影（秒）','Trail (s)','船影（秒）','船影（秒）'],
  'map.trailHint':['船影：過去 10 分鐘內每隔幾秒畫一次本船船形（需本船尺寸）','Trail: own-vessel outlines every few seconds over the last 10 minutes (needs own dimensions)','船影：直近 10 分間、数秒ごとに自船の船形を表示（自船寸法が必要）','船影：过去 10 分钟内每隔几秒画一次本船船形（需本船尺寸）'],
  'map.charts':['海圖','Charts','海図','海图'],
+ 'map.save':['存圖','Save picture','画像を保存','存图'],
  'ui.markNow':['記下此刻','Mark','時刻メモ','记下此刻'],
  'ui.eventExample':['08:40:00 俥鐘 STOP（印表時間，未校時）\n08:43:00 報告：接觸','08:40:00 Telegraph STOP (printed time, uncalibrated)\n08:43:00 Report: contact','08:40:00 テレグラフ STOP（印字時刻、未補正）\n08:43:00 報告：接触','08:40:00 车钟 STOP（打印时间，未校时）\n08:43:00 报告：接触'],
  'ui.saveHint':['儲存到案件主檔（Ctrl+S）','Save to the case file (Ctrl+S)','案件ファイルに保存（Ctrl+S）','保存到案件主文件（Ctrl+S）'],

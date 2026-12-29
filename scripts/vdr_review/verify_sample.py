@@ -115,6 +115,7 @@ def verify(browser, html: Path, folder: Path) -> dict:
         result["video"] = check_video(page, t0)
         result["search"] = check_event_search(page)
         result["measure"] = check_measure(page)
+        result["map_picture"] = check_map_picture(page, t0)
         result["copied"] = check_copied_table(page)
         result["clip"] = check_clip(page)
         result["steady"] = check_steady(page, t0)
@@ -247,6 +248,99 @@ def check_measure(page) -> dict:
     page.locator("#radarClose").click()
     page.wait_for_function("document.querySelector('#radarMeasure').getAttribute('aria-pressed') === 'false'")
     return {"map": on_map, "screen": on_screen}
+
+
+# What the edge of the map cuts off is not counted.
+ON_MAP_JS = """() => { const m = document.querySelector('#map').getBoundingClientRect();
+  return Object.fromEntries(['.ownship-pin', '.other-pin', '.ais-pin', '.ais-station'].map(q => [q, [...document.querySelectorAll(q)].filter(e => {
+    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x > m.left + 12 && x < m.right - 12 && y > m.top + 12 && y < m.bottom - 12; }).length])); }"""
+# The first and the last row of the map in the saved picture, and how much of it has each colour; the legend and the strip are white at the edge.
+SAVED_MAP_JS = """async data => { const image = new Image(); image.src = 'data:image/png;base64,' + data; await image.decode();
+  const c = document.createElement('canvas'), w = c.width = image.naturalWidth, h = c.height = image.naturalHeight, g = c.getContext('2d'); g.drawImage(image, 0, 0);
+  const px = g.getImageData(0, 0, w, h).data, colour = i => px[i] << 16 | px[i + 1] << 8 | px[i + 2], seen = new Map(), rows = [];
+  for (let y = 0; y < h; y++) if (colour(4 * (y * w + 1)) !== 0xffffff) rows.push(y);
+  for (let i = 4 * rows[0] * w; i < 4 * (rows.at(-1) + 1) * w; i += 4) seen.set(colour(i), (seen.get(colour(i)) || 0) + 1);
+  return {width: w, height: h, from: rows[0], to: rows.at(-1) + 1, colours: Object.fromEntries([...seen].map(([k, n]) => ['#' + k.toString(16).padStart(6, '0'), n]))}; }"""
+
+
+def check_map_picture(page, t0: int) -> dict:
+    """The map saved as it is shown: the ships, the basemap with its source, and a legend of what is in view; the same by night. Basemap tiles that are missing on the screen or cannot be had again are left out, and that is said."""
+    tile, refused = SAMPLE.Canvas(256, 256, (10, 120, 200)).png(), []  # refused: [1] every tile, [2] every second column
+    page.route("https://wmts.nlsc.gov.tw/**", lambda route: route.abort() if refused and int(route.request.url.rsplit("/", 1)[1]) % refused[0] == 0 else route.fulfill(
+        status=200, body=tile, headers={"content-type": "image/png", "access-control-allow-origin": "*"}))
+    vessel, name = str(SAMPLE.TARGETS[0][0]), SAMPLE.TARGETS[0][1]
+    choose, before = "(e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }", page.locator("#other").input_value()
+    seek(page, t0 + 60_000)
+    page.locator("#other").evaluate(choose, vessel)
+    page.locator("#follow").check()
+    zoom = "z => __vdrReview.map.setZoom(z, {animate: false})"
+    base = """name => { const l = [...document.querySelectorAll('.leaflet-control-layers-base label')].find(x => x.textContent.trim() === name); l.querySelector('input').click(); }"""
+    page.evaluate(zoom, 13)
+    page.evaluate("""() => { const real = CanvasRenderingContext2D.prototype.fillText; window.__written = [];
+      window.__unwatch = () => { CanvasRenderingContext2D.prototype.fillText = real; };
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...at) { __written.push(text); return real.call(this, text, ...at); }; }""")
+
+    def save() -> tuple:
+        page.evaluate("__written.length = 0")
+        with page.expect_download() as download:
+            page.locator("#mapSave").click()
+        assert re.fullmatch(r".+_AIS_與航跡_20300101-160100\.png", download.value.suggested_filename), download.value.suggested_filename
+        said = page.locator("#mapSaved").inner_text()
+        assert said.startswith("已下載 " + download.value.suggested_filename), said
+        return Path(download.value.path()).read_bytes(), page.evaluate("__written"), said
+
+    refused.append(2)
+    page.evaluate(base, "國土電子地圖（只涵蓋臺灣）")
+    page.wait_for_function("() => { const t = [...document.querySelectorAll('#map .leaflet-tile')]; return t.length > 1 && t.every(x => x.complete); }")
+    refused.clear()
+    written, said = save()[1:]
+    assert all("部分底圖未載入" in words for words in (said, "".join(written))) and "國土測繪中心" in "".join(written), (said, written)
+    page.evaluate(base, "國土正射影像（只涵蓋臺灣）")
+    page.wait_for_function("() => { const t = [...document.querySelectorAll('#map .leaflet-tile')]; return t.length > 0 && t.every(x => x.classList.contains('leaflet-tile-loaded')); }")
+    there = page.evaluate(ON_MAP_JS)
+    assert all(there.values()), there
+    refused.append(1)
+    bare, written, said = save()
+    assert "底圖未載入" in said and "國土測繪中心" not in "".join(written), (said, written)
+    refused.clear()
+    picture, written, said = save()
+    assert "底圖" not in said and "國土測繪中心" in "".join(written), (said, written)
+    for words in ("本船", f"對方船 {name} · VDR AIS", "AIS 目標（最後報位）", "航標與岸台", name):
+        assert words in written, (words, written)
+    assert "2030-01-0116:01:00(UTC+8)" in "".join(written).replace(" ", "") and any(re.fullmatch(r"[\d.]+ NM", words) for words in written), written
+    shown, without = (page.evaluate(SAVED_MAP_JS, base64.b64encode(data).decode()) for data in (picture, bare))
+    size = page.evaluate("() => { const s = __vdrReview.map.getSize(); return [s.x, s.y]; }")
+    for drawn in (shown, without):
+        assert [drawn["width"], drawn["to"] - drawn["from"]] == [2 * size[0], 2 * size[1]] and 48 <= drawn["from"] < drawn["to"] < drawn["height"] - 60, (drawn["width"], drawn["from"], drawn["to"], drawn["height"], size)
+        for ink in ("#007c80", "#c25e00", "#334155", "#86198f"):  # own ship, the other, the targets, the buoy
+            assert drawn["colours"].get(ink, 0) > 20, (ink, drawn["colours"].get(ink))
+    area = 4 * size[0] * size[1]
+    assert shown["colours"].get("#0a78c8", 0) > area / 2 and "#dfeef3" not in shown["colours"], shown["colours"].get("#0a78c8")
+    assert without["colours"].get("#dfeef3", 0) > area / 2 and "#0a78c8" not in without["colours"], without["colours"].get("#dfeef3")
+    page.locator("#nightMode").click()
+    assert save()[0] == picture, "the colours of the day at night too"
+    page.locator("#nightMode").click()
+    # Close in, the other ship is off the map: the legend does not name it. The reading of the ruler is saved with its line, the hint without one is not.
+    page.evaluate(zoom, 18)
+    box = page.locator("#map").bounding_box()
+    spot = box["x"] + 0.4 * box["width"], box["y"] + 0.75 * box["height"]  # clear of the button that shows where the other ship is
+    page.locator("#mapMeasure").click()
+    page.mouse.move(*spot)
+    hint = page.locator(".measure-label").inner_text()
+    written = save()[1]
+    assert "本船" in written and not any(name in words for words in written) and hint not in written, (hint, written)
+    page.mouse.click(*spot)
+    page.mouse.click(spot[0] + 60, spot[1])
+    reading = page.locator(".measure-label").inner_text().split("\n")
+    written = save()[1]
+    assert len(reading) == 2 and all(line in written for line in reading), (reading, written)
+    page.locator("#mapMeasure").click()
+    page.evaluate(base, "不載入底圖（不連網）")
+    page.evaluate("__unwatch()")
+    page.evaluate(zoom, 15)
+    page.locator("#other").evaluate(choose, before)
+    page.unroute("https://wmts.nlsc.gov.tw/**")
+    return {"size": [shown["width"], shown["height"]], "on_map": there, "legend": shown["from"]}
 
 
 VECTORS_JS = """() => { const m = __vdrReview.map, out = {own: [], other: [], targets: []}, kind = {'#10242f': 'own', '#e07b00': 'other', '#33434c': 'targets'};
