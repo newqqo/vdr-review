@@ -150,6 +150,18 @@ const cases = {
     const fixed = port => every((s, v) => rec(s, port, `IIRSA,${v.toFixed(1)},A,,V`), [0, 400, 0]), of = records => M.busy(lanes(records, 0, 600), 0, 600e3).map(p => [p.from / 1000, p.rudder]);
     return [of(helm('c4')), of([...fixed('c2'), ...helm('c4')]), of([...helm('c2'), ...fixed('c4')])];
   },
+  // At sea the autopilot corrects all the time; then the ship is steered by hand. Only what was steered by hand counts, as far as the recording says who steered.
+  autopilot() {
+    const htd = (mode, override = 'V', port = 'd6', talker = 'AG') => (s) => rec(s, port, `${talker}HTD,${override},,,${mode},N,,,,,90.0,,,T,A,A,,90.0`);
+    const swings = (from, count, gap) => Array.from({ length: count }, (_, i) => every(rsa, [from + i * gap, from + (i + .5) * gap, 12], [from + (i + .5) * gap, from + (i + 1) * gap, 0])).flat();
+    const sea = swings(0, 15, 40), hand = swings(1200, 4, 60), helm = [...sea, ...hand];
+    const of = (...modes) => { const records = [...helm, ...modes.flat()].sort((a, b) => a.t - b.t), V1 = V.conningSeries(records).values;
+      return M.busy(T.lanes(V1, 0, 1800e3, names), 0, 1800e3, V1.steer).map(p => [p.from / 1000, p.rudder]); };
+    const said = (make, from, to) => Array.from({ length: to - from }, (_, i) => make(from + i));
+    return { silent: of([]), hand: of(said(htd('S'), 0, 1200), said(htd('M'), 1200, 1800)), track: of(said(htd('T'), 0, 1200), said(htd('M'), 1200, 1800)),
+      override: of(said(htd('S'), 0, 1200), said(htd('S', 'A'), 1200, 1800)), rudder: of(said(htd('R'), 0, 1800)), always: of(said(htd('H'), 0, 1800)),
+      two: of(said(htd('S'), 0, 1800), said(htd('M', 'V', 'd7'), 0, 1800)), stopped: of(said(htd('S'), 0, 300)), blank: of(said(htd('S'), 0, 300), said(htd(''), 300, 1800)) };
+  },
   // Two places in turn: every lever keeps its own moves.
   turns() {
     return find(Array.from({ length: 300 }, (_, s) => rec(s, 'd2', `IIETL,,O,${s % 2 ? '00' : s < 200 ? '04' : '03'},20,${s % 2 ? 'C' : 'B'},0`)), 0, 300);
@@ -187,11 +199,14 @@ const cases = {
     const helm = every(rsa, [0, 40, 5], [40, 60, 22], [60, 80, 0], [80, 100, -25], [100, 120, 0]);
     const twin = [...every((s, v) => rpm(s, v, 1), [0, 100, 90], [100, 140, 40], [140, 200, 90]), ...every((s, v) => rpm(s, v, 2), [0, 100, 90], [100, 140, 45], [140, 300, 90], [300, 330, 20])];
     const order = every((s, v) => rec(s, 'd4', `AGROR,${v.toFixed(1)},A,,V,B`), [0, 120, 30]);
+    // Eased to 5 degrees and back is one place; over to the other side for a moment and back is two, also when only one side is looked for.
+    const eased = every(rsa, [0, 20, -22], [20, 25, -5], [25, 45, -24], [45, 200, 0]), swung = every(rsa, [0, 20, -22], [20, 22, -5], [22, 24, 6], [24, 26, -5], [26, 45, -24], [45, 200, 0]);
     const of = (records, key, side, number, from = 0) => { const all = lanes(records, from, 400), lane = all.find(l => l.key === key);
       return M.meeting(lane, side, number, from * 1000, 400e3).map(h => [h.t / 1000, h.to / 1000, lane.text(h.peak), h.already, h.who.map(w => w())]); };
     const nav = Array.from({ length: 120 }, (_, i) => ({ utc: i, sog: i < 60 ? 8 : 12.5, stw: null, hdg: 90 })), speed = T.speeds(navOf(nav), 30e3, 100e3, names.tr);
     return { shallow: of(depth, 'depth', 'under', 15), deep: of(depth, 'depth', 'over', 30), late: of(depth, 'depth', 'under', 15, 100),
       stbd: of([...helm, ...order], 'rudder', 'stbd', 20), port: of(helm, 'rudder', 'port', 20), either: of(helm, 'rudder', 'either', 20).map(x => x.slice(0, 3)), none: of(helm, 'rudder', 'either', 30),
+      eased: of(eased, 'rudder', 'port', 20).map(x => x.slice(0, 3)), swung: ['port', 'either'].map(side => of(swung, 'rudder', side, 20).map(x => x.slice(0, 3))),
       ordersOnly: of(order, 'rudder', 'stbd', 20), engines: of(twin, 'rpmS', 'under', 50), sides: Object.fromEntries(lanes([...depth, ...helm], 0, 400).map(l => [l.key, M.sidesOf(l)])),
       usual: Object.fromEntries([...lanes([...depth, ...helm, ...twin], 0, 400), ...speed].map(l => [l.key, M.usual(l)])), slow: M.usual(T.speeds(navOf([{ utc: 1, stw: 3.4 }]), 0, 9e3, names.tr)[0]),
       speeds: speed.map(l => [l.key, l.title(), l.series[0].points.length, l.max]), fast: M.meeting(speed[0], 'over', 12, 30e3, 100e3).map(h => [h.t / 1000, h.to / 1000, h.peak]) };

@@ -335,9 +335,9 @@ const cases = {
   },
   /** On which side of the own ship a vessel lies, by the angle from her bow, with a heading over north; the same place in the table of the whole period; and without a heading. */
   sides() {
-    const own = each(1, 600, s => spot(s, 0, 0)), angles = [0, 22, 23, 67, 68, 90, 113, 157, 158, 180, 203, 270, 337, 338, 359];
+    const own = each(1, 600, s => spot(s, 0, 0)), angles = [0, 22, 23, 67, 68, 90, 113, 157, 158, 180, 181, 202, 203, 270, 337, 338, 359];
     const tracks = Object.fromEntries(angles.map((a, i) => { const to = (350 + a) * Math.PI / 180; return [i + 1, W.windowTrack(each(10, 600, s => spot(s, 1000 * Math.cos(to), 1000 * Math.sin(to), 0, null, 0)), 0, 600000)]; }));
-    const read = heading => { const t = tab(own, tracks, { heading: () => heading }), said = () => Object.fromEntries(t.lines.map(l => [angles[l.dataset.mmsi - 1], l.cells[2].firstChild.textContent + l.cells[2].textContent])); t.tick(300); const now = said(); t.period.onclick(); return [now, said()]; };
+    const read = heading => { const t = tab(own, tracks, { heading: () => heading }), place = () => [...t.html().matchAll(/<th [^>]*data-k="(\w+)"/g)].findIndex(m => m[1] === 'side'), said = () => Object.fromEntries(t.lines.map(l => [angles[l.dataset.mmsi - 1], (c => c.firstChild.textContent + c.textContent)(l.cells[place()])])); t.tick(300); const now = said(); t.period.onclick(); return [now, said()]; };
     return { known: read(350), none: read(null) };
   },
   order() {

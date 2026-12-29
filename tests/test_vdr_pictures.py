@@ -50,15 +50,15 @@ def test_zoom_and_place_stay_from_picture_to_picture():
 
 def test_the_time_of_the_picture_stands_first_with_what_playback_is_past_it():
     r = case("time")
-    assert r["zh-TW"] == ["Radar 1 畫面時間 2031-04-06 07:00:08.250 · 播放位置前 16 秒 · VDR 收到時間 07:00:09 · 收到時間差 750 ms", "07:00:08 · 前 16 秒"]
-    assert r["en"] == ["Radar 1 Image time 2031-04-06 07:00:08.250 · 16 s before the playback position · VDR receive time 07:00:09 · Receive delay 750 ms", "07:00:08 · 16 s before"]
-    assert r["ja"] == ["Radar 1 画面時刻 2031-04-06 07:00:08.250 · 再生位置の 16 秒前 · VDR 受信時刻 07:00:09 · 受信時刻差 750 ms", "07:00:08 · 16 秒前"]
-    assert r["zh-CN"] == ["Radar 1 画面时间 2031-04-06 07:00:08.250 · 播放位置前 16 秒 · VDR 收到时间 07:00:09 · 收到时间差 750 ms", "07:00:08 · 前 16 秒"]
+    assert r["zh-TW"] == ["Radar 1 畫面時間 2031-04-06 07:00:08.250 · 播放位置前 16 秒 · VDR 收到時間 07:00:09 · 收到時間差 0.8 秒", "07:00:08 · 前 16 秒"]
+    assert r["en"] == ["Radar 1 Image time 2031-04-06 07:00:08.250 · 16 s before the playback position · VDR receive time 07:00:09 · Receive delay 0.8 s", "07:00:08 · 16 s before"]
+    assert r["ja"] == ["Radar 1 画面時刻 2031-04-06 07:00:08.250 · 再生位置の 16 秒前 · VDR 受信時刻 07:00:09 · 受信時刻差 0.8 秒", "07:00:08 · 16 秒前"]
+    assert r["zh-CN"] == ["Radar 1 画面时间 2031-04-06 07:00:08.250 · 播放位置前 16 秒 · VDR 收到时间 07:00:09 · 收到时间差 0.8 秒", "07:00:08 · 前 16 秒"]
     # No difference, no words about it; a narrow picture has the rest in its tooltip.
-    assert r["on"] == ["畫面時間 2031-04-06 07:00:08.250 · VDR 收到時間 07:00:09 · 收到時間差 750 ms", "07:00:08"]
+    assert r["on"] == ["畫面時間 2031-04-06 07:00:08.250 · VDR 收到時間 07:00:09 · 收到時間差 0.8 秒", "07:00:08"]
     assert r["bold"] and r["tip"] == "畫面時間 2031-04-06 07:00:08.250 · VDR 收到時間 07:00:09"
     # With the time of receipt as the clock, that is the one that stands out; and it is all there is without a picture.
-    assert r["received"] == ["VDR 收到時間 2031-04-06 07:00:09 · 播放位置前 15 秒 · 畫面時間 07:00:08.250 · 收到時間差 750 ms", "07:00:09 · 前 15 秒"]
+    assert r["received"] == ["VDR 收到時間 2031-04-06 07:00:09 · 播放位置前 15 秒 · 畫面時間 07:00:08.250 · 收到時間差 0.8 秒", "07:00:09 · 前 15 秒"]
     assert r["none"] == ["VDR 收到時間 2031-04-06 07:00:30.750 · 播放位置前 14 秒 · 沒有影像輸入（No Input）", "07:00:30 · 前 14 秒 · 沒有影像輸入（No Input）"]
     assert r["charts"] == ["VDR 收到時間 2031-04-06 07:00:02.750 · 播放位置前 37 秒 / 使用中海圖：XX1（第 3 版、更新 1） · 距這張已超過 30 秒，可能缺圖",
                            "07:00:02 · 前 37 秒 · 海圖 1 幅 · 距這張已超過 30 秒，可能缺圖"]

@@ -201,6 +201,10 @@ def test_the_curves_of_a_long_period_can_show_a_minute_on_either_side_of_the_pos
     assert r["start"] == ["00:00:00", "00:02:00", 70, 4] and r["end"] == ["02:58:00", "03:00:00", 843, 5]
     # A click on the left edge goes to the start of the part shown.
     assert r["clicked"] == 10680 and r["back"] == ["00:00", "03:00", 450, 6]
+    # The distance to the other ship has a scale for the part that is shown, too: in the last minute before they meet it is not a flat line at the foot.
+    whole, near = r["apart"]
+    assert whole[0] == ["0m", "5km", "10km", "15km", "20km"] and near[0] == ["0m", "100m", "200m", "300m"] and near[1] > 150, r["apart"]
+    assert r["unknown"] == [[], 0], "no scale and no line where the distance is not known"
 
 
 def test_the_time_of_the_accident_is_one_line_over_the_plot_and_all_lanes():
