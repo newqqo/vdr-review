@@ -359,7 +359,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         assert all(r["image"] >= 60 and (r["caption"] <= r["width"] / 2 + 1 or r["width"] < 200) and r["state"] >= r["width"] / 3 for r in rooms), rooms
         assert units[0]["caption"].startswith("雷達 1") and "SYNTHETIC X-BAND · SYN-RADAR.1" in units[0]["caption"], units[0]
         # The radar's own image time and, as FURUNO Live Player labels it, the time the VDR received the image.
-        assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250 · 前 16 秒 · 播放位置前 16 秒 · VDR 收到時間 \d\d:\d\d:25", units[0]["state"]) and "750 ms" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
+        assert re.search(r"畫面時間 \d{4}-\d\d-\d\d \d\d:\d\d:24\.250 · 前 16 秒 · 播放位置前 16 秒 · VDR 收到時間 \d\d:\d\d:25", units[0]["state"]) and "收到時間差 0.8 秒" in units[0]["state"] and "待機" not in units[0]["state"], units[0]
         assert re.search(r"VDR 收到時間 \d{4}-\d\d-\d\d \d\d:\d\d:35 · 前 5 秒 · 播放位置前 5 秒", units[1]["state"]) and "沒有影像輸入（No Input）" in units[1]["state"], units[1]
         # 37 s in: radar 1's frame from the third block (36.25 s) was taken on standby; radar 2 has a real frame.
         seek(page, t0 + 37000)

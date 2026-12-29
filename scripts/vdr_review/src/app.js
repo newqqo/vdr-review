@@ -124,18 +124,18 @@ const chKind = (ch) => {
   const info = S.cls?.channelInfo?.[ch], kind = info ? info.kind : ch[0] === 'C' ? 'VHF' : 'MIC';
   return kind === 'VHF' ? tr('channel.radio') : kind === 'MIC' && !ELSEWHERE.test(chPlaces(ch)) ? tr('channel.bridge') : '';
 };
-/** @param {string} ch @param {number} [rate] @param {boolean} [full] with the places of all inputs behind it @param {boolean} [bare] @param {string} [place] written before the inputs */
-const chLabel = (ch, rate, full = false, bare = false, place = '') => {
+/** @param {string} ch @param {number} [rate] @param {boolean} [full] with the places of all inputs behind it @param {boolean} [bare] @param {string} [where] written before the inputs */
+const chLabel = (ch, rate, full = false, bare = false, where = '') => {
   const info = S.cls?.channelInfo?.[ch], rateText = rate ? tr('channel.rate', { rate: rate / 1000 }) : '';
   const channel = [ch, bare ? '' : chKind(ch)].filter(Boolean).join(' ');
   if (info) {
     // The place comes first: the channel list is narrow and cuts off the end. "Audio 1" says no more than A1, so a place replaces it.
-    const at = bare ? '' : infoPlace(info);
+    const place = bare ? '' : infoPlace(info);
     const input = info.mixed ? tr(bare ? 'channel.mixedInputs' : 'channel.mixed', { kind: info.kind, first: info.inputs?.[0], last: info.inputs?.[info.inputs.length - 1] })
-      : at && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
-    return tr('channel.info', { channel, list: [at, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
+      : place && info.kind === 'Audio' ? '' : info.kind + ' ' + info.number;
+    return tr('channel.info', { channel, list: [place, input].filter(Boolean).join(tr('channel.sep')), rate: rateText });
   }
-  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel, kind: [place, kind].filter(Boolean).join(tr('channel.sep')), first: nums[0], last: nums[nums.length - 1], rate: rateText });
+  const nums = chInputs(ch), kind = ch[0] === 'C' ? 'VHF' : 'MIC', label = tr('channel.label', { channel, kind: [where, kind].filter(Boolean).join(tr('channel.sep')), first: nums[0], last: nums[nums.length - 1], rate: rateText });
   const places = full ? chPlaces(ch) : '';
   return places ? label + tr('channel.positions', { list: places }) : label;
 };
