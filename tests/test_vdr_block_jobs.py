@@ -1,4 +1,4 @@
-"""FURUNO blocks indexed and read by the background workers give what the page's own thread gives (block_jobs_cases.cjs)."""
+"""FURUNO blocks and HLD-B files read by the background workers give what the page's own thread gives (block_jobs_cases.cjs)."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "vdr_review"))
 import furuno_fixture as FX  # noqa: E402
+import hldb_fixture  # noqa: E402
 
 NODE, FFMPEG = shutil.which("node"), shutil.which("ffmpeg")
 CASES = Path(__file__).with_name("block_jobs_cases.cjs")
@@ -76,3 +77,12 @@ def test_a_browser_without_workers_does_the_same_itself(folders, layout):
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_a_file_that_can_no_longer_be_read_is_asked_for_once_and_named(folders, layout):
     assert case("gone", folders[layout]) == [{"key": "core.fileLost", "named": True, "reads": 1}] * 2
+
+
+def test_hldb_files_are_indexed_alike_by_the_workers(tmp_path):
+    r = case("hldb", hldb_fixture.make_export(tmp_path)["vdr"])
+    assert r["equal"] and r["jobs"] == r["files"]["audio"] + r["files"]["nmea"] and r["empty"] == 1
+    [(path, key, text)] = r["unread"]
+    assert path.endswith(r["damaged"]) and key == "core.hldb.ogg" and path in text
+    name, error = r["lost"]
+    assert error["key"] == "core.fileLost" and name in error["text"]

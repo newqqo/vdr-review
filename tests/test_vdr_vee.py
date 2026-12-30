@@ -86,6 +86,12 @@ def test_channel_frames_are_the_channels_own_stream(made):
     assert r == {f"A{ch}": hashlib.sha256(s[:frames]).hexdigest() for ch, s in made["streams"].items()}
 
 
+def test_adjacent_serial_sections_share_verification_only_within_the_same_read(made):
+    r = node("serialReads", P=made["file"])
+    assert (r["all"], r["middle"], r["gap"]) == (10, 2, 3)
+    assert r["errors"] == ["core.stream.hashMismatch"] * 2
+
+
 def test_nmea_sentences_take_the_time_of_the_record_holding_their_end(made):
     p2, p3 = made["periods"][2], made["periods"][3]
     r = node("serial", P=made["file"])
@@ -575,7 +581,7 @@ def test_charts_of_a_moment_are_the_last_of_that_source_and_the_records_are_orde
 def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
     r = node("cache",
              P=made["file"])
-    assert r == {"reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
+    assert r == {"pictures": [0, 40, True], "reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
 
 
 def test_a_period_goes_on_from_the_one_written_before_it_also_after_the_clock_was_set(made):

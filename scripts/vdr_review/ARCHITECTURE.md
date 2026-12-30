@@ -31,7 +31,7 @@ English version below.
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。 |
 | | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
-| | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對與 FURUNO 區塊的索引和讀取，各在自己的 Worker 執行。 |
+| | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對、FURUNO 區塊的索引和讀取與 HLD-B 檔的索引，各在自己的 Worker 執行。 |
 | | `jobs.js` | 主執行緒從這裡派發音訊、畫面與驗證工作。音訊池與畫面解碼器跟著頁面，驗證用的工作池在每次掃描後關閉。`mix` 將背景工作傳回的音訊緩衝區包成 `Int16Array`，播放器以樣本數計算播放長度和 WAV 檔頭。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、頻譜轉換、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
@@ -115,7 +115,7 @@ English version below.
 - 各語的一頁速查與完整手冊共用一份 `GUIDE*.md`，`manual.py` 加上對應的 `FORMATS*.md` 附錄。繁中、英文、日文與簡中分別產生 `manual.html`、`manual.en.html`、`manual.ja.html`、`manual.zh-CN.html`，網址末尾加 `#quick` 可直接開啟一頁速查。
 - `build.py` 以 `MANUAL` 常數內嵌離線手冊，右上角「手冊」用 Blob URL 開啟，無須執行腳本或載入外部資源。`--site` 另寫出網站版、改好連結的 Markdown 版與 `llms.txt`。
 - `MAIN_MODULES` 是主頁面模組的順序：被用到的模組在前，`app.js` 最後。畫面模組放在 `layout.js` 之後、`app.js` 之前。
-- Worker 也要用的模組各有自己的 `<script data-module="檔名">`；只有 Worker 用的（例 `g726.js`、`h264.js`）型別是 `text/plain`，頁面本身不執行。`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC` 只是大綱，`{{檔名}}` 代表那個模組的內容；`workers.js` 的 `source()` 從頁面取出內容填入，再用 Blob URL 啟動。在 Node 裡讀建好的頁面用 `bench/page.cjs`。`furuno.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
+- Worker 也要用的模組各有自己的 `<script data-module="檔名">`；只有 Worker 用的（例 `g726.js`、`h264.js`）型別是 `text/plain`，頁面本身不執行。`WORKER_SRC`（`WORKER_BOOT`、各解碼器 `WORKER_CODECS`、`worker.js`）、`HLV_WORKER_SRC`（`h264.js`、`hlv_worker.js`）、`INTEGRITY_WORKER_SRC` 只是大綱，`{{檔名}}` 代表那個模組的內容；`workers.js` 的 `source()` 從頁面取出內容填入，再用 Blob URL 啟動。在 Node 裡讀建好的頁面用 `bench/page.cjs`。`furuno.js` 與 `hldb.js` 的 `JOBS` 是可以交給 Worker 的逐檔工作；Worker 不能用時由主執行緒做同一件事，結果與錯誤相同（`tests/test_vdr_block_jobs.py`）。
 - `BUILD_INFO` 寫在最前面：版本（`VERSION`）、commit、所有原始檔的摘要（`source_digest`）與 commit 時間。同一個 commit 重建會得到位元組相同的檔案；建置後會讀回核對。
 
 ## 測試
@@ -293,9 +293,9 @@ Views are created in the same order as before the split, so event listeners are 
   runs (such as `g726.js`, `h264.js`) is of the type `text/plain`, which the page does not run. `WORKER_SRC`
   (`WORKER_BOOT`, the decoders in `WORKER_CODECS`, `worker.js`), `HLV_WORKER_SRC` and `INTEGRITY_WORKER_SRC` are only
   outlines, in which `{{name.js}}` stands for the text of a module: `source()` in `workers.js` fills it in from the page,
-  and the worker is started from a Blob URL. `bench/page.cjs` reads a built page in Node. `JOBS` in `furuno.js` is the
-  per-file work that a worker may do; without workers the page does the same itself, with the same results and errors
-  (`tests/test_vdr_block_jobs.py`).
+  and the worker is started from a Blob URL. `bench/page.cjs` reads a built page in Node. `JOBS` in `furuno.js` and
+  `hldb.js` is the per-file work that a worker may do; without workers the page does the same itself, with the same
+  results and errors (`tests/test_vdr_block_jobs.py`).
 - `BUILD_INFO` comes first: version (`VERSION`), commit, a digest of all sources and the commit time. Rebuilding a
   commit gives byte-identical files, and every build reads its output back to check it.
 

@@ -1,5 +1,5 @@
 'use strict';
-// Fixed Node entry point for test_vdr_block_jobs.py: node block_jobs_cases.cjs <case> <folder of a synthetic FURUNO export>.
+// Fixed Node entry point for test_vdr_block_jobs.py: node block_jobs_cases.cjs <case> <folder of a synthetic FURUNO or HLD-B export>.
 // The jobs run in the worker code of the page (integrity_worker.js) and must give what the page's own thread gives.
 const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto'), { Worker: Thread } = require('node:worker_threads');
 const SRC = path.resolve(__dirname, '../scripts/vdr_review/src') + path.sep;
@@ -31,7 +31,7 @@ class Counted extends Blob {
   constructor(parts, gone) { super(parts, { type: gone ? 'lost' : '' }); this.gone = gone; this.reads = 0; }
   async arrayBuffer() { this.reads++; if (this.gone) throw Object.assign(Error('The browser says so in English.'), { name: 'NotReadableError' }); return super.arrayBuffer(); }
 }
-const entries = (change = {}) => fs.readdirSync(folder).sort().map(n => {
+const entries = (change = {}) => fs.readdirSync(folder, { recursive: true }).map(n => n.replaceAll('\\', '/')).filter(n => fs.statSync(path.join(folder, n)).isFile()).sort().map(n => {
   const data = fs.readFileSync(path.join(folder, n));
   if (n === change.name) data[data.length >> 1] ^= 1;
   return { path: 'Case/' + path.basename(folder) + '/' + n, size: data.length, file: new Counted([data], n === change.lost) };
@@ -87,6 +87,16 @@ const CASES = {
       out.push({ key: e.key, named: !!e.params?.path.includes(lost), reads: list.find(x => x.path.endsWith('/' + lost)).file.reads });
     }
     return out;
+  },
+  // HLD-B without its lists: a damaged and an empty recording are left out by both, each with its reason; a file that is gone is named.
+  async hldb() {
+    const [damaged, lost] = entries().filter(e => e.path.endsWith('.ogg') && e.size).map(e => e.path.split('/').slice(2).join('/'));
+    const list = change => entries(change).filter(e => !e.path.endsWith('/digest.txt')), jobs = blockJobs();
+    const here = await index(list({ name: damaged })), there = await index(list({ name: damaged }), jobs.run), result = { equal: plain(here) === plain(there), jobs: sent,
+      files: here.hldb.files, damaged, unread: there.unread.map(x => [x.path, x.error.i18nKey, x.error.message]), empty: there.hldb.empty_audio.length };
+    result.lost = [lost, await failure(index(list({ lost }), jobs.run))];
+    jobs.close();
+    return result;
   }
 };
 CASES[name]().then(r => { console.log(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

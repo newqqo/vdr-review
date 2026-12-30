@@ -109,7 +109,7 @@ const CASES = {
   async largeFile() {
     const answers = [], self = { postMessage: x => answers.push(structuredClone(x)) }; class Gone extends Blob { async arrayBuffer() { throw Object.assign(Error('The browser says so in English.'), { name: 'NotReadableError' }); } }
     Function('self', 'VDRFuruno', 'VDRPackage', 'VDRI18n', fs.readFileSync(SRC + 'integrity_worker.js', 'utf8'))(self, VDRFuruno, { sha256 }, VDRI18n);
-    await self.onmessage({ data: { id: 1, furuno: 'indexSplitFile', job: { file: new Gone([]), path: 'serial.1.5001', member: 'serial', size: 0 } } });
+    await self.onmessage({ data: { id: 1, name: 'indexSplitFile', job: { file: new Gone([]), path: 'serial.1.5001', member: 'serial', size: 0 } } });
     const e = VDRI18n.lostFile(Object.assign(Error(), answers[0].error), 'serial.1.5001'); return [e.i18nKey, e.i18nParams?.path];
   },
   // FURUNO, one file for each stream: loading asks for eight files at once, as for every other recorder; of those of a block the first with an error is named.
