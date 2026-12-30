@@ -168,7 +168,7 @@ const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles
 const workerLimit = VDRJobs.capacity();
 const { warmAudio, decodeChannel, mix } = VDRJobs.audio({ source: WORKER_SRC, limit: workerLimit, uiError, target: window });
 const blockJobs = () => VDRJobs.blocks(INTEGRITY_WORKER_SRC, workerLimit, sha256);
-const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs });
+const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet: () => readAhead() });
 languageRefresh.add(start.lock);
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
@@ -412,32 +412,29 @@ async function knownAs(cls, remember = false, onProgress) {
   return { identity, contents, recording: keptUnder(cls, contents, identity, remember) };
 }
 
-$('loadbtn').onclick = async () => {
-  const chosen = start.begin();
-  if (!chosen) return;
-  const { W0, W1 } = chosen, bar = $('loadbar'), blocks = blockJobs();
+/** The longest period read before it is asked for: a day, which an export of a whole day exceeds by some moments. What is read of it stays in memory meanwhile. */
+const AHEAD_MS = 25 * 3600000;
+/**
+ * Reads what the main screen needs of the sentences and pictures of a period. Nothing is shown, stored or kept for the page here: it also runs while the period can still be changed.
+ * @param {{ cls: VDRRecordingFiles, W0: number, W1: number, kept: VDRScreenIndex | null, wanted: () => void, unread: (error: any) => void, show: (key: string, part?: { done: number, total: number }) => void }} what
+ *   cls: the files, hashed; W0, W1: the period in UTC ms; kept: the pictures read before; wanted: throws when the reading no longer is;
+ *   unread: hears of what the main screen opens without, and throws when the reading is given up for it; show: how far it is
+ */
+async function readPeriod({ cls, W0, W1, kept, wanted, unread: without, show }) {
+  let pictures = null;
+  /** @type {any} */
+  const read = {}, blocks = blockJobs(), pause = () => { wanted(); return VDRProject.yieldTask(); };
   try {
-    text('loadmsg', 'hashStart');
-    const ids = await knownAs(S.cls, true, (n, total) => { if (!S.loading) return; text('loadmsg', 'hashProgress', { done: n, total }); bar.style.width = (n / total * 25).toFixed(0) + '%'; });
-    const identified = Object.assign(S, { identity: ids.identity, contents: ids.contents, keptAs: ids.recording });
-    // Keep the index and the window for next time. Failure to remember never stops the review.
-    // The screen pass adds only the optional screen table to this same
-    // inventory. Build the path entries once, without delaying input.
-    const index = S.indexKey ? await VDRLocal.indexFiles(S.cls) : null;
-    // It is written only with something new in it: with the screens of a long recording it is many megabytes.
-    if (index && (S.indexReuse?.identity !== S.keptAs || S.indexReuse?.files !== Object.keys(index).length)) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
-    start.remember(S.keptAs);
-    text('loadmsg', 'readNavigation');
-    const recs = []; S.logSources = [];
+    const recs = []; read.logSources = [];
     const unreadLogs = [];
     // Include the entire allowed clock adjustment, plus 10 min of alert history.
     const guard = 70 * 60000;
     const inScope = (l) => l.start < W1 + guard && l.start + 60000 > W0 - guard;
-    const logs = S.cls.logs.filter(inScope);
+    const logs = cls.logs.filter(inScope);
     // FURUNO：每個 15 秒區塊讀一次，同時取 NMEA（serial）、雷達畫面的頭與數位輸入狀態（sporadic）。
     // 沒有算過雜湊（不在錄音識別碼內）的區塊不讀。
-    const extras = S.cls.furuno ? { radar: [], charts: [], digital: [], analog: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
-    const sources = S.cls.furuno ? S.cls.furunoBlocks.filter(inScope) : logs;
+    const extras = cls.furuno ? { radar: [], charts: [], digital: [], analog: [], alarms: [], alarmSkipped: 0, serialSkipped: 0, errors: [], unverified: 0, sporadicRead: 0 } : null;
+    const sources = cls.furuno ? cls.furunoBlocks.filter(inScope) : logs;
     const addFuruno = (r, l) => {
       for (const x of r.records) recs.push(x);
       for (const f of r.radar) extras.radar.push({ ...f, path: f.path || l.path, block: l.block, blockId: l.blockId, blockStart: l.start });
@@ -449,132 +446,190 @@ $('loadbtn').onclick = async () => {
       for (const e of r.errors) extras.errors.push({ ...e, path: l.path });
     };
     for await (const { item, result } of VDRSources.navigationFiles(sources, { sha256, blocks, uiError })) {
+      wanted();
       if (!result) { extras.unverified++; continue; }
       if (extras) addFuruno(result.r, item);
       else for (const x of result.r) recs.push(x);
-      if (result.source) S.logSources.push(result.source);
+      if (result.source) read.logSources.push(result.source);
       if (result.unread) unreadLogs.push(result.unread);
     }
     // What could not be read, each file once: an empty log is known since the folder was read. The sentences of a period are those of the corrected time (`offset` s), the sound is not.
-    const early = S.cls.unread || [], unread = [...early, ...unreadLogs.filter(f => !early.some(e => e.path === f.path))];
-    S.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
-    S.veeDiagnostics = await VDRSources.diagnostics((S.cls.veeDiagnostics || []).filter(inScope), sha256);
-    S.screens = null;
-    if (!S.cls.furuno && (S.cls.screens?.length || S.cls.screenTexts?.length)) {
-      const { screens, read } = await VDRSources.screens({
-        files: S.cls.screens || [], texts: S.cls.screenTexts || [], from: W0 - guard, to: W1 + guard,
-        kept: S.indexScreens, sha256, openPool: () => VDRJobs.integrity(INTEGRITY_WORKER_SRC, workerLimit),
+    const early = cls.unread || [], unread = [...early, ...unreadLogs.filter(f => !early.some(e => e.path === f.path))];
+    read.unreadWithin = (from, to, offset) => unread.filter(f => { const by = f.sentences ? offset * 1000 : 0; return f.start < to + by && f.until > from + by; });
+    read.veeDiagnostics = await VDRSources.diagnostics((cls.veeDiagnostics || []).filter(inScope), sha256);
+    read.screens = null;
+    if (!cls.furuno && (cls.screens?.length || cls.screenTexts?.length)) {
+      const x = await VDRSources.screens({
+        files: cls.screens || [], texts: cls.screenTexts || [], from: W0 - guard, to: W1 + guard,
+        kept, sha256, unread: without, openPool: () => VDRJobs.integrity(INTEGRITY_WORKER_SRC, workerLimit),
         progress(done, total) {
+          wanted();   // every reader stops at its next picture
           if (done % 25 && done !== total) return;
-          text('loadmsg', 'readScreens', { done, total });
-          if (done) bar.style.width = (done / total * 100).toFixed(1) + '%';
+          show('readScreens', { done, total });
         }
       });
-      S.screens = screens;
-      if (index && Object.keys(read).length > screens.reused) {
-        // Other windows of the same folder keep their entries, up to a bound on browser storage.
-        const merged = { ...S.indexScreens, ...read };
-        S.indexScreens = Object.keys(merged).length <= VDRLocal.MAX_INDEXED_SCREENS ? merged : read;
-        VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
-      }
+      read.screens = x.screens; pictures = x.read;
     }
-    S.extras = extras; S.digitalMarks = []; S.eventMarks = [];
-    const pause = VDRProject.yieldTask;
+    read.extras = extras;
     const checks = new Uint8Array(recs.length); await VDR.markCut(recs, checks, pause);
     const whole = checks.includes(2) ? recs.filter((_, i) => !checks[i]) : recs;   // for those that do not read `checks`
-    const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!S.cls.vee);
-    S.aisTexts = ais.texts; S.fixChanges = [...nav.fixChanges, ...ais.fixChanges];
+    const nav = await VDR.navSeries(recs, pause, checks), ais = await VDR.decodeAis(recs, pause, checks, !!cls.vee);
+    read.aisTexts = ais.texts; read.fixChanges = [...nav.fixChanges, ...ais.fixChanges];
     // .vee 的設定要先讀：舵令的校正與舵機泵各欄位的意思，寫在錄音自帶的顯示版面裡。
     let veeConfig = null, veeConfigError = null;
-    if (S.cls.veeSettings?.length) {
+    if (cls.veeSettings?.length) {
       try {
-        veeConfig = await VDRVee.readInventory(S.cls.veeSettings, sha256);
-        VDRVee.nameChannels(S.cls.channelInfo, veeConfig.audio);
+        veeConfig = await VDRVee.readInventory(cls.veeSettings, sha256);
+        read.veeAudio = veeConfig.audio;
       }
-      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; veeConfigError = e; }
+      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; without(e); veeConfigError = e; }
     }
     const steering = veeConfig?.steering || null;
-    const serials = (S.cls.hldb || S.cls.dm100 || S.cls.itu)?.config?.serials || [], bells = VDR.bellPorts(serials);
-    S.conning = await VDR.conningSeries(recs, pause, checks, steering, bells); S.raw = await VDR.sourceIndex(recs, pause);
-    if (nav.otherHeadings.length) S.conning.values.instrumentHeading = [...(S.conning.values.instrumentHeading || []), ...nav.otherHeadings];
+    const serials = (cls.hldb || cls.dm100 || cls.itu)?.config?.serials || [], bells = VDR.bellPorts(serials);
+    read.conning = await VDR.conningSeries(recs, pause, checks, steering, bells); read.raw = await VDR.sourceIndex(recs, pause);
+    if (nav.otherHeadings.length) read.conning.values.instrumentHeading = [...(read.conning.values.instrumentHeading || []), ...nav.otherHeadings];
     // 類比輸入與 HLD-B、Danelec 的接點；舵角、舵令、轉速只在錄音沒有標準句子時，才拿換算後的輸入補上。
-    S.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, S.cls.furuno.analog_configs) }
-      : S.cls.hldb?.config ? await VDRInputs.transducers(whole, S.cls.hldb.config.sensors, VDR.checksumOk, pause)
+    read.inputs = extras ? { analog: VDRInputs.voltages(extras.analog, cls.furuno.analog_configs) }
+      : cls.hldb?.config ? await VDRInputs.transducers(whole, cls.hldb.config.sensors, VDR.checksumOk, pause)
         : veeConfig?.contacts ? await VDRInputs.points(whole, veeConfig.contacts, VDR.checksumOk, pause, VDR.hasEngineReport) : null;
     // Switches that carry their name in the sentence; contacts named by HLD-B or Danelec settings are not listed a second time.
-    const contacts = extras ? [] : S.inputs?.digital || [];
-    const switches = await VDRInputs.switches(whole, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, r => VDR.hasEngineReport(r.s) || !!S.inputs?.used?.has(r));
+    const contacts = extras ? [] : read.inputs?.digital || [];
+    const switches = await VDRInputs.switches(whole, VDR.checksumOk, name => VDR.isBellStep(name) || contacts.some(c => c.input === name), pause, r => VDR.hasEngineReport(r.s) || !!read.inputs?.used?.has(r));
     // The settings may name the input: that says more than the address in the sentence.
     for (const d of switches?.digital || []) d.category = serials.find(s => s.port === d.port)?.name || d.category;
-    if (switches) S.inputs = S.inputs ? { ...S.inputs, switches } : switches;
-    if (S.inputs) VDRInputs.fill(S.conning.values, S.inputs.analog);
+    if (switches) read.inputs = read.inputs ? { ...read.inputs, switches } : switches;
+    if (read.inputs) VDRInputs.fill(read.conning.values, read.inputs.analog);
     // 資料流清單：實際收到的句子（只統計），FURUNO 另讀第一個區塊的設定列出各輸入。設定讀不出來只在清單註明，不影響核聽；雜湊不符照樣停止。
     // With ROR sentences in the recording the scaled input is not used, so it is not listed as used either.
-    const used = steering && { ...steering, order: S.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null,
-      registers: (steering.registers || []).filter(x => S.conning.values[x.kind][0]?.tag === 'PMTMRDRM') };
-    S.streams = { nmea: await VDR.streamSummary(recs, pause, checks, used, bells), steering: used, scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
-      aisCoverage: ais.coverage, shoreTimes: ais.shoreTimes, versions: S.cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
-    S.jrcConfig = null;
-    if (S.cls.furuno) {
-      try { S.streams.config = await VDRFuruno.readInventory(S.cls.furuno.config_block, sha256); }
-      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; S.streams.configError = e; }
-    } else if (S.cls.veeSettings?.length) {
-      S.streams.config = veeConfig; S.streams.configError = veeConfigError;
-      for (const o of S.streams.nmea) if (S.inputs?.ports.has(o.port)) o.uses.push('inputs');
-    } else if (S.cls.hldb) {
+    const used = steering && { ...steering, order: read.conning.values.order[0]?.tag === 'PDANA' ? steering.order : null,
+      registers: (steering.registers || []).filter(x => read.conning.values[x.kind][0]?.tag === 'PMTMRDRM') };
+    read.streams = { nmea: await VDR.streamSummary(recs, pause, checks, used, bells), steering: used, scope: [W0 - guard, W1 + guard], blocks: sources.length, config: null, configError: null,
+      aisCoverage: ais.coverage, shoreTimes: ais.shoreTimes, versions: cls.furuno ? [] : VDR.jrcVersionSentences(recs) };
+    read.jrcConfig = null;
+    if (cls.furuno) {
+      try { read.streams.config = await VDRFuruno.readInventory(cls.furuno.config_block, sha256); }
+      catch (e) { if (e.i18nKey === 'core.stream.hashMismatch') throw e; without(e); read.streams.configError = e; }
+    } else if (cls.veeSettings?.length) {
+      read.streams.config = veeConfig; read.streams.configError = veeConfigError;
+      for (const o of read.streams.nmea) if (read.inputs?.ports.has(o.port)) o.uses.push('inputs');
+    } else if (cls.hldb) {
       // HLD-B：設定檔 [Serials] 的串口名稱（S1… ＝ Log 的序列埠 1…），以及 [Channel-N] 的感測器表。
-      const c = S.cls.hldb.config;
+      const c = cls.hldb.config;
       const sensors = (type) => c.sensors.filter((x) => x.type === type).map((x) => ({ id: x.number, name: x.name, category: '', unit: x.unit, input: 'XDR ' + x.id, scale: x.curve }));
-      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })), digital: sensors('DI'), analog: sensors('AI') };
-      for (const o of S.streams.nmea) if (S.inputs?.ports.has(o.port)) o.uses.push('inputs');
-    } else if (S.cls.dm100) {
+      if (c) read.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.sentences.join(',') })), digital: sensors('DI'), analog: sensors('AI') };
+      for (const o of read.streams.nmea) if (read.inputs?.ports.has(o.port)) o.uses.push('inputs');
+    } else if (cls.dm100) {
       // NVR-9000 式分檔匯出：設定檔 Standard 的串口名稱與設備（CH## ＝ com）。只用來標示名稱。
-      const c = S.cls.dm100.config;
-      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.equipment })) };
-    } else if (S.cls.itu) {
+      const c = cls.dm100.config;
+      if (c) read.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, equipment: x.equipment })) };
+    } else if (cls.itu) {
       // 每分鐘資料夾的匯出：sys.ini [comX] 的 comid（mNN.txt 的 NN）與設定的句型。只用來標示名稱。
-      const c = S.cls.itu.config;
-      if (c) S.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, off: x.off, equipment: x.sentences.join(',') })) };
-    } else if (S.cls.config) {
+      const c = cls.itu.config;
+      if (c) read.streams.config = { nmea: c.serials.map((x) => ({ key: x.port, port: x.port, name: x.name, off: x.off, equipment: x.sentences.join(',') })) };
+    } else if (cls.config) {
       // JCY-1900 的 init/vdrinfo.dat、JCY-1800／1850 的 Init/SysInfo.dat：匯出當時的設定，只用來標示聲道位置與感測器名稱；讀不出來就不標示，不影響核聽。
       try {
-        const c = S.cls.config, buf = await c.file.arrayBuffer(), r = /** @type {any} */ (VDR.parseJrcConfig(new Uint8Array(buf), c.path));
-        S.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
+        const c = cls.config, buf = await c.file.arrayBuffer(), r = /** @type {any} */ (VDR.parseJrcConfig(new Uint8Array(buf), c.path));
+        read.jrcConfig = { ...r, path: c.path, bytes: buf.byteLength, sha256: await sha256(buf) };
         // JCY-1800／1850 的 NSK（艏向、航速）沒有埠號，只在找得到唯一一個 VDR 自己送出該句型的埠時才標名稱。
         const nsk = (r.nsk || []).filter((x) => x.equipment || x.model).map((x) => ({ ...x, port: VDR.vrPort(recs, x.sentence) })).filter((x) => x.port != null);
-        S.streams.config = { nmea: [...r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })),
+        read.streams.config = { nmea: [...r.sensors.map((x) => ({ key: String(x.id), port: x.id, name: x.equipment, off: x.enabled === false, equipment: x.model })),
           ...nsk.map((x) => ({ key: String(x.port), port: x.port, name: x.equipment, off: x.enabled === false, equipment: [x.model, tr('streams.nsk', { channel: x.channel })].filter(Boolean).join(' ') }))] };
-      } catch (e) { S.streams.configError = e; }
+      } catch (e) { without(e); read.streams.configError = e; }
     }
-    for (const o of S.streams.nmea) if (switches?.ports.has(o.port) && !o.uses.includes('inputs')) o.uses.push('inputs');
+    for (const o of read.streams.nmea) if (switches?.ports.has(o.port) && !o.uses.includes('inputs')) o.uses.push('inputs');
     // JRC 的 event/event###.evt：VDR 自己的事件紀錄。每檔最多 1 萬筆（約 400 kB），全部讀完才知道載入開始時哪些狀況仍在發生；
     // 讀不出來的檔只在資料流清單註明，不影響核聽。
-    S.jrcEvents = null;
-    if (!S.cls.furuno && S.cls.events?.length) {
+    read.jrcEvents = null;
+    if (!cls.furuno && cls.events?.length) {
       const parsed = [], files = [], errors = [];
-      for (const f of S.cls.events) {
+      for (const f of cls.events) {
         try {
           const buf = await f.file.arrayBuffer(), r = VDR.parseJrcEvents(new Uint8Array(buf), f.path);
           const digest = await sha256(buf);
           for (const event of /** @type {any[]} */ (r.records)) event.file = f.path;
           parsed.push(r); files.push({ file: f.path, bytes: buf.byteLength, sha256: digest, records: r.records.length });
-        } catch (e) { errors.push({ path: f.path, error: e }); }
+        } catch (e) { without(e); errors.push({ path: f.path, error: e }); }
       }
-      S.jrcEvents = { parsed, files, errors };
+      read.jrcEvents = { parsed, files, errors };
     }
     // JCY-1900 的 test/<時間>/OP_<時間>.dat：在 VDR 操作面板做資料檢查並儲存時留下的判定（每檔幾百 bytes）。讀不出來的檔只在資料流清單註明。
-    S.jrcChecks = null;
-    if (!S.cls.furuno && S.cls.checks?.length) {
+    read.jrcChecks = null;
+    if (!cls.furuno && cls.checks?.length) {
       const items = [], errors = [];
-      for (const f of S.cls.checks) {
+      for (const f of cls.checks) {
         try {
           const buf = await f.file.arrayBuffer();
           items.push({ ...VDR.parseJrcCheck(new Uint8Array(buf), f.path), file: f.path, bytes: buf.byteLength, sha256: await sha256(buf) });
-        } catch (e) { errors.push({ path: f.path, error: e }); }
+        } catch (e) { without(e); errors.push({ path: f.path, error: e }); }
       }
-      S.jrcChecks = { items: items.sort((a, b) => a.t - b.t), errors };
+      read.jrcChecks = { items: items.sort((a, b) => a.t - b.t), errors };
     }
     recs.length = 0;   // each part has what it needs of the sentences; the functions made here would keep the list for as long as the tool is open
+    return { ...read, nav, ais, pictures, first: sources.flatMap(l => l.members || l).find(l => (l.block || l).file?.size) };   // `read` stays with the functions made here: what is needed only once is not in it
+  } finally { blocks.close(); }
+}
+/** @typedef {{ of: any[], failed: boolean, result: Promise<any> | null, show: (...said: any[]) => void, follow: (f: (...said: any[]) => void) => void, stop: () => void }} VDRPeriodReading */
+let now = /** @type {VDRPeriodReading | null} */ (null), soon = 0;
+/** Begins to read a period, when "Load" is pressed or before; the reading before it is no longer wanted. `follow` hears how far it is from then on. @param {any[]} of the files, the period and the language @returns {VDRPeriodReading} */
+function reading(of) {
+  const [cls, W0, W1] = of;
+  let stopped = false, said = /** @type {any[]} */ (['hashStart']), tell = /** @type {((...said: any[]) => void) | null} */ (null);
+  const wanted = () => { if (stopped) throw new Error('overtaken'); };
+  // Ahead, it is given up at the first file that cannot be read: the disk may be there again when "Load" is pressed, and then all of it is read anew.
+  const unread = error => { if (!tell && ['core.fileLost', 'core.furuno.read'].includes(VDRI18n.lostFile(error).i18nKey)) throw error; };
+  now?.stop();
+  const run = now = /** @type {VDRPeriodReading} */ ({ of, failed: false, show(...words) { said = words; tell?.(...words); }, follow(f) { tell = f; f(...said); }, stop() { stopped = true; } });
+  run.result = (async () => {
+    // Another period needs the same hashes, another recording does not.
+    await knownAs(cls, false, (done, total) => { if (S.cls !== cls) throw new Error('overtaken'); now?.show('hashProgress', { done, total }); });
+    wanted(); run.show('readNavigation');
+    return readPeriod({ cls, W0, W1, kept: S.indexScreens, wanted, unread, show: (key, part) => { wanted(); run.show(key, part); } });
+  })();
+  run.result.catch(() => { run.failed = true; });   // whoever waits for it is told; what failed ahead is tried once more
+  return run;
+}
+/** What was begun ahead, when it is this very period. @param {any[]} of */
+const begun = of => now && !now.failed && now.of.every((x, i) => x === of[i]) ? now : null;
+/** The period in the form was filled in or changed, or there is none now: what it needs is read while the form is being looked at. */
+function readAhead() {
+  if (S.loading) return;   // what is being loaded is not called off
+  const period = start.period(), of = period && [S.cls, ...period, VDRI18n.getLocale()];
+  if (of && begun(of)) return;
+  clearTimeout(soon); now?.stop(); now = null;
+  if (of && period[1] - period[0] <= AHEAD_MS) soon = setTimeout(() => reading(of), 300);
+}
+
+$('loadbtn').onclick = async () => {
+  const chosen = start.begin();
+  if (!chosen) return;
+  const { W0, W1 } = chosen, bar = $('loadbar'), of = [S.cls, W0, W1, VDRI18n.getLocale()], ahead = begun(of), run = ahead || reading(of);
+  clearTimeout(soon);
+  try {
+    run.follow((key, part) => {
+      text('loadmsg', key, part);
+      if (part?.done) bar.style.width = (part.done / part.total * (key === 'hashProgress' ? 25 : 100)).toFixed(1) + '%';
+    });
+    const ids = await knownAs(S.cls, true);
+    const identified = Object.assign(S, { identity: ids.identity, contents: ids.contents, keptAs: ids.recording });
+    // Keep the index and the window for next time. Failure to remember never stops the review.
+    // The screen pass adds only the optional screen table to this same
+    // inventory. Build the path entries once, without delaying input.
+    const index = S.indexKey ? await VDRLocal.indexFiles(S.cls) : null;
+    // It is written only with something new in it: with the screens of a long recording it is many megabytes.
+    if (index && (S.indexReuse?.identity !== S.keptAs || S.indexReuse?.files !== Object.keys(index).length)) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
+    start.remember(S.keptAs);
+    const { nav, ais, pictures, first, veeAudio, ...read } = await run.result; now = run.result = null;
+    // What was read ahead opens only while its files are there, as when they are read now.
+    if (ahead && first) await (first.block || first).file.slice(0, 1).arrayBuffer().catch(e => { throw VDRI18n.lostFile(e, first.path); });
+    Object.assign(S, read, { digitalMarks: [], eventMarks: [] });
+    if (veeAudio) VDRVee.nameChannels(S.cls.channelInfo, veeAudio);
+    if (index && pictures && Object.keys(pictures).length > S.screens.reused) {
+      // Other windows of the same folder keep their entries, up to a bound on browser storage.
+      const merged = { ...S.indexScreens, ...pictures };
+      S.indexScreens = Object.keys(merged).length <= VDRLocal.MAX_INDEXED_SCREENS ? merged : pictures;
+      VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index, screens: S.indexScreens }, Date.now()).catch(() => {});
+    }
     text('loadmsg', 'timeline');
     if (S.cls.furuno) VDRFuruno.readWith(blockJobs().run);   // its blocks are unpacked in the background while listening too
     const store = await VDRStream.createStoreAsync({ audio: S.cls.audio, W0, W1, decodeAudio: decodeChannel,
@@ -584,12 +639,12 @@ $('loadbtn').onclick = async () => {
     S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
     await startMain({ ...chosen, nav, ais, CHS: store.channels, store }, identified);
     start.loaded(); S.csvTexts = null;
-    if (extras) extras.digital.length = extras.analog.length = 0;   // the inputs panel has its own lists of them
+    if (S.extras) S.extras.digital.length = S.extras.analog.length = 0;   // the inputs panel has its own lists of them
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     recordingIds.delete(S.cls);
     S.identity = S.contents = null; start.failed(err); console.error(err);
-  } finally { blocks.close(); }
+  }
 };
 
 // ---------- 主畫面 ----------

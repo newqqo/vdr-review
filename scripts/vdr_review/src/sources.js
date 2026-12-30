@@ -112,9 +112,9 @@ async function readScreenFile(f, pool, sha256) {
  * Index screens once. Showing a frame will read its file again and verify its digest.
  * @param {{ files: any[], texts: any[], from: number, to: number, kept: VDRScreenIndex | null,
  *   sha256: (data: any) => Promise<string>, openPool: () => ReturnType<typeof VDRJobs.integrity>,
- *   progress: (done: number, total: number) => void }} options
+ *   progress: (done: number, total: number) => void, unread?: (error: any) => void }} options unread: hears why a picture is left out, and may throw instead
  */
-async function screens({ files, texts, from, to, kept, sha256, openPool, progress }) {
+async function screens({ files, texts, from, to, kept, sha256, openPool, progress, unread }) {
   // A five-minute HLD-B file is in scope if any of its pictures could be.
   const list = files.filter(f => f.start < to && f.start + (f.hldb ? VDRHldb.HLV_SPAN_MS : 60000) > from);
   /** @type {{ frames: any[], errors: any[], files: number, reused: number, veeText?: any[] }} */
@@ -137,6 +137,7 @@ async function screens({ files, texts, from, to, kept, sha256, openPool, progres
       try { return { ...await readScreenFile(f, pool, sha256), size, modified }; }
       catch (error) {
         if (error.i18nKey === 'core.stream.hashMismatch') throw error;
+        unread?.(error);
         return { error };
       }
     }, progress);
