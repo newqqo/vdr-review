@@ -1,7 +1,6 @@
 // Several channels in one export: the function from export_wav.js with an invented recording. node export_cases.cjs <case>
 const fs = require('node:fs'), path = require('node:path'), SRC = path.join(__dirname, '../scripts/vdr_review/src');
-const source = fs.readFileSync(path.join(SRC, 'export_wav.js'), 'utf8');
-const body = source.slice(source.indexOf('  let exportBusy = false;'), source.indexOf('  return { downloadArchive, bundleEntries'));
+const source = fs.readFileSync(path.join(SRC, 'export_wav.js'), 'utf8'), exporter = require(SRC + '/../bench/exporter.cjs');
 const DSP = require(SRC + '/dsp.js'), VDRProject = require(SRC + '/project.js'), start = Date.UTC(2030, 0, 1), rates = { A1: 8000, A2: 16000, A3: 8000 };
 
 const BUTTONS = ['exportRange', 'exportWhole', 'exportAsr', 'exBundle', 'packNow', 'exportVideo'];
@@ -12,13 +11,12 @@ async function run(channels, { seconds = 3, silent = '', damaged = '', spare = f
   let history = ['before'], error = null, most = 0;
   // While a video is being made its button to cancel is there, with its own action.
   if (video) elements.exportCancel = { disabled: false, hidden: false, onclick: 'video' };
-  const env = {
+  const audioEntries = exporter(source, {
     VDRStretch: require(SRC + '/stretch.js'), VDRSrt: require(SRC + '/srt.js'), VDRViewUtil: require(SRC + '/view_util.js'),
-    DSP, VDRProject, VDRMedia: {}, NAME: 'SYNTHETIC', BUILD_INFO: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
+    DSP, VDRProject, VDRMedia: {}, CHS: Object.fromEntries(Object.entries(rates).map(([ch, rate]) => [ch, { rate }])),
     S: { identity: 'a'.repeat(64), cls: { audio: { A1: [], A2: [], A3: [] } }, cover: [start, start + at + seconds * 1000] },
-    $: id => elements[id] ||= { disabled: false }, au: { pause() {} }, clearArchive() {}, decodeChannel() {}, decoderLimit: decoders, saveExtra() {}, tz: () => 0, ofs: () => offset, ofsBasis: () => '',
-    text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')), tr: key => key,
-    uiError: key => Object.assign(new Error(key), { uiKey: key }), fmtDT: t => new Date(t).toISOString().slice(0, 23).replace('T', ' ').replace('.000', ''),
+    $: id => elements[id] ||= { disabled: false }, decoderLimit: decoders, ofs: () => offset,
+    text: (id, key, params) => said.push(key + (params ? ' ' + params.channel + ' ' + params.percent : '')),
     exportHistory: () => history, setExportHistory: list => { history = list; }, manifest: ch => ({ channel: ch }),
     range: { channels: () => channels, times: () => [start + at, start + at + seconds * 1000] }, html: (id, get) => said.push(get()), esc: x => x, errorText: e => e.uiKey || e.message,
     downloadArchive: name => { if (fails) throw new Error('synthetic disk failure'); saved.push(name); }, downloaded: name => told.push(name),
@@ -41,8 +39,7 @@ async function run(channels, { seconds = 3, silent = '', damaged = '', spare = f
         stats: () => ({}), destroy: () => { stores.closed++; },
         exportCoverage: () => ({ gaps: [], overlaps: [], covered_samples: covered, zero_filled_samples: 0, verified_blocks: [] }) };
     } },
-  };
-  const audioEntries = new Function(...Object.keys(env), body + '\nreturn audioEntries;')(...Object.values(env));
+  });
   if (press) { for (const id of press) await elements[id].onclick(); return { saved, told, said, history: history.length }; }
   let given = null;
   if (cancel) setTimeout(() => elements.exportCancel.onclick(), cancel);

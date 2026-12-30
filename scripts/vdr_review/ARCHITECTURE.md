@@ -124,7 +124,7 @@ English version below.
   - 能在 Node 載入的模組直接用 `require` 測試，例如 `jobs.js` 的工作分派、`sources.js` 的畫面檔核對及 `view_vessels.js` 的本船航跡。部分既有畫面測試及 `bench/*.cjs` 仍靠標記擷取片段。移動這些程式時，優先改測模組介面並保留原本的斷言。
   - `test_vdr_benchmark.py` 在 Node 的簡化 DOM 裡跑建好的整頁（沒有 `matchMedia`、`requestAnimationFrame` 等），所以瀏覽器 API 要先確認存在再用。
 - `verify_*.py`、`smoke_browser.py`：用 Playwright 開 Chrome／Edge 的瀏覽器檢查（各格式用 `*_fixture.py` 產生的合成資料夾），由 `browser_checks.py` 分組執行。每個 PR 由 `.github/workflows/vdr-browser.yml` 同時跑各組，和 `vdr-ci.yml` 的測試並行；發版前再跑一次 `verify_integrity.py` 與 `verify_sample.py`（載入 `sample_export.py` 產生、隨發版附上的合成範例）。
-- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。其他模組的全域名稱宣告在 `types/globals.d.ts`。
+- `node scripts/vdr_review/check_types.js`：用 TypeScript 編譯器檢查開頭寫了 `// @ts-check` 的模組，不輸出檔案。畫面、聽打、播放、匯出與讀句子的模組都有，`vdr.js` 與 `jrc.js` 也有；還沒有的是其他廠牌的格式與各解碼器、`stream.js`、`media.js`、`dsp.js`、`local.js`、`update.js`、介面文字與各個 Worker。`app.js` 與 `editor.js` 也檢查，只略過 DOM 型別分不出的部分（哪一種元素）：不存在的名稱、模組沒有的函式、錯的引數與宣告後沒用到的名稱都找得到。TypeScript 由環境變數 `VDR_TYPESCRIPT`（套件資料夾）或 `require.resolve('typescript')` 取得；CI 以 `npm install --no-save --no-package-lock typescript@6.0.3` 安裝。各模組的全域名稱由這支程式宣告，只有別的模組或 Worker 才用的除外；其他全域名稱在 `types/globals.d.ts`。
 - `check_public.py`：公開內容檢查（白名單與敏感字樣），見 [CONTRIBUTING](../../CONTRIBUTING.md#公開內容檢查)。
 - `readme_screenshot.py`：用合成範例產生 README 的畫面 `docs/vdr-review.png`。
 - `manual_pictures.py` 在每次發布時用合成範例產生四語截圖，放到網站的 `manual/`。每種語言各有 `manual.py` 的 `PICTURES` 列出的九張圖。圖檔語言代碼依序為 `zh`、`en`、`ja`、`zh-CN`。圖上編號與各語手冊的清單順序一致。截圖僅供網站使用，不寫入版本庫或工具。
@@ -317,8 +317,8 @@ Views are created in the same order as before the split, so event listeners are 
 - `node scripts/vdr_review/check_types.js` type-checks the modules that start with `// @ts-check` with the TypeScript compiler API, writing nothing.
   The modules of the views, typing, playing, exporting and reading sentences all do, and so do `vdr.js` and `jrc.js`; not yet the formats of the other vendors and the decoders, `stream.js`, `media.js`, `dsp.js`, `local.js`, `update.js`, the interface texts and the workers. `app.js` and `editor.js` are
   checked as well, except for what the DOM types cannot tell (which kind of element): names that do not exist, functions a module does not have, wrong arguments and names that are never used are found. TypeScript comes from `VDR_TYPESCRIPT` (a
-  package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. Globals of
-  the other modules are declared in `types/globals.d.ts`.
+  package folder) or `require.resolve('typescript')`; CI installs `typescript@6.0.3` with npm `--no-save`. It declares the global of each module
+  itself, except those used only by another module or a worker; other globals are in `types/globals.d.ts`.
 - `check_public.py` is the public-content check described in [CONTRIBUTING](../../CONTRIBUTING.md#public-content-check).
 
 ## Adding a VDR format

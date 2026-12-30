@@ -246,7 +246,7 @@ async function blobHash(blob){
   return h.digest('hex');
 }
 function makeExport(minutes){
-  const W0=epoch,W1=epoch+60000*minutes,rate=16000,channel='A1';
+  const W0=epoch,W1=epoch+60000*minutes,rate=16000,channel='A1',progress=[],controls={};
   const source=series(17,j=>{
     const samples=Int16Array.from({length:rate*15},(_,k)=>((k*13+j*1117+(k>>6))&65535)-32768);
     return {file:new Blob([samples]),sha256:digest(samples)};
@@ -258,21 +258,10 @@ function makeExport(minutes){
   const S={identity:'a'.repeat(64),cls:{audio:{A1:files}},streams:{scope:[W0,W1],nmea:[]},
     logSources:[],csvSources:[],skippedChannels:[],cover:[W0,W1],unreadWithin:()=>[]};
   const CHS={A1:{rate,codec:'pcm',decoder:[],sources:[],qa:{gaps:[],overlaps:[],bad:[]}}};
-  const args={S,CHS,W0,W1,decodeChannel,progress:[],controls:{}};
-  const create=Function('args',[
-    "const {S,CHS,W0,W1,decodeChannel,progress,controls}=args;",
-    "const TZ=28800,fmtDT=ms=>VDRViewUtil.dateTime(ms,TZ),NAME='SYNTHETIC',OFS=1.75,OFS_BASIS='test';",
-    "const osel={value:''},au={pause(){}},decoderLimit=4,$=id=>controls[id]??={value:'vdr-first'},radarUnits=[];",
-    "const versionInfo=()=>null,reviewStart=()=>W0,reviewEnd=()=>W1,usedSource=()=>null;",
-    "const text=(id,key,params)=>progress.push([id,key,params]),clearArchive=()=>{},saveExtra=()=>{};",
-    "const uiError=(key,params)=>Object.assign(Error(key),{uiKey:key,params}),tz=()=>TZ,ofs=()=>OFS,ofsBasis=()=>OFS_BASIS;",
-    "const tr=(k,p)=>VDRI18n.t('appui.'+k,p);",
-    "let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list},subtitles=()=>'';",
-    section('function screenSelection(', 'async function bundleEntries('),
-    "return audioEntries;"
-  ].join('\n'));
-  const audio=create(args);
-  return {files,args,run:(delivery,enhanced=false)=>audio([channel],W0,W1,enhanced,delivery)};
+  const audio=require('./exporter.cjs')(app,{S,CHS,W0,W1,decodeChannel,$:id=>controls[id]??={value:'vdr-first'},osel:{value:''},radarUnits:[],
+    reviewStart:()=>W0,reviewEnd:()=>W1,tz:()=>28800,ofs:()=>1.75,ofsBasis:()=>'test',fmtDT:ms=>VDRViewUtil.dateTime(ms,28800),
+    tr:(k,p)=>VDRI18n.t('appui.'+k,p),text:(id,key,params)=>progress.push([id,key,params])});
+  return {files,progress,run:(delivery,enhanced=false)=>audio([channel],W0,W1,enhanced,delivery)};
 }
 async function archive(minutes){
   const job=makeExport(minutes),intervals=[];
@@ -293,7 +282,7 @@ async function archive(minutes){
   const files=await Promise.all(items.map(async entry=>[entry.name,entry.data instanceof Blob?await blobHash(entry.data):digest(entry.data)]));
   assert.equal(files[0][1],JSON.parse(items[1].data).audio_sha256);
   assert.equal(files[0][1],JSON.parse(items[2].data).output_wav_sha256);
-  outputs.export={members:files.map(a=>a[1]),zip:await blobHash(zip),progress:stamp(job.args.progress)};
+  outputs.export={members:files.map(a=>a[1]),zip:await blobHash(zip),progress:stamp(job.progress)};
 }
 async function main(){
   for(const opt of process.argv.slice(3)){

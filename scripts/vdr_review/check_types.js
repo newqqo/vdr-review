@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // 型別檢查：只檢查開頭寫了 `// @ts-check` 的 src/*.js，用 TypeScript 編譯器 API（不輸出檔案、不下載任何東西）。
 // Type check of the source files that opt in with `// @ts-check` (in their first lines), using the TypeScript
-// compiler API: no output files, nothing is downloaded. Globals that come from files outside the check
-// (other modules, Leaflet, the build header) are declared in types/globals.d.ts.
+// compiler API: no output files, nothing is downloaded. The modules of the page are declared here (moduleGlobals),
+// other globals (Leaflet, the build header) in types/globals.d.ts.
 //
 // TypeScript is found through the VDR_TYPESCRIPT environment variable (a package folder or its lib/typescript.js)
 // or require.resolve('typescript'). CI installs exactly typescript@6.0.3 with npm --no-save.
@@ -16,6 +16,13 @@ const path = require('path');
 const HERE = __dirname;
 const SRC = path.join(HERE, 'src');
 const GLOBALS = path.join(HERE, 'types', 'globals.d.ts');
+// A module that loads in Node as well (module.exports there) is CommonJS to TypeScript, not a global. Each is declared under the
+// name it hands itself out by, but not those that only other modules (VDR, the readers) or workers use: a direct use is then found.
+const INNER = new Set(['ais', 'alignment', 'conning', 'g7221', 'g726', 'h264', 'jrc', 'mp2', 'nmea', 'speex', 'vee_directory'].map(name => name + '.js'));
+const moduleGlobals = () => fs.readdirSync(SRC).filter(name => name.endsWith('.js') && !INNER.has(name)).map(name => {
+  const text = fs.readFileSync(path.join(SRC, name), 'utf8'), given = [...text.matchAll(/\b(?:root|globalThis)\.([A-Z]\w*) ?=(?![=>])/g)].pop() || /\bmodule\.exports = ([A-Z]\w*);/.exec(text);
+  return given && text.includes('module.exports') ? `declare const ${given[1]}: typeof import('../src/${name}');\n` : '';
+}).join('');
 // The two large files that hold the page together are checked without what the DOM types cannot know: which kind of
 // element an id or an event's target is, what the page adds to an Error, and that a handler called by the code itself
 // needs no event. What is left are names that do not exist, functions and results of other modules used in the wrong
@@ -68,17 +75,14 @@ function main() {
     skipLibCheck: true,
     maxNodeModuleJsDepth: 0,
   };
-  const program = ts.createProgram([GLOBALS, ...files, ...PAGE], options);
+  const host = ts.createCompilerHost(options), read = host.readFile;
+  host.readFile = file => path.resolve(file) === GLOBALS ? read(file) + moduleGlobals() : read(file);
+  const program = ts.createProgram([GLOBALS, ...files, ...PAGE], options, host);
   const checked = new Set([GLOBALS, ...files].map(f => path.resolve(f))), page = new Set(PAGE.map(f => path.resolve(f)));
   const diagnostics = ts.getPreEmitDiagnostics(program)
     .filter(d => !(d.code >= 7005 && d.code <= 7057))
     .filter(d => !d.file || checked.has(path.resolve(d.file.fileName))
       || page.has(path.resolve(d.file.fileName)) && isPageError(d, ts.flattenDiagnosticMessageText(d.messageText, ' ')));
-  const host = {
-    getCanonicalFileName: f => f,
-    getCurrentDirectory: () => process.cwd(),
-    getNewLine: () => '\n',
-  };
   if (process.argv.includes('--list')) for (const f of files) console.log('checked ' + path.relative(process.cwd(), f));
   if (diagnostics.length) {
     process.stdout.write(ts.formatDiagnostics(diagnostics, host));
