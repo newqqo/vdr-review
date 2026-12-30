@@ -69,6 +69,10 @@ def test_a_short_video_shows_the_ships_by_the_last_position_before_it():
     assert case("plot") == [True, True, False, False, True, True, False]
 
 
+def test_the_pictures_of_a_video_follow_each_other_when_their_clock_is_changed_meanwhile():
+    assert case("frames") == [1, 2, 3]
+
+
 def test_opus_sound_and_no_sound():
     r = case("opus")
     # Version 0, two channels, 312 samples to skip, 48000 Hz, no gain, one stream.
