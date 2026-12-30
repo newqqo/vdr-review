@@ -54,6 +54,10 @@ def test_damaged_log_files_are_read_as_far_as_they_can_be_or_refused_with_a_reas
     holds(case("logs"), offset=10, stamped=10, hldb=10, dm100=10, itu=10, reason=5, minute=150, times=100, runs=150)
 
 
+def test_what_is_kept_for_transcription_does_not_depend_on_where_the_reading_is_cut():
+    holds(case("parts"), same=150, runs=300)
+
+
 def test_the_lengths_in_wav_zip_and_mp4_files_are_those_of_their_contents():
     holds(case("packages"), sound=60, package=60, runs=60)
     holds(case("videos"), boxes=60, runs=60)

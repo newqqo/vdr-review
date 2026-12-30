@@ -87,10 +87,12 @@ function estimate({ tracks, rate, t, end }) {
  * Source samples to copy for transcription, exclusive ends. Keep one audible bin, a pair of faint bins, and any recorded
  * sound without a measured level (a file can be shorter than one bin). Confirmed gaps are
  * in seconds and in source order. Both margins and short pauses stop at a gap.
- * @param {Track & { rate: number, samples: number, gaps?: number[][] }} channel
+ * Only the sound within REST and two bins of a sample decides whether it is kept: a plan `from` one sample to another
+ * agrees with the plan for the whole except that close to its two ends.
+ * @param {Track & { rate: number, samples: number, gaps?: number[][], from?: number }} channel
  * @returns {[number, number][]}
  */
-function transcription({ env, known, rate, samples, gaps = [] }) {
+function transcription({ env, known, rate, samples, gaps = [], from = 0 }) {
   const hz = 20, margin = 0.75 * hz, rest = REST * hz;
   // VDRStream places the bins on the recording's clock. Rounding the step itself drifts at 22.05 kHz.
   const edge = (/** @type {number} */ k) => Math.round(k * rate / hz);
@@ -120,10 +122,10 @@ function transcription({ env, known, rate, samples, gaps = [] }) {
     }
     keep();
   }
-  let at = 0;
-  for (const [from, to] of gaps) {
-    covered(at, Math.min(samples, Math.round(from * rate)));
-    at = Math.max(at, Math.round(to * rate));
+  let at = from;
+  for (const [a, b] of gaps) {
+    covered(at, Math.min(samples, Math.round(a * rate)));
+    at = Math.max(at, Math.round(b * rate));
   }
   covered(at, samples);
   return out;
