@@ -55,7 +55,7 @@ English version below.
 | | `typed.js` | 聽打的時間：記住每個聲道播過哪些、打了哪幾句，決定每句的起訖；倒回、換聲道、同時說話、改聲道與復原也在這裡。不碰畫面，可在 Node 測試。 |
 | | `stretch.js` | 略過靜音與逐段播放：找下一段聲音，並在段落結束時停下或跳過。可在 Node 測試。 |
 | | `piece.js` | 播放一句、波形上點的一段或剛聽到的聲音。跨段字幕可依 `srt.js` 給的原音區間連聽，播完停下或按「重複」從頭再播。連聽段次只留在記憶體。可在 Node 測試。 |
-| | `view_util.js` | 畫面共用小工具：時間與長度的文字、依時間找最近一筆、長表分頁、下載檔案。可在 Node 測試。 |
+| | `view_util.js` | 畫面共用小工具：時間與長度的文字、依時間找最近一筆、長表分頁、下載檔案。儀器數值的共同規則也在這裡：哪些報告是同一台儀器（`grouped`）、某一刻是否還有值（`standing`）、多久算舊（`FRESH`、`HOLD`）。可在 Node 測試。 |
 | | `view_vessels.js` | `ownTrack` 按時段涵蓋選本船 AIS 或 GPS，提供地圖插值與已收到的船位。船況和逐字稿只用當時已收到的船位。AIS 來源規則（VDR 與 GateHouse 不合併）、候選對方船、兩船尺寸、逐秒船體最近距離。對方船某一刻的位置與船體距離只在這裡算，曲線與「AIS 目標」共用。來源規則可在 Node 測試。 |
 | | `view_map.js` | 地圖：底圖、歷史航跡、經緯線、比例尺、海圖圖層、船形、船影與跟隨。 |
 | | `measure.js` | 量距：地圖上兩點的距離與真方位；放大的雷達／ECDIS 畫面以一段已知距離定比例後量距。計算可在 Node 測試。 |
@@ -200,7 +200,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `typed.js` | The times of typed lines: remembers what was played of each channel and which lines were typed for it, and gives each line its start and end; also after going back, on another channel, for speech at once, lines moved to another channel, and undo. No page, testable in Node. |
 | | `stretch.js` | Skipping silence and playing stretch by stretch: finds the next sound and stops or jumps at the end of a stretch. Testable in Node. |
 | | `piece.js` | Plays one line, a part picked above the waveforms or what was just heard. A line across cuts can play the original intervals supplied by `srt.js` in order. It stops at the end or repeats the sequence. The sequence position stays out of the case. Testable in Node. |
-| | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. `ownTrack` selects own AIS or GPS by coverage in the review window. The map can interpolate positions. The ship strip and transcript use only reports already received. Both modules load in Node. |
+| | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download; for instrument values, which reports are of one instrument (`grouped`), whether there is a value at a moment (`standing`), and from when it is old (`FRESH`, `HOLD`)); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. `ownTrack` selects own AIS or GPS by coverage in the review window. The map can interpolate positions. The ship strip and transcript use only reports already received. Both modules load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map, time plot, radar and ECDIS screens. `createCache` keeps recent images and cancels obsolete HLD-B reads when seeking or hiding a screen. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
 | | `map_picture.js` | Draws the map again for a saved picture: charts and tracks, the words of the grid, aids and base stations, ships, names and scale, and last the basemap underneath. What is in the picture, its legend and its name are up to `view_map.js`. Testable in Node. |

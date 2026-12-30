@@ -53,6 +53,8 @@ def test_rudder_bar_shows_side_order_every_input_and_age():
     assert r["wide"][1][-3:] == ["左 70°", "0", "右 70°"]
     # The same 10 s limit as the text rows.
     assert r["old"][0][0][0] == "stbd old" and "11 秒前" in r["old"][1][0] and r["limit"][0][0][0] == "stbd"
+    # Past it the picture is pale at once; the row gives the age in whole seconds, so from 10.5 s on.
+    assert r["between"] == [["stbd old", False], ["stbd old", True]]
 
 
 def test_telegraph_keeps_order_answer_and_engines_apart():

@@ -35,6 +35,18 @@ console.log(JSON.stringify({time:[5,10,15,20,29,30,99].map(at),recv:U.lastAtOrBe
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_value_stands_until_its_instrument_ends_it_or_it_is_older_than_the_limit():
+    result = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + r""");
+const list=[{t:1000,port:'c10',talker:'AG'},{t:30000,port:'c2',talker:'AG',lost:34000},{t:50000,port:'c2',talker:'ER'},{t:60000,port:'c10',talker:'AG'}];
+const at=(ms,limit)=>U.standing(list,ms,limit)?.t??null;
+console.log(JSON.stringify({ever:[999,1000,29999,33999,34000].map(ms=>at(ms)),fresh:[11000,11001].map(ms=>at(ms,U.FRESH)),none:[U.standing([],1),U.standing(undefined,1)],
+ instruments:[...U.grouped(list)].map(([k,own])=>[k,own.length]),inputs:['c10','c2','c1'].sort(U.byInput)}));
+""")
+    assert result == {"ever": [None, 1000, 1000, 30000, None], "fresh": [1000, None], "none": [None, None],
+                      "instruments": [["c10|AG", 2], ["c2|AG", 1], ["c2|ER", 1]], "inputs": ["c1", "c2", "c10"]}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_a_clock_without_fractions_names_the_second_a_moment_lies_in():
     seconds = run_node("const U=require(" + json.dumps((SRC / "view_util.js").as_posix()) + ");"
                        "console.log(JSON.stringify([59.97,1893456059.97,1893456060,59.999999999,0.1+0.7,-0.5].map(U.wholeSecond)));")
@@ -75,7 +87,7 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
         code += "vm.runInContext(fs.readFileSync(" + json.dumps((SRC / name).as_posix()) + ",'utf8'),box);\n"
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
-    assert util == ["ONE_REPORT", "PAGE_ROWS", "UNDER_WAY", "ago", "apart", "bearing", "byKey", "chartText", "clockTime", "dateTime", "difference", "download", "duration", "esc", "helm", "keepFocus", "lastAtOrBefore", "lastT", "lasting", "pad", "pageControls", "pageStart", "paired", "patch", "queryMs", "saveTable", "signed", "sizeText", "sourceNames", "spacePlays", "steadyGap", "steadyHeight", "telegraphKey", "toClipboard", "toSide", "twoRudders", "upTo", "watchSpace", "wholeSecond", "written"]
+    assert util == ["FRESH", "HOLD", "ONE_REPORT", "PAGE_ROWS", "UNDER_WAY", "ago", "apart", "bearing", "byInput", "byKey", "chartText", "clockTime", "dateTime", "difference", "download", "duration", "esc", "grouped", "helm", "instrument", "keepFocus", "lastAtOrBefore", "lastT", "lasting", "pad", "pageControls", "pageStart", "paired", "patch", "prcKey", "queryMs", "rpmKey", "saveTable", "signed", "sizeText", "sourceNames", "spacePlays", "standing", "steadyGap", "steadyHeight", "telegraphKey", "toClipboard", "toSide", "twoRudders", "upTo", "watchSpace", "wholeSecond", "written"]
     assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "closest",
                        "create", "hullSize", "hullsAt", "middleHeading", "nearestPass", "onWays", "ownTrack", "placeAt", "plausible", "pointing", "reachable", "targetAt", "ways", "whereAt", "windowTrack"]
 

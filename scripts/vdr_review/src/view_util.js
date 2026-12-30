@@ -13,6 +13,13 @@
    * @param {ArrayLike<{ t: number }>} list @param {number} ms
    */
   const lastT = (list, ms) => { let lo = 0, hi = list.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (list[m].t <= ms) { k = m; lo = m + 1; } else hi = m - 1; } return k; };
+  /** The age of a value is stated after 10 s, and that of a telegraph or a steering mode after 2 minutes: in the conning panel, its pictures, the curves and the exports. */
+  const FRESH = 10000, HOLD = 120000;
+  /**
+   * The last report by then, or null once its instrument has said that it has no valid value (`lost`), and once it is older than `limit` ms.
+   * @param {ArrayLike<any> | undefined} list @param {number} ms @param {number} [limit]
+   */
+  const standing = (list, ms, limit = Infinity) => { const x = list?.[lastT(list, ms)]; return x && !(x.lost <= ms) && ms - x.t <= limit ? x : null; };
 
   /** Text made safe for HTML. @param {any} v */
   const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -119,6 +126,20 @@
   /** Whether the instrument of `x` gives two rudders: each keeps its name, also while only one of them is valid. @param {any[]} rows @param {any} x */
   const twoRudders = (rows, x) => rows.some(r => r.portSide != null && r.stbd != null && r.port === x.port && r.talker === x.talker);
 
+  /** The instrument of a report: one input can carry two. @param {any} x */
+  const instrument = x => x.port + '|' + x.talker;
+  /**
+   * The reports of each instrument (or of what `key` tells apart), in the order of their first ones: a quiet instrument would disappear behind thousands of reports from a busy one.
+   * @param {any[] | undefined} list @param {(x: any) => any} [key] @returns {Map<any, any[]>}
+   */
+  function grouped(list, key = instrument) {
+    const groups = new Map();
+    for (const x of list || []) { const k = key(x), own = groups.get(k); if (own) own.push(x); else groups.set(k, [x]); }
+    return groups;
+  }
+  /** Inputs in the order of their numbers: 2 before 10. @param {any} a @param {any} b */
+  const byInput = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
+
   /** Names the instrument a report came from: its input, and its talker too where that input has two. @param {any[] | undefined} rows @param {(port: any) => string} sourceLabel @returns {(x: any) => string} */
   function sourceNames(rows, sourceLabel) {
     const talkers = /** @type {Map<any, Set<any>>} */ (new Map());
@@ -137,6 +158,9 @@
   }
   // Places whose levers are sent in turn (`place`, conning.js) are telegraphs of their own: one row would jump between them.
   const telegraphKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.engine + (x.place == null ? '' : '|' + x.place), x => x.order, x => x.talker);
+  // One engine or shaft (RPM), one propulsion order (PRC).
+  const rpmKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.source + '|' + x.n, () => '', x => x.talker);
+  const prcKey = (/** @type {any[] | undefined} */ rows) => paired(rows, x => x.port + '|' + x.n, () => '', x => x.talker);
 
   /**
    * Keeps a row at the greatest height its text has needed, so text that wraps now and then
@@ -240,7 +264,7 @@
   /** From this speed (kn) a vessel is under way; below it the course reported is that of the errors of the position. */
   const UNDER_WAY = 0.5;
 
-  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, sourceNames, paired, telegraphKey, lastAtOrBefore, lastT, wholeSecond, lasting, apart, ago, chartText, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, written, bearing, toSide, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
+  const api = { esc, pad, dateTime, clockTime, queryMs, duration, difference, patch, instrument, grouped, byInput, sourceNames, paired, telegraphKey, rpmKey, prcKey, lastAtOrBefore, lastT, FRESH, HOLD, standing, wholeSecond, lasting, apart, ago, chartText, ONE_REPORT, steadyGap, PAGE_ROWS, pageControls, pageStart, upTo, download, saveTable, toClipboard, sizeText, written, bearing, toSide, signed, helm, twoRudders, steadyHeight, byKey, keepFocus, watchSpace, spacePlays, UNDER_WAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VDRViewUtil = api;
 })(typeof self !== 'undefined' ? self : this);

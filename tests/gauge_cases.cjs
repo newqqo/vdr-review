@@ -59,7 +59,8 @@ const cases = {
     return { order: bar([rec(1, 'a', 'AGRSA,-12.0,A,,V'), rec(1, 'a', 'AGROR,-17.5,A,,V,B')]),
       inputs: bar([rec(1, 'a', 'AGRSA,8.0,A,,V'), rec(1, 'b', 'ERRSA,21.0,A,-3.0,A')]),
       wide: bar([rec(1, 'a', 'AGRSA,10.0,A,,V'), rec(9, 'a', 'AGRSA,60.0,A,,V')]),
-      old: bar([rec(1, 'a', 'AGRSA,10.0,A,,V')], 12), limit: bar([rec(1, 'a', 'AGRSA,10.0,A,,V')], 11) };
+      old: bar([rec(1, 'a', 'AGRSA,10.0,A,,V')], 12), limit: bar([rec(1, 'a', 'AGRSA,10.0,A,,V')], 11),
+      between: [11.4, 11.5].map(sec => { const html = panel([rec(1, 'a', 'AGRSA,10.0,A,,V')]).at(sec); return [marks(html.conningRudder)[0][0], html.conningList.includes('秒前')]; }) };
   },
 
   telegraph() {
