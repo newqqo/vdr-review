@@ -95,7 +95,7 @@ function parseLog(bytes, start, path = '') {
   const port = +(NMEA_RE.exec(parts(path).pop()) || [])[1];
   const out = [];
   let skipped = 0, text = '';
-  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '');
     if (!line) continue;

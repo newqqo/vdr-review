@@ -27,7 +27,7 @@ const hldb = () => root.VDRHldb || (typeof module !== 'undefined' && module.expo
 
 const NAME_RE = /^(\d{2})(\d{2})(\d{2}),(\d{2})(\d{2})(\d{2}),([A-Z]{1,3})(\d{0,2}),(\d{1,9})\.(spx|dat|zip|xml|log)$/i;
 const partsOf = (path) => String(path).split(/[\\/]/);
-const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
 function strictUtc(y, mo, d, h, mi, s, ms = 0) {
   if (y < 1990 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59 || ms > 999) return null;
   const t = Date.UTC(y, mo - 1, d, h, mi, s, ms), x = new Date(t);

@@ -65,7 +65,7 @@ const PERIODS_AT_ONCE = 4;   // each may hold a window of 2 MiB, or the whole pe
 
 const u16 = (b, o) => b[o] | b[o + 1] << 8;
 const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
-const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return s; };
+const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
 const nameOf = (path) => {
   const p = String(path);
   return p.slice(1 + Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
