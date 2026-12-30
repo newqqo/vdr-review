@@ -1159,13 +1159,17 @@ async function decodePair(f, data, prevData) {
 async function decodeRecord(f, data, prevData) {
   if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
   const key = [f.path, f.block.sha256 || f.sha256, f.member, f.prevBlock?.path || '', f.prevBlock?.sha256 || '', f.rate, f.samples].join('|');
-  const pair = pairs.get(key) || decodePair(f, data, prevData);
+  const begun = pairs.get(key), pair = begun || decodePair(f, data, prevData);
   pairs.delete(key); pairs.set(key, pair);
   if (pairs.size > 8) pairs.delete(pairs.keys().next().value);
   try {
     const { sides, ...rest } = await pair;
     return { pcm: sides[f.side].slice(), ...rest };
-  } catch (e) { if (pairs.get(key) === pair) pairs.delete(key); throw e; }
+  } catch (e) {
+    if (pairs.get(key) === pair) pairs.delete(key);
+    if (begun) return decodeRecord(f, data, prevData);   // the attempt was the other input's: this one has its own
+    throw e;
+  }
 }
 // 播放到哪就讀哪一張：重讀該區塊（先比對 SHA-256），確認和載入時讀到的是同一張再交出 JPEG。
 async function radarImage(frame, digest) {

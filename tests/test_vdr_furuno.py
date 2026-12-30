@@ -649,6 +649,25 @@ def test_fresh_store_verifies_both_blocks_even_when_pcm_is_cached(made):
     assert result == [1, [5001, 5002], [["core.stream.hashMismatch", False, 0], ["core.furuno.read", False, 0]] * 2]
 
 
+def test_an_attempt_to_decode_that_fails_spoils_only_the_input_it_was_made_for(made):
+    # The two inputs of a pair are in one file, which is decoded once for both. The decoder of the browser can fail once and work the next time.
+    result = node("""run(async()=>{
+      global.DSP=require(SOURCE+'/dsp.js');
+      const r=await V.indexEntries(entries(DIR),null,{hash}), [a,b]=[r.audio.M1[0],r.audio.M2[0]];
+      const data=(await F.readMembers(a.block,hash)).members.get(a.member);
+      let decodes=0, bad=n=>n===1;
+      global.OfflineAudioContext=class{async decodeAudioData(){if(bad(++decodes))throw Error('synthetic');
+        return {numberOfChannels:2,sampleRate:a.rate,length:a.samples,getChannelData:()=>new Float32Array(a.samples)};}};
+      const both=async()=>[...(await Promise.allSettled([F.decodeRecord(a,data),F.decodeRecord(b,data)])).map(x=>x.reason?.i18nKey||x.status),decodes];
+      const once=await both(); decodes=0; bad=()=>false; const again=await both(); decodes=0;
+      const other=[r.audio.M1[1],r.audio.M2[1]].map(f=>({...f,prevBlock:null})), next=(await F.readMembers(other[0].block,hash)).members.get(other[0].member); bad=()=>true;
+      return {pair:[a.member===b.member,a.side,b.side],once,again,damaged:[...(await Promise.allSettled(other.map(f=>F.decodeRecord(f,next)))).map(x=>x.reason?.i18nKey),decodes]};
+    });""", SOURCE=SRC, DIR=made["folder"])
+    assert result["pair"] == [True, 0, 1]
+    assert result["once"] == ["core.furuno.decode", "fulfilled", 2] and result["again"] == ["fulfilled", "fulfilled", 0]
+    assert result["damaged"] == ["core.furuno.decode"] * 2 + [2]                       # what no attempt can decode is told for both
+
+
 def test_charts_in_use_go_with_the_screen_of_the_same_input(made, extract):
     first = [("SY200001", "8/20250101", "4/20250301")]
     second = [("SY200002", "3/20240801", "2/20250101"), ("SY200003", "7/20250301", "")]
