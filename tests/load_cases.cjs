@@ -211,6 +211,14 @@ function stampedLog(ms, bodies) {
   head.write('VoyageDtRec ' + t + '00', 'latin1'); head[28] = 1; head.writeUInt32BE(body.length, 32); head.write('\r\n', 42);
   return new MemFile('EXPORT/Internal_Storage/log/' + t.slice(0, 12) + '/L_' + t.slice(10) + '00.log', new Uint8Array(Buffer.concat([head, body, Buffer.from([0, 0, 13, 10])])));
 }
+/** JCY-1900: the picture of an ECDIS with the charts in use, Internal_Storage/visual/YYYYMMDDhhmm/E1_mmss00_E.dat. */
+function ecdis(ms) {
+  const be = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; }, end = Buffer.from([0, 0, 13, 10]), t = digits(ms), png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), be(8), be(6), be(ms / 1000 >>> 0), Buffer.alloc(8)]);
+  const texts = ['image/png\0VDRI/1.0\r\nSource: SYN\r\nLocation: BRIDGE\r\n', 'identifier=VDRI\r\nchart.chart1=SY400001\r\nchart.chart1.edition=3\r\nchart.chart1.update=2\r\n'].map(s => Buffer.from(s, 'latin1'));
+  const parts = [png, Buffer.concat([be(0), be(png.length), texts[0]]), texts[1]].flatMap((body, k) => [Buffer.from([255, 255, k + 1, 0]), be(body.length), Buffer.from(t.slice(0, 16) + 'E1\0\0', 'latin1'), body, end]);
+  const head = Buffer.alloc(44); head.write('VoyageDtRec ' + t.slice(0, 16), 'latin1'); head[28] = 2; head[31] = 3; head.writeUInt32BE(Buffer.concat(parts).length, 32); head.write('\r\n', 42);
+  return new MemFile('EXPORT/Internal_Storage/visual/' + t.slice(0, 12) + '/E1_' + t.slice(10, 14) + '00_E.dat', new Uint8Array(Buffer.concat([head, ...parts, end])));
+}
 /** One folder a minute with a .itu file (G.722.1 frames of invented bits); the blocks from `lost[0]` up to `lost[1]` are none. */
 function itu(ms, lost = [0, 0]) {
   const n = 3000, b = Buffer.alloc(44 + n * 86, 0x5a), t = new Date(ms).toISOString().slice(0, 16).replace(/[T:]/g, '-');
@@ -1084,6 +1092,18 @@ const cases = {
     return { first: await visit(local, true), second: await visit(local, false), full: await visit(full, false) };
   },
 };
+/** The kept index of a recording with pictures of an ECDIS is written again only with something new in it: pictures of a period three hours later. The charts in use, the same on every picture, are one list. */
+cases.keptIndex = async () => {
+  const local = remembered(), put = local.put, files = [0, 1, 180, 181].flatMap(m => [aac('A1', T + m * MIN), stampedLog(T + m * MIN, ['HEHDT,90.0,T']), ecdis(T + m * MIN)]), writes = [];
+  local.put = async (store, value) => { if (store === 'indexes') writes.push([Object.keys(value.files).length, Object.keys(value.screens || {}).length]); return put(store, value); };
+  const visit = async (...period) => {
+    const p = open({ local }); await p.choose(folder(files)); const before = writes.splice(0), message = await p.load(...period); await wait(20);
+    const { frames, reused } = p.S.screens; return { message, before, writes: writes.splice(0), frames: frames.length, reused, lists: new Set(frames.map(f => f.charts)).size, charts: frames[0].charts.map(c => c.id) };
+  };
+  const out = [await visit('08:00:00', '08:02:00'), await visit('08:00:00', '08:02:00'), await visit('11:00:00', '11:02:00'), await visit('08:00:00', '11:02:00')];
+  const [record] = await local.all('indexes'); delete record.files[files[1].webkitRelativePath];   // a file that could not be read on the visit before
+  return [...out, await visit('08:00:00', '08:02:00')];
+};
 /** Chart records of a .vee recording lie by the hundred in small pieces: they are read as many at a time as the pictures, and those that cannot be understood are named in their order. */
 cases.chartRecords = async () => {
   const p = open(), bytes = Buffer.from('MADE UP'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
@@ -1113,6 +1133,26 @@ cases.letGo = async () => {
     } finally { VDR.sourceIndex = index; }
   };
   return [await visit(), await visit()];
+};
+/** What `read` gives, and the megabytes that it keeps in memory. `again` reads a short text: a page keeps the text it matched last. */
+function kept(read, again) {
+  require('node:v8').setFlagsFromString('--expose-gc');
+  const gc = require('node:vm').runInNewContext('gc'), heap = () => { gc(); return process.memoryUsage().heapUsed / 1e6; }, before = heap(), result = read(); again();
+  return [result, heap() - before];
+}
+/** The names of an AIS table, whose text is let go. */
+cases.letGoTable = async () => {
+  const { AISCSV } = open().page, read = (name, more = '') => AISCSV.parseCsvText('time,mmsi,name,lat,lon\n2030-01-01T08:00:00Z,200000101,' + name + ',1,2\n' + more, 8);
+  const [{ names, rows }, megabytes] = kept(() => read('MADE UP VESSEL ONE', ('x'.repeat(99) + '\n').repeat(80000)), () => read('TWO'));
+  return { names, rows, megabytes };
+};
+/** FURUNO: the readings of the inputs as they were read (thirty for each analogue input in every 15 s), once the panel has them, and the text of a block, of which only the sentences are used. */
+cases.letGoFuruno = async () => {
+  const p = open(), F = p.page.VDRFuruno, lists = [], reading = { id: 1, time: T, blockStart: T, state: 1, volts: 1, order: 0 };
+  for (const [module, name] of [[F, 'digitalTimeline'], [p.page.VDRInputs, 'voltages']]) { const own = module[name]; module[name] = (list, ...more) => { lists.push(list); list.push(reading); return own(list, ...more); }; }
+  await p.pick(furuno(2)); const message = await p.load();
+  const [{ records }, megabytes] = kept(() => F.parseSerialText(furunoLine(T, 'HEHDT,90.0,T') + ('x'.repeat(99) + '\n').repeat(80000) + furunoLine(T, 'WIMWV,045.0,R,10.0,N,A'), T, 'x'), () => F.parseSerialText(furunoLine(T, 'HEHDT,90.0,T'), T, 'x'));
+  return { message, lists: lists.map(l => l.length), shown: p.$('digitalList').textContent.includes('1'), megabytes, sentences: records.map(r => r.s) };
 };
 module.exports = { open, remembered, folder, MemFile, g726, g726log, aac, stampedLog, itu, minutes, cut, T, MIN };
 if (require.main === module) cases[process.argv[2]](process.argv[3]).then(r => { process.stdout.write(JSON.stringify(r)); process.exit(0); }, e => { console.error(e); process.exit(1); });

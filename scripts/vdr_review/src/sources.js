@@ -133,9 +133,12 @@ async function screens({ files, texts, from, to, kept, sha256, openPool, progres
       }
     }, progress);
   } finally { pool?.close(); }
+  const charts = new Map();
   for (let k = 0; k < list.length; k++) {
     const f = list[k], x = results[k];
     if (x.error) { screens.errors.push({ kind: 'radar', error: x.error, path: f.path }); continue; }
+    // Most pictures of an ECDIS have the same charts in use: one list for all of them, in the kept index as well.
+    if (x.r.charts?.length) { const text = JSON.stringify(x.r.charts); x.r.charts = charts.get(text) || charts.set(text, x.r.charts).get(text); }
     // An HLD-B file gives one frame per picture; those are not kept in the folder index.
     for (const r of Array.isArray(x.r) ? x.r : [x.r]) {
       const vendor = f.hldb ? 'hldb' : f.vee ? 'vee' : f.dm100 ? 'dm100' : 'jrc';

@@ -159,7 +159,7 @@
           const hash = cached.files[f.path]?.sha256;
           if (!f.sha256 && /^[0-9a-f]{64}$/.test(hash || '')) f.sha256 = hash;
         }
-        S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt };
+        S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt, identity: cached.identity };
         S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
       }
       cached = null;   // the lines written below would keep it for as long as the tool is open

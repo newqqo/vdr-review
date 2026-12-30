@@ -424,7 +424,8 @@ $('loadbtn').onclick = async () => {
     // The screen pass adds only the optional screen table to this same
     // inventory. Build the path entries once, without delaying input.
     const index = S.indexKey ? await VDRLocal.indexFiles(S.cls) : null;
-    if (index) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
+    // It is written only with something new in it: with the screens of a long recording it is many megabytes.
+    if (index && (S.indexReuse?.identity !== S.keptAs || S.indexReuse?.files !== Object.keys(index).length)) VDRLocal.saveIndex(S.indexKey, { identity: S.keptAs, files: index }, Date.now()).catch(() => {});
     start.remember(S.keptAs);
     text('loadmsg', 'readNavigation');
     const recs = []; S.logSources = [];
@@ -470,7 +471,7 @@ $('loadbtn').onclick = async () => {
         }
       });
       S.screens = screens;
-      if (S.indexKey) {
+      if (index && Object.keys(read).length > screens.reused) {
         // Other windows of the same folder keep their entries, up to a bound on browser storage.
         const merged = { ...S.indexScreens, ...read };
         S.indexScreens = Object.keys(merged).length <= VDRLocal.MAX_INDEXED_SCREENS ? merged : read;
@@ -582,6 +583,7 @@ $('loadbtn').onclick = async () => {
     S.skippedChannels = Object.keys(S.cls.audio).sort().filter(ch => !store.channels[ch]); // recorded, but not in this period
     await startMain({ ...chosen, nav, ais, CHS: store.channels, store }, identified);
     start.loaded(); S.csvTexts = null;
+    if (extras) extras.digital.length = extras.analog.length = 0;   // the inputs panel has its own lists of them
     bar.style.width = '100%'; text('loadmsg', 'complete');
   } catch (err) {
     recordingIds.delete(S.cls);
