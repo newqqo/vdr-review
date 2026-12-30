@@ -4,9 +4,7 @@
 // ladders. They show the same reports as the text rows. Only what the recording contains is drawn, every source on its own.
 (function (/** @type {any} */ root) {
   'use strict';
-  /** The text rows state the age of a value after 10 s, and of a telegraph after 2 minutes. The pictures use the same limits. */
-  const FRESH = 10000, HOLD = 120000;
-  const { toSide, signed, helm, sourceNames, telegraphKey, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { FRESH, HOLD, standing, grouped, byInput, toSide, signed, helm, sourceNames, telegraphKey, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   /** Telegraph lever codes of ETL (IEC 61162-1), from the top of the ladder to the bottom. */
   const STEPS = ['05', '04', '03', '02', '01', '00', '11', '12', '13', '14', '15'];
   /** Full scale of a rudder bar in degrees: the smallest that holds every angle of the recording. */
@@ -14,7 +12,7 @@
 
   /**
    * @typedef {{ values: any, tr: (key: string, params?: object) => string, esc: (text: string) => string, sourceLabel: (port: any) => string,
-   *   rowLabel: (key: string) => string, lastT: (list: any[], ms: number) => number }} Deps
+   *   rowLabel: (key: string) => string }} Deps
    */
 
   /** @param {number} n */
@@ -27,21 +25,13 @@
       + 'L' + px(bx - uy * 5) + ' ' + px(by + ux * 5) + 'L' + px(bx + uy * 5) + ' ' + px(by - ux * 5) + 'z"/>';
   }
 
-  /** @param {any[]} list @param {(x: any) => string} key @returns {Map<string, any[]>} */
-  function grouped(list, key) {
-    const groups = new Map();
-    for (const x of list || []) { const k = key(x); if (groups.has(k)) groups.get(k).push(x); else groups.set(k, [x]); }
-    return groups;
-  }
-
   /** @param {Deps} deps */
   function create(deps) {
-    const { values, tr, esc, sourceLabel, rowLabel, lastT } = deps;
-    const byName = (/** @type {any} */ a, /** @type {any} */ b) => String(a).localeCompare(String(b), 'en', { numeric: true });
+    const { values, tr, esc, sourceLabel, rowLabel } = deps;
     /** The latest report at or before ms, unless its instrument has said since that it has no valid value, and how old it is once that has to be said. @param {any[] | undefined} list @param {number} ms @param {number} limit */
     function now(list, ms, limit = FRESH) {
-      const x = list?.[lastT(list, ms)];
-      return x && !(x.lost <= ms) ? { x, old: ms - x.t > limit, age: ms - x.t > limit ? ' ' + ago(ms - x.t, tr) : '' } : null;
+      const x = standing(list, ms), old = x && ms - x.t > limit;
+      return x && { x, old, age: old ? ' ' + ago(ms - x.t, tr) : '' };
     }
     const sided = (/** @type {number} */ v, /** @type {string} */ unit) => toSide(tr, v, unit);
     const side = (/** @type {number} */ v) => v < 0 ? 'port' : 'stbd';
@@ -50,8 +40,8 @@
 
     // ---- 船形俯視圖：相對風的箭頭由風來的方向指向船；橫移箭頭指向船移動的方向 ----
     // With several wind gauges or speed logs the first is drawn and named. A log counts with sideways speed, over the ground where it measures that.
-    const winds = [...grouped((values.wind || []).filter((/** @type {any} */ x) => x.ref === 'R'), x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]), wind = winds[0] || [];
-    const logs = [...grouped(values.speedLog, x => x.port + '|' + x.talker).values()].sort((a, b) => byName(a[0].port, b[0].port)).map(rows => {
+    const winds = [...grouped((values.wind || []).filter((/** @type {any} */ x) => x.ref === 'R'))].sort((a, b) => byInput(a[0], b[0])).map(x => x[1]), wind = winds[0] || [];
+    const logs = [...grouped(values.speedLog).values()].sort((a, b) => byInput(a[0].port, b[0].port)).map(rows => {
       const basis = ['ground', 'water'].find(k => rows.some(x => x[k][1] != null || x[k][2] != null));
       return basis ? { basis, rows, stern: rows.some(x => x[basis][2] != null) } : null;
     }).filter(x => x != null);
@@ -87,7 +77,7 @@
     // ---- 舵角條：每個來源一條；左右雙舵各一條；舵令標在同一條的上緣，有幾個來源標幾個 ----
     let widest = 0;
     const { rudder: angles, order } = helm(values), rudderName = sourceNames(angles, sourceLabel), orderName = sourceNames(order, sourceLabel);
-    const each = (/** @type {any[]} */ list) => [...grouped(list, x => x.port + '|' + x.talker)].sort((a, b) => byName(a[0], b[0])).map(x => x[1]), rudders = each(angles), orders = each(order);
+    const each = (/** @type {any[]} */ list) => [...grouped(list)].sort((a, b) => byInput(a[0], b[0])).map(x => x[1]), rudders = each(angles), orders = each(order);
     for (const list of [order, angles]) for (const x of list) widest = Math.max(widest, Math.abs(x.stbd ?? 0), Math.abs(x.portSide ?? 0));
     const full = SCALES.find(n => n >= widest) || 90;
     /** Which of the two angles of a report are used in a series. @param {any[]} rows */
@@ -119,7 +109,7 @@
     // ---- 俥鐘階梯：每個來源、每部主機各一座；填滿的一格是回應，右側三角是指令 ----
     const telegraphs = [...grouped(values.telegraph, telegraphKey(values.telegraph))].map(([id, rows]) => ({ id, port: rows[0].port, engine: rows[0].engine, place: rows[0].place || '',
       orders: rows.filter(x => x.order === 'O'), answers: rows.filter(x => x.order === 'A'), lever: rows.some(x => STEPS.includes(x.lever)) }))
-      .filter(x => x.lever).sort((a, b) => byName(a.port, b.port) || a.engine - b.engine || byName(a.place, b.place));
+      .filter(x => x.lever).sort((a, b) => byInput(a.port, b.port) || a.engine - b.engine || byInput(a.place, b.place));
     function telegraph(/** @type {typeof telegraphs[number]} */ t, /** @type {number} */ ms) {
       const o = now(t.orders, ms, HOLD), a = now(t.answers, ms, HOLD), row = 15;
       const strip = (/** @type {string} */ kind, /** @type {number} */ from, /** @type {string} */ key) => '<rect class="' + kind + '" x="1" y="' + (from * row + 1) + '" width="18" height="' + 5 * row + '"/><text class="mid" transform="translate(14 '

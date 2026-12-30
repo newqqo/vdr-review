@@ -4,7 +4,7 @@
 const VDRShipView = (() => {
 'use strict';
 const node = typeof module !== 'undefined' && module.exports;
-const { lastT, written, bearing, ago } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
+const { lastT, standing, written, bearing, ago } = node ? require('./view_util.js') : VDRViewUtil, { navSampleAt, goesAstern, ALERT_STALE_MS } = node ? require('./vdr.js') : VDR;
 // Keep the native calendar and year format. Within one UTC day,
 // finish the stamp using only integral milliseconds (TimeClip).
 const reportPairs = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -54,8 +54,7 @@ function stateOf({ tr, sourceLabel, queryMs, nav, ownReports, ownAge, alerts: al
   /** @param {number} t @param {boolean} [labels] @param {typeof ago} [words] for the age of a value; without them it is written as in the exports */
   function shipItems(t, labels = true, words = undefined) {
     const ms = queryMs(t), unread = !!scope && (ms < scope[0] || ms > scope[1]);
-    const point = ownReports[lastT(ownReports, ms)];
-    const lost = point?.lost <= ms, p = point && ms - point.t <= ownAge && !lost ? point : null, fix = lost ? 'none' : p?.fix;
+    const lost = ownReports[lastT(ownReports, ms)]?.lost <= ms, p = standing(ownReports, ms, ownAge), fix = lost ? 'none' : p?.fix;
     const place = p ? dm(p.lat, 'N', 'S', 2) + ' ' + dm(p.lon, 'E', 'W', 3) : '—';
     const items = [['pos', labels && tr('now.position'), fix ? tr('conn.at', { value: place, place: tr('fix.' + fix) }) : place, p]];
     for (const k of ['hdg', 'cog', 'sog', ...(hasStw ? ['stw'] : [])]) {

@@ -92,7 +92,7 @@
    */
   function create(deps) {
     const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, nav, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
-    const { lastT, wholeSecond } = root.VDRViewUtil;
+    const { standing, wholeSecond } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
     let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
@@ -140,7 +140,7 @@
     }
     /** @param {number} t @param {string} [source] the AIS record to use; the one chosen on the page @returns {any[]} */
     function rows(t, source = $('aisSource').value) {
-      const ms = queryMs(t), point = ownSound()[lastT(ownSound(), ms)], near = point && ms - point.t <= ownAge && !(point.lost <= ms) ? point : null;
+      const ms = queryMs(t), near = standing(ownSound(), ms, ownAge);
       const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
       const heading = ownHdgAt(ms / 1000);
       const here = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), hull = here && hullsNow(ms), out = [];

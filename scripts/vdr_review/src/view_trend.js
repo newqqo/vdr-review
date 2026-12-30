@@ -4,14 +4,12 @@
 // Only values the instruments sent; a line stops where reports stop, so a gap never looks like a steady value.
 (function (/** @type {any} */ root) {
   'use strict';
-  const { written, toSide, signed, helm, twoRudders, sourceNames, paired, telegraphKey, steadyGap, upTo, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
+  const { FRESH, HOLD, instrument, grouped, byInput, written, toSide, signed, helm, twoRudders, sourceNames, telegraphKey, rpmKey, prcKey, steadyGap, upTo, ago } = typeof module !== 'undefined' && module.exports ? require('./view_util.js') : root.VDRViewUtil;
   const { onChannel } = typeof module !== 'undefined' && module.exports ? require('./speakers.js') : root.VDRSpeakers;
   /** Height of one lane, and of the time labels under the last one, in CSS pixels. */
   const LANE = 64, FOOT = 20;
   /** Height of the transcript strip above the lanes. */
   const STRIP = 38;
-  /** The conning panel states the age of a value after 10 s, and of a telegraph after 2 minutes. The curves use the same limits. */
-  const FRESH = 10000, HOLD = 120000;
   /** Reports 12 CSS pixels apart can be told from each other: each gets a dot, as the line between them was not measured. A lane whose values come every 5 s or more says so. */
   const APART = 12, SPARSE = 5000;
   /** Telegraph lever codes of ETL (IEC 61162-1) as steps: ahead up, astern down. */
@@ -49,15 +47,6 @@
     return [...before.values(), ...rows];
   }
 
-  /** @param {any[]} rows @param {(x: any) => string} key @returns {Map<string, any[]>} */
-  function grouped(rows, key) {
-    const groups = new Map();
-    for (const x of rows) { const k = key(x); if (groups.has(k)) groups.get(k).push(x); else groups.set(k, [x]); }
-    return groups;
-  }
-
-  const instrument = (/** @type {any} */ x) => x.port + '|' + x.talker;
-
   /** How long one report is taken to last: 10 s, or three times the usual interval of a slower instrument, at most 2 minutes. @param {Point[]} points */
   function freshFor(points) {
     const gaps = Float64Array.from({ length: Math.max(0, points.length - 1) }, (_, i) => points[i + 1][0] - points[i][0]).sort();
@@ -74,6 +63,7 @@
   function lanes(values, from, to, names) {
     const { tr, sourceLabel, rowLabel, lever } = names, V = values || {}, out = /** @type {Lane[]} */ ([]);
     const cut = (/** @type {string} */ kind) => within(V[kind], from, to);
+    const byId = (/** @type {[string, any[]]} */ a, /** @type {[string, any[]]} */ b) => byInput(a[0], b[0]);
     const points = (/** @type {any[]} */ rows, /** @type {(x: any) => number | null} */ value) => {
       const list = /** @type {Point[]} */ ([]);
       for (const x of rows) { const v = value(x); if (v != null) list.push([x.t, v]); }
@@ -91,7 +81,7 @@
     /** The reports of each instrument: one input can carry two of them. @param {any[] | undefined} all @param {any[]} rows of those in the window @returns {{ rows: any[], which: () => string }[]} */
     const instruments = (all, rows, key = instrument) => {
       const name = sourceNames(all, sourceLabel);
-      return [...grouped(rows, key).values()].sort((a, b) => instrument(a[0]).localeCompare(instrument(b[0]), 'en', { numeric: true })).map(own => ({ rows: own, which: () => name(own[0]) }));
+      return [...grouped(rows, key).values()].sort((a, b) => byInput(instrument(a[0]), instrument(b[0]))).map(own => ({ rows: own, which: () => name(own[0]) }));
     };
     const sideTick = (/** @type {number} */ v) => v === 0 ? '0' : tr(v > 0 ? 'trend.stbdTick' : 'trend.portTick', { value: Math.abs(v) });
     const side = (/** @type {number} */ v, /** @type {string} */ unit) => toSide(tr, v, unit);
@@ -137,7 +127,7 @@
     // Engine telegraph: a lane per engine and source, stepped, because a lever stays where it was put.
     const codeOf = /** @type {Record<string, string>} */ ({});
     for (const [code, level] of Object.entries(LEVEL)) codeOf[level] = code;
-    for (const [id, rows] of [...grouped(within(V.telegraph, from, to, true).filter(x => x.lever in LEVEL), telegraphKey(V.telegraph))].sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true }))) {
+    for (const [id, rows] of [...grouped(within(V.telegraph, from, to, true).filter(x => x.lever in LEVEL), telegraphKey(V.telegraph))].sort(byId)) {
       const step = (/** @type {string} */ kind, /** @type {string} */ label, /** @type {boolean} */ order) => ({ label: () => tr(label),
         points: points(rows.filter(x => x.order === kind), x => LEVEL[/** @type {keyof typeof LEVEL} */ (x.lever)]), order, step: true, limit: HOLD, hold: true });
       const series = [step('A', 'trend.answer', false), step('O', 'trend.telegraphOrder', true)];
@@ -147,10 +137,9 @@
     }
 
     // Engine and shaft speed apart: their ranges can differ by a gear ratio. Pitch only where it changes.
-    const speeds = cut('rpm'), rpmId = paired(V.rpm, x => x.port + '|' + x.source + '|' + x.n, () => '', x => x.talker);   // as in view_conning.js
-    const byId = (/** @type {[string, any[]]} */ a, /** @type {[string, any[]]} */ b) => a[0].localeCompare(b[0], 'en', { numeric: true });
+    const speeds = cut('rpm'), rpmId = rpmKey(V.rpm);
     // Propulsion orders (PRC) lie over what they order, as a rudder order does: revolutions over the engine speed, pitch over the pitch.
-    const prcId = paired(V.prc, x => x.port + '|' + x.n, () => '', x => x.talker), demands = [...grouped(cut('prc'), prcId)].sort(byId), shown = new Set();
+    const prcId = prcKey(V.prc), demands = [...grouped(cut('prc'), prcId)].sort(byId), shown = new Set();
     const demand = (/** @type {(x: any) => number | null} */ value, /** @type {(list: Point[], id: string) => boolean} */ keep) => demands.flatMap(([id, rows]) => {
       const list = points(rows, value);
       if (!list.length || !keep(list, id)) return [];

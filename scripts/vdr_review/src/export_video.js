@@ -65,7 +65,7 @@ function fitting(lines, t) {
  */
 function create(deps) {
   const { $, tr, esc, html, text, errorText, uiError, fmtDT, chLabel, screenLabel, DUR, NAME, timeAt, tz, editor, queryMs, au, store, radar, nav, ownReports, ownAge, osel, targetRows, shipItems, range, downloadArchive, downloaded } = deps;
-  const { lastAtOrBefore, lastT } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exportAsr', 'exBundle', 'packNow'].map($);
+  const { lastAtOrBefore, lastT, standing } = VDRViewUtil, buttons = ['exportVideo', 'exportRange', 'exportWhole', 'exportAsr', 'exBundle', 'packNow'].map($);
 
   /** The sound of the channels, each in its ear as set under "Sound", without the enhancement. @param {string[]} names @param {number} from @param {number} to @param {() => void} check */
   async function sound(names, from, to, check) {
@@ -186,11 +186,11 @@ function create(deps) {
       ctx.strokeStyle = COLOR.line; ctx.lineWidth = 1.5;
       for (const r of [reach / 2, reach]) { ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, 2 * Math.PI); ctx.stroke(); }
       font(20, true); write('N', cx - 7, top + 14, COLOR.faint);
-      const k = lastT(ownReports, ms), here = ownReports[k];
-      if (here && ms - here.t <= ownAge && !(here.lost <= ms)) {
+      const here = standing(ownReports, ms, ownAge);
+      if (here) {
         const lat = here.lat, east = 60 * Math.cos(lat * rad) * scale, value = (/** @type {string} */ key) => VDR.navSampleAt(nav, key, ms)?.value ?? null;
         ctx.strokeStyle = COLOR.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy);
-        for (let i = k; i >= 0 && ownReports[i].t > ms - TRACK; i--) ctx.lineTo(cx + (((ownReports[i].lon - here.lon + 540) % 360 + 360) % 360 - 180) * east, cy - (ownReports[i].lat - lat) * 60 * scale);
+        for (let i = lastT(ownReports, ms); i >= 0 && ownReports[i].t > ms - TRACK; i--) ctx.lineTo(cx + (((ownReports[i].lon - here.lon + 540) % 360 + 360) % 360 - 180) * east, cy - (ownReports[i].lat - lat) * 60 * scale);
         ctx.stroke();
         /** A vessel: a triangle the way it heads (a ring when unknown) and where it gets in six minutes. */
         const vessel = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number | null} */ way, /** @type {number | null} */ course, /** @type {number | null} */ speed, /** @type {string} */ color, size = 9) => {

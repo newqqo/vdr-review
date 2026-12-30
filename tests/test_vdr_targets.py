@@ -99,7 +99,7 @@ def test_wrong_own_positions_make_no_collision():
     assert (r["few"]["label"], r["few"]["model"], r["few"]["table"]) == (r["right"]["label"], r["right"]["model"], r["right"]["table"])
     # The targets now, and those of the whole period, use the same positions.
     targets = CASES.parent.parent.joinpath("scripts/vdr_review/src/view_targets.js").read_text(encoding="utf-8")
-    assert "point = ownSound()[lastT(ownSound(), ms)]" in targets and "V.closest(V.plausible(own), " in targets and "new Set(V.plausible(own))" in targets and "V.nearestPass(nearest, track, " in targets
+    assert "near = standing(ownSound(), ms, ownAge)" in targets and "V.closest(V.plausible(own), " in targets and "new Set(V.plausible(own))" in targets and "V.nearestPass(nearest, track, " in targets
 
 
 def test_a_distance_that_is_not_known_is_not_called_far():
