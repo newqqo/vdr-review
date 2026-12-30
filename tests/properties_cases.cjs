@@ -305,6 +305,16 @@ const cases = {
     rule('minute', got.every(x => x.t >= T0 && x.t < T0 + 60000), () => [kind, got.filter(x => !(x.t >= T0 && x.t < T0 + 60000)).map(x => [x.t - T0, x.port, x.s])]);
     if (got.length) passes(rule, got);
   }),
+  // ---------- sounds ----------
+  /** What is kept for transcription in a part of the sound is what the plan for the whole keeps there, except close to the ends of the part. */
+  parts: () => rounds(300, (r, rule) => {
+    const S = require(src('stretch.js')), rate = r.pick([8000, 14000, 22050]), seconds = r.int(12, 60), samples = Math.round((seconds - r.next()) * rate), env = new Uint8Array(seconds * 20), known = new Uint8Array(seconds * 20).fill(1), gaps = [];
+    for (let k = 0; k < env.length;) { const n = r.pick([1, 1, 2, 14, 15, 16, 39, 40, 41, 80]); env.fill(r.pick([0, 0, 0, S.QUIET / 2, S.QUIET / 2 + 1, S.QUIET, 90]), k, k + n); known.fill(r.chance(.03) ? 0 : 1, k, k + n); k += n; }
+    for (let at = r.next() * 9; at < seconds; at += r.next() * 20) { const from = at; at += r.pick([.01, .3, 2.5]); gaps.push([from, Math.min(seconds, at)]); }
+    const plan = (from, to) => S.transcription({ env, known, rate, gaps, from, samples: to }), near = 2 * S.REST * rate, from = r.chance(.2) ? 0 : r.int(0, samples), to = r.chance(.2) ? samples : r.int(from, samples);
+    const a = from && from + near, b = to < samples ? to - near : to, within = list => list.map(x => x.map(y => Math.max(a, Math.min(b, y)))).filter(x => x[1] > x[0]);
+    if (b > a) rule('same', same(within(plan(from, to)), within(plan(0, samples))), () => [rate, samples, from, to, gaps, within(plan(from, to)), within(plan(0, samples))]);
+  }),
   // ---------- files with lengths in them ----------
   /** The lengths in the headers of a WAV and of the package around it are those of the bytes that follow. */
   packages: () => rounds(60, async (r, rule) => {

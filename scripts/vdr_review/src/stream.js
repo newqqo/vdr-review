@@ -89,7 +89,7 @@ async function createStoreAsync(options) {
   }
 }
 function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onUpdate = () => {}, maxCacheBytes = DEFAULT_CACHE_BYTES,
-  collectEnvelopes = true, minEnvelopeRms = 0, cacheLongRecords = false, decoderLimit = 1 }, pause) {
+  collectEnvelopes = true, minEnvelopeRms = 0, cacheLongRecords = false, decoderLimit = 1, straight = false }, pause) {
   const duration = (W1 - W0) / 1000;
   if (!Number.isFinite(duration) || duration <= 0) throw coreError('stream.time');
   if (!Number.isSafeInteger(maxCacheBytes) || maxCacheBytes < 0) throw coreError('stream.cache');
@@ -177,9 +177,11 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
   if (!Object.keys(channels).length) throw coreError('stream.noAudio');
   // Only independent records may be prepared concurrently. Keep one decoder
   // free for playback. AAC lead decisions and paired FURUNO blocks stay serial.
+  // straight: an export, which reads its ranges once and in order. The records after the one it waits for are prepared meanwhile.
   const independent = Object.values(channels).every(c => ['g726', 'ogg', 'mp2', 'speex', 'mp3', 'g7221'].includes(c.codec));
-  const aheadLimit = collectEnvelopes && independent && Number.isInteger(decoderLimit)
+  const aheadLimit = (collectEnvelopes || straight) && independent && Number.isInteger(decoderLimit)
     ? Math.max(0, Math.min(3, decoderLimit - 1, Math.floor(DEFAULT_CACHE_BYTES / largest))) : 0;
+  const coming = new Map();
   let waveTail = null, head = null;
   let activeWaveDecoders = 0, peakWaveDecoders = 0, peakRangeDecoders = 0;
   // The normal LRU still determines exactly which reads require fresh file
@@ -385,6 +387,13 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     job.ready = prepareRecord(ch, r, decodeAudio, job).catch(fatal => ({ fatal }));
     return job;
   }
+  /** The job of a record read in its turn, with the next ones begun as well. */
+  function upcoming(ch, r) {
+    for (const next of records[ch].slice(r.rank - 1, r.rank - 1 + aheadLimit)) if (next.status === 'pending' && !coming.has(next)) coming.set(next, prepare(ch, next));
+    const job = coming.get(r);
+    coming.delete(r);
+    return job;
+  }
   function promote(key) {
     const pcm = cache.get(key);
     cache.delete(key);
@@ -430,7 +439,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
     if (channels[ch].codec === 'vorbis') return decodeVorbis(ch, r);
     // A cancelled scan's speculative reads are already obsolete even if the
     // current record is still waiting for storage. Never lend them to a seek.
-    const job = head && r.status === 'pending' && !head.signal?.aborted && head.ahead.get(r);
+    const job = straight ? upcoming(ch, r) : head && r.status === 'pending' && !head.signal?.aborted && head.ahead.get(r);
     const result = job && !job.failedPlayback ? await job.ready : await prepareRecord(ch, r);
     assertAlive();
     if ('fatal' in result) {
@@ -482,7 +491,8 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
             || Math.abs(rec.duration - f.duration) > 1 / rate) throw coreError('stream.indexMismatch');
       } catch (error) { return { error }; }
     }
-    activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, activeDecoders);
+    // The receipt of an export is the same on every computer: it counts the decoder waited for, not those ahead of it.
+    activeDecoders++; peakActiveDecoders = Math.max(peakActiveDecoders, straight ? 1 : activeDecoders);
     if (job) peakWaveDecoders = Math.max(peakWaveDecoders, ++activeWaveDecoders);
     else peakRangeDecoders = Math.max(peakRangeDecoders, activeDecoders - activeWaveDecoders);
     try {
@@ -817,7 +827,7 @@ function* buildStore({ audio, W0, W1, decodeAudio, decodeG726 = decodeAudio, onU
       cacheRecords: cache.size, maxReadSeconds, activeDecoders, peakActiveDecoders,
       envelopeRequests, envelopeDecodedRecords, envelopeReusedRecords,
       envelopeCancelledRequests, activeEnvelopeRequests,
-      ...(aheadLimit ? { decoderLimit: aheadLimit + 1, peakWaveDecoders, peakRangeDecoders } : {}),
+      ...(aheadLimit && !straight ? { decoderLimit: aheadLimit + 1, peakWaveDecoders, peakRangeDecoders } : {}),
       ...(maxReplayBytes ? { replayBytes, peakReplayBytes, maxReplayBytes, replayHits } : {}) }),
     destroy() {
       alive = false; cache.clear(); replay.clear(); verifiedBlocks.clear();

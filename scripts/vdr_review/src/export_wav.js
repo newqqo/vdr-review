@@ -169,23 +169,38 @@ function create(deps) {
   /** Whether the sound of these channels goes into one ZIP. */
   const fits = (/** @type {string[]} */ channels, /** @type {number} */ from, /** @type {number} */ to) =>
     channels.reduce((bytes, ch) => bytes + (to - from) / 1000 * CHS[ch].rate * 2, 0) < 0xffffffff;
-  // Read and verify every source before choosing cuts. Keep only the waveform and the store's bounded PCM cache.
-  // The second pass reads just the retained intervals. A WAV header needs their exact sample count up front.
-  /** @param {any} store @param {string} ch @param {number} samples @param {() => void} check @param {(p: number) => void} say */
-  async function transcriptionPlan(store, ch, samples, check, say) {
-    const c = store.channels[ch];
-    for (let i = 0; i < store.duration; i += 60) {
-      const end = Math.min(i + 60, store.duration);
-      check();
-      await store.ensureEnvelopes([ch], i, end);
-      check();
-      if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
-      say(Math.round(60 * end / store.duration));
+  /** The sound from sample `i` on, a minute at most. A source that cannot be read ends the export.
+   * @param {any} store @param {string} ch @param {number} i @param {number} samples @param {() => void} check @returns {Promise<Int16Array<ArrayBuffer>>} */
+  async function minute(store, ch, i, samples, check) {
+    const { rate, qa } = store.channels[ch], stop = Math.min(samples, i + rate * 60);
+    check();
+    const { pcm } = await store.readRange(ch, i / rate, stop / rate);
+    check();
+    if (qa.bad.length) throw uiError('exportReadError', { file: qa.bad[0].file, reason: qa.bad[0].reason });
+    if (pcm.length !== stop - i) throw uiError('exportSampleMismatch');
+    return pcm;
+  }
+  // Read, verify and decode every source once. What is kept of the sound is certain once the seconds after it are known, so
+  // each reading begins with the last seconds of the one before. The parts wait in Blobs, outside the memory of the page:
+  // a WAV header needs their exact sample count up front.
+  /** @param {any} store @param {string} ch @param {number} samples @param {() => void} check @param {(p: number) => void} say @returns {Promise<{ intervals: number[][], parts: Blob[] }>} */
+  async function transcriptionCopy(store, ch, samples, check, say) {
+    const c = store.channels[ch], near = 2 * VDRStretch.REST * c.rate, parts = [];
+    const plan = (/** @type {number} */ from, /** @type {number} */ to) =>
+      VDRStretch.transcription({ rate: c.rate, from, samples: to, env: c.env, known: c.envKnown, gaps: c.qa.gaps });
+    for (let at = 0, size = 44; at < samples;) {
+      const pcm = await minute(store, ch, at, samples, check), read = at + pcm.length, stop = read < samples ? read - near : read;
+      const inside = (/** @type {number} */ i) => Math.max(at, Math.min(stop, i)) - at;
+      const part = new Blob(plan(Math.max(0, at - near), read).map(([a, b]) => pcm.subarray(inside(a), inside(b))));
+      parts.push(part); size += part.size; at = stop;
+      if (size >= 0xffffffff) throw uiError('exportWavLimit');
+      say(Math.round(80 * at / samples));
+      await VDRProject.yieldTask();
     }
-    const intervals = VDRStretch.transcription({ rate: c.rate, samples, env: c.env, known: c.envKnown, gaps: c.qa.gaps });
+    const intervals = plan(0, samples);
     if (!intervals.length) throw uiError('asrQuiet');
     if (intervals.length > 120000) throw uiError('asrShorter');
-    return intervals;
+    return { intervals, parts };
   }
   /** Decodes the range of each channel to a WAV with its subtitles, alignment and manifest, and hands all of them to `deliver` at once.
    * spare: for the results package, which has subtitles of its own: a channel without sound there or with a damaged file is left out and handed over with its error; with none left it is an error as well. */
@@ -222,37 +237,33 @@ function create(deps) {
             // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
             // 4 counts RMS in 16-bit PCM (about −78 dBFS). Codec noise around digital zero
             // otherwise appears loud on a channel with a nearly silent background.
-            decodeAudio: decodeChannel, collectEnvelopes: compact, minEnvelopeRms: compact ? 4 : 0,
+            decodeAudio: decodeChannel, straight: true, decoderLimit: Math.floor(decoderLimit / Math.min(together, channels.length)), collectEnvelopes: compact, minEnvelopeRms: compact ? 4 : 0,
             maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
           const c = store.channels[ch];
           if (!c) throw uiError('exportNoAudio');
           const rate = c.rate, samples = Math.round((endUTC - startUTC) / 1000 * rate);
           say(0);
-          const intervals = compact ? await transcriptionPlan(store, ch, samples, check, say) : [[0, samples]];
+          const { intervals, parts } = compact ? await transcriptionCopy(store, ch, samples, check, say) : { intervals: [[0, samples]], parts: null };
           const total = intervals.reduce((n, [a, b]) => n + b - a, 0);
           let processing = /** @type {any} */ ({ kind: 'decoded_original', gain: 1 });
           const processingChunks = [];
           if (total * 2 + 44 >= 0xffffffff) throw uiError('exportWavLimit');
           const wav = job.wav = VDRProject.createWavBuilder({ background: total * 2 > 4 * 1024 * 1024 });
           wav.append(DSP.wavHeader(total, rate));
-          let hashing, written = 0, percent = compact ? 60 : 0;
-          for (const [from, to] of intervals) for (let i = from; i < to; i += rate * 60) {
-            check();
-            const stop = Math.min(to, i + rate * 60), r = await store.readRange(ch, i / rate, stop / rate);
-            check();
-            if (c.qa.bad.length) throw uiError('exportReadError', { file: c.qa.bad[0].file, reason: c.qa.bad[0].reason });
-            let pcm = r.pcm;
+          let hashing, written = 0, percent = compact ? 80 : 0;
+          while (parts ? parts.length : written < total) {
+            let pcm = parts ? new Int16Array(await /** @type {Blob} */ (parts.shift()).arrayBuffer()) : await minute(store, ch, written, total, check);
             if (enhanced) {
               const clip = VDRMedia.clipPCM(pcm, rate, 0, pcm.length / rate, true);
-              pcm = clip.pcm; processingChunks.push({ start: i, end: stop, processing: clip.processing });
+              if (clip.pcm.length !== pcm.length) throw uiError('exportSampleMismatch');
+              pcm = clip.pcm; processingChunks.push({ start: written, end: written + pcm.length, processing: clip.processing });
             }
-            if (pcm.length !== stop - i) throw uiError('exportSampleMismatch');
             // Verify the preceding immutable part in parallel with just this
             // read. Do not queue a growing backlog of decoded minutes.
             if (hashing) { await hashing; check(); }
             hashing = wav.append(pcm);
             written += pcm.length;
-            const current = compact ? 60 + Math.round(written / total * 40) : Math.round(stop / total * 100);
+            const current = compact ? 80 + Math.round(written / total * 20) : Math.round(written / total * 100);
             if (!compact || current !== percent) { say(current); percent = current; }
             await VDRProject.yieldTask();
           }
@@ -260,8 +271,9 @@ function create(deps) {
           if (hashing) { await hashing; check(); }
           const actual = store.exportCoverage(ch);
           if (!actual.covered_samples) throw uiError('exportNoAudio');
-          // No missing source sample may be silently turned into padding in a transcription copy.
-          if (written !== total || (compact ? actual.covered_samples : actual.covered_samples + actual.zero_filled_samples) !== total) throw uiError('exportSampleMismatch');
+          // No missing source sample may be silently turned into padding in a transcription copy: what was not read is what its cuts left out as a gap.
+          const absent = compact ? c.qa.gaps.reduce((n, [a, b]) => n + Math.round(b * rate) - Math.round(a * rate), 0) : total - actual.covered_samples;
+          if (written !== total || actual.zero_filled_samples !== absent) throw uiError('exportSampleMismatch');
           if (enhanced) processing = VDRMedia.enhancedProcessing(rate, startUTC, total, processingChunks);
           const { blob, hash } = wav.finish(), suffix = enhanced ? tr('fileEnhanced') : '';
           const source = { kind: 'vdr-transcription-export', version: compact ? 2 : 1, recording_id: S.identity, ...VDRProject.contentBinding(S.contents), channel: ch,

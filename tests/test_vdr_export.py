@@ -50,6 +50,19 @@ def test_transcription_omits_quiet_tracks_and_remembers_only_the_wavs_delivered(
     assert r["stores"] == {"made": 3, "closed": 3} and r["times"] == 1 and r["free"]
 
 
+def test_the_copy_for_transcription_holds_the_samples_of_its_parts_wherever_a_reading_ends():
+    for channel in case("transcription")["kept"]:
+        assert channel["parts"] == [[1.25, 3.75], [6.25, 8.75]] and [s for s, _ in channel["seconds"]] == [2, 3, 7, 8]
+    (kept,) = case("cuts")["kept"]
+    # A pause of two seconds stays, a longer one is left out between its margins.
+    assert kept["parts"] == [[53.45, 55.85], [57.15, 60.85], [111.15, 112.85], [115.45, 118.75], [167.25, 172.95]]
+    expected, before = [], 0
+    for start, end in kept["parts"]:
+        expected += [[s, round((before + s - start) * 8000)] for s in range(200) if start <= s < end]
+        before += end - start
+    assert kept["seconds"] == expected
+
+
 def test_long_quiet_transcription_can_fit_even_when_continuous_wavs_would_exceed_zip_capacity():
     r = case("longTranscription")
     assert r["error"] is None and r["times"] == 1 and r["history"] == ["before", "A1", "A2", "A3"]

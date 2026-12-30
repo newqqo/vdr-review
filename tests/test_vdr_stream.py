@@ -996,6 +996,31 @@ console.log(JSON.stringify([await run(1),await run(4)]));
     assert parallel["finished"][0] != 1
 
 
+def test_an_export_prepares_the_next_records_and_has_the_same_sound_receipt_and_errors():
+    r = run_node("""
+async function run(decoderLimit, damaged) {
+ const files=[record(0,0),record(1,35),record(2,60),record(3,130),record(4,190)],parts=[];
+ if(damaged)files[3].sha256='0'.repeat(64);
+ let active=0,most=0;
+ const st=store(files,250,{decoderLimit,straight:true,collectEnvelopes:false,decodeG726:async(ch,job)=>{
+  most=Math.max(most,++active);await tick();active--;return decoder(ch,job);
+ }});
+ const error=await failure(async()=>{for(let i=0;i<250;i+=60)parts.push([...(await st.readRange('C1',i,Math.min(250,i+60))).pcm.filter((_,k)=>k%4000===0)])});
+ const c=st.channels.C1;
+ return {most,error,result:{parts,stats:st.stats(),qa:c.qa,decoder:c.decoder,sources:c.sources,coverage:st.exportCoverage('C1')}};
+}
+console.log(JSON.stringify([await run(1),await run(4),await run(1,true),await run(4,true)]));
+""")
+    serial, ahead, stopped, stopped_ahead = r
+    # One of the four decoders stays free for playing.
+    assert serial["most"] == 1 and ahead["most"] == 3
+    assert serial["error"] is None and serial["result"] == ahead["result"] and len(serial["result"]["parts"]) == 5
+    assert serial["result"]["stats"]["peakActiveDecoders"] == 1 and serial["result"]["stats"]["decodedRecords"] == 5
+    # A damaged record is told in its turn, with the sound before it already delivered.
+    assert stopped["error"] == stopped_ahead["error"] is not None and stopped["result"]["parts"] == stopped_ahead["result"]["parts"]
+    assert len(stopped["result"]["parts"]) == 2
+
+
 def test_playback_overtakes_pending_background_scans_and_shares_the_same_record():
     r = run_node("""
 const files=Array.from({length:5},(_,i)=>record(i));
