@@ -109,6 +109,14 @@ def test_an_engine_speed_inferred_to_be_the_order_is_found_like_an_order():
     assert r["busy"] == [[3, 0]]
 
 
+def test_moves_within_thirty_seconds_join_the_first_match_without_searching_the_whole_past():
+    r = case("grouped")
+    assert r["count"] == 450
+    assert r["first"] == [[0, 31000, 6, []], [90000, 1000, 5, ["0"]], [120001, 1000, 6, ["1"]]]
+    assert r["both"] == [[0, 21000, 9, []], [10000, 1000, 7, ["0"]]]
+    assert r["reads"] < 50000, "two series of 600 readings need no scan of all earlier groups"
+
+
 def test_a_large_rudder_angle_is_one_place_until_it_eases():
     r = case("rudder")
     assert [(h["t"], h["to"], h["peak"]) for h in r["stbd"]] == [(20, 60, 35), (100, 109, 32), (200, 210, 32)]
