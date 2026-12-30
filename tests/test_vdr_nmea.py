@@ -57,13 +57,32 @@ def test_the_clock_check_names_steps_and_a_date_1024_weeks_early():
     assert (r["early"]["rollover_weeks"], r["early"]["rest_s"]) == (1024, 0.5)
 
 
+def test_a_sentence_sent_again_stands_for_each_copy():
+    r = case("again")
+    # Every fourth sentence is a heading; one of them was cut short. The same rate of turn comes from two inputs.
+    assert r["headings"] and r["times"] and r["rot"] == [24000, True]
+    assert r["streams"] == [["c1", 24000, [["HEHDT", 12000], ["TIROT", 12000]], 1], ["c2", 24000, [["TIROT", 24000]], 12000]] and r["unchecked"] == [0, 12000]
+    assert r["asked"] == [3, 10000, True, 0, True]
+
+
+def test_inputs_with_like_names_are_kept_apart():
+    r = case("inputs")
+    assert r["index"] == [["", [4]], [1, [0, 6]], ["1", [1, 5]], [None, [2, 3]]] and r["streams"] == [["", 1], [1, 2], ["1", 2], [None, 2]]
+
+
+def test_the_sentences_of_a_file_are_held_once_without_its_text():
+    r = case("once")
+    assert r["read"] == [60000, True] and r["rows"] == [3000, ["c1", "$HEHDT,90.0,T*16"], ["c2", "$WIMWV,045.0,R,10.0,N,A*13"]]
+    assert r["megabytes"] < 2, "8 MB of other lines stood beside them"
+
+
 def test_vdr_hands_out_what_the_files_behind_it_offer():
     r = case("parts")
     # In the order of the page every file finds the ones it needs.
     assert r["loaded"] == ["VDRNmea", "VDRAis", "VDRConning", "VDRJrc", "VDR"] and r["page"]
     assert r["copies"] == [] and r["missing"] == []
     assert r["handed"] == {
-        "nmea.js": ["ALERT_STALE_MS", "checksumOk", "goesAstern", "markCut", "markLost", "navAt", "navNearestAt", "navSampleAt", "navSeries"],
+        "nmea.js": ["ALERT_STALE_MS", "checksumOk", "goesAstern", "markCut", "markLost", "navAt", "navNearestAt", "navSampleAt", "navSeries", "remembered"],
         "ais.js": ["decodeAis"],
         "conning.js": ["alarmSpanAt", "alarmTable", "alertItem", "alertTitleKey", "bellPorts", "conningSeries", "eventsInWindow", "hasEngineReport", "isBellStep", "standardAlert", "standingAt"],
         "jrc.js": ["jrcEventLog", "jrcEventMeaning", "jrcOldEventMeaning", "jrcPanelCode", "jrcVersionSentences", "parseAudioRecord", "parseJrcCheck", "parseJrcConfig",

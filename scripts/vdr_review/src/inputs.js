@@ -6,6 +6,8 @@
 // Switches that carry their name in the sentence, such as those of a navigation light panel, are listed under that name for every make.
 (function (/** @type {any} */ root) {
   'use strict';
+  /** @type {typeof import('./vdr.js')} */
+  const { remembered } = typeof module !== 'undefined' && module.exports ? require('./vdr.js') : root.VDR;
   /** Full scale of the converters. A reading at the limit is an open or overloaded input, not a value. */
   const TOP_VOLTS = 10 * 32767 / 32768, BOTTOM_VOLTS = -10, TOP_COUNTS = 4095;
   /** Just past the end of a curve the end value holds (a stopped shaft reads a little under its zero point): 5% of the curve's length. */
@@ -30,6 +32,7 @@
 
   /**
    * @typedef {[number, number][]} Scale raw reading and value, in rising order of the raw reading
+   * @typedef {{ t: number, port: any, s: string }} Sent a sentence, with its UTC ms and its input
    * @typedef {{ t: number, raw: number, value: number | null }} Sample UTC ms, raw reading, and the value where the scale applies
    * @typedef {{ key: string, id: number, name: string, category: string, unit: string, rawUnit: string, scaled: boolean,
    *   kind: 'rudder' | 'order' | 'rpm' | null, samples: Sample[] }} Analog
@@ -159,8 +162,29 @@
     return timeline;
   }
 
-  /** Records in the order of their times. @template {{ t: number }} T @param {T[]} rows @returns {T[]} */
-  const inOrder = rows => rows.some((r, i) => i && rows[i - 1].t > r.t) ? rows.sort((a, b) => a.t - b.t) : rows;
+  /** What a sentence says when it comes from this input. @template T @param {(s: string, port: any) => T} read @returns {(r: { port: any, s: string }) => T} */
+  const byInput = read => {
+    const inputs = new Map();
+    return ({ port, s }) => (inputs.get(port) || inputs.set(port, remembered(s => read(s, port))).get(port))(s);
+  };
+  /**
+   * Hands over each record in which something is found, in the order of their times. @param {Sent[]} records
+   * @param {(r: Sent) => any} wanted a quick look @param {(r: Sent) => any[]} read @param {(r: Sent, found: any[]) => void} use @param {() => Promise<void>} [pause]
+   */
+  async function inOrder(records, wanted, read, use, pause) {
+    const rows = /** @type {Sent[]} */ ([]);
+    let count = 0;
+    for (const r of records) {
+      if (pause && ++count % 4096 === 0) await pause();
+      if (wanted(r)) rows.push(r);
+    }
+    if (rows.some((r, i) => i && rows[i - 1].t > r.t)) rows.sort((a, b) => a.t - b.t);
+    for (const r of rows) {
+      if (pause && ++count % 4096 === 0) await pause();
+      const found = read(r);
+      if (found.length) use(r, found);
+    }
+  }
 
   /**
    * A contact named by the layout in a Danelec recording: `word` is the kind of sentence. In `PDAND` the key is the group and
@@ -198,18 +222,17 @@
       return { id: i + 1, name: twins.length ? c.name + ' [' + which + ']' : c.name, category: '', on: c.on, off: c.off, input, source: c.word + ' ' + input, pause: PAUSE };
     });
     // The word of a sentence is its whole address, or the address after the talker.
-    const groupOf = (/** @type {{ port: any, s: string }} */ r) => {
-      const comma = r.s.indexOf(',');
-      return r.s[0] === '$' && comma > 0 ? by.get(r.port + '|' + r.s.slice(1, comma)) || by.get(r.port + '|' + r.s.slice(3, comma)) : null;
-    };
-    let count = 0;
-    for (const r of inOrder(records.filter(groupOf))) {
-      if (pause && ++count % 4096 === 0) await pause();
-      const f = fieldsOf(r.s), states = groupOf(r).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
-      if (!states.length || !valid(r.s)) continue;
+    const groupOf = byInput((s, port) => {
+      const comma = s.indexOf(',');
+      return s[0] === '$' && comma > 0 && (by.get(port + '|' + s.slice(1, comma)) || by.get(port + '|' + s.slice(3, comma))) || null;
+    });
+    await inOrder(records, groupOf, byInput((s, port) => {
+      const f = fieldsOf(s), states = groupOf({ port, s }).map((/** @type {any} */ x) => [x.id, stateIn(x.c, f)]).filter((/** @type {any[]} */ x) => x[1] != null);
+      return states.length && valid(s) ? states : [];
+    }), (r, states) => {
       used.add(r); ports.set(r.port, (ports.get(r.port) || 0) + (counted(r.s) ? 0 : 1));
       for (const [id, state] of states) log.note(id, state, r.t);
-    }
+    }, pause);
     const timeline = settle(log, id => digital[id - 1]);
     return timeline.size ? { timeline, digital, analog: [], ports, layout: true, used } : null;
   }
@@ -225,22 +248,21 @@
    */
   async function switches(records, valid, known, pause, counted = () => false) {
     const log = stateLog(), by = new Map(), ports = new Map(), digital = /** @type {any[]} */ ([]);
-    let count = 0;
-    for (const r of inOrder(records.filter(r => r.s[0] === '$' && (r.s.includes(',S,') || STATED.test(r.s))))) {
-      if (pause && ++count % 4096 === 0) await pause();
-      const f = fieldsOf(r.s), found = /** @type {[string, number][]} */ ([]);
-      const stated = STATED.exec(r.s), taken = name => inWords(name) && !known(name);
-      if (f.length < 5 || f.length % 4 !== 1) continue;
-      if (stated && taken(stated[1].trim())) found.push([stated[1].trim(), +stated[2]]);
+    const taken = name => inWords(name) && !known(name);
+    await inOrder(records, r => r.s[0] === '$' && (r.s.includes(',S,') || STATED.test(r.s)), byInput(s => {
+      const f = fieldsOf(s), word = f[0].slice(1), stated = STATED.exec(s), found = /** @type {[string, string, number][]} */ ([]);
+      if (f.length < 5 || f.length % 4 !== 1) return [];
+      if (stated && taken(stated[1].trim())) found.push([word, stated[1].trim(), +stated[2]]);
       else for (let i = 1; i < f.length; i += 4) {
-        if (!/^[A-Z]$/.test(f[i])) { found.length = 0; break; }   // another kind of sentence
+        if (!/^[A-Z]$/.test(f[i])) return [];   // another kind of sentence
         const name = f[i + 3].trim();
-        if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && taken(name)) found.push([name, +f[i + 1]]);
+        if (f[i] === 'S' && /^\d$/.test(f[i + 1]) && !f[i + 2] && taken(name)) found.push([word, name, +f[i + 1]]);
       }
-      if (!found.length || !valid(r.s) && !(stated && lastDigitOk(r.s))) continue;
+      return found.length && (valid(s) || stated && lastDigitOk(s)) ? found : [];
+    }), (r, found) => {
       ports.set(r.port, (ports.get(r.port) || 0) + (counted(r) ? 0 : 1));
-      for (const [name, state] of found) {
-        const word = f[0].slice(1), key = [r.port, word, name].join('|');
+      for (const [word, name, state] of found) {
+        const key = [r.port, word, name].join('|');
         if (!by.has(key)) {
           if (digital.length >= MAX_NAMED) continue;
           by.set(key, NAMED_FROM + digital.length);
@@ -248,7 +270,7 @@
         }
         log.note(by.get(key), state, r.t);
       }
-    }
+    }, pause);
     // Two devices may use the same names.
     for (const d of digital.filter(d => digital.some(x => x.port !== d.port && x.source === d.source))) d.name += ' [' + d.port + ']';
     const timeline = settle(log, id => digital[id - NAMED_FROM]);
@@ -270,20 +292,18 @@
       (by.get(key) || by.set(key, []).get(key)).push({ s, analog: analog.find(a => s.type === 'AI' && a.id === s.number) });
     }
     const ports = new Set(sensors.map(s => s.port)), used = new Set();
-    let count = 0;
-    for (const r of inOrder(records.filter(r => ports.has(r.port) && r.s.slice(3, 7) === 'XDR,'))) {
-      if (pause && ++count % 4096 === 0) await pause();
-      if (!valid(r.s)) continue;
+    await inOrder(records, r => ports.has(r.port) && r.s.slice(3, 7) === 'XDR,', byInput((s, port) => {
       // Type, reading, unit and name of each transducer; a sentence with another number of fields is left alone.
-      const f = fieldsOf(r.s);
-      if (f.length % 4 !== 1) continue;
-      for (let i = 1; i < f.length; i += 4) for (const { s, analog: input } of by.get(r.port + '|' + f[i + 3]) || []) {
-        used.add(r.port);
-        if (input) {
-          if (f[i] !== 'S' && /^\d{1,5}$/.test(f[i + 1])) input.samples.push({ t: r.t, raw: +f[i + 1], value: fromCounts(s.curve, +f[i + 1]) });
-        } else if (f[i] === 'S' && /^[01]$/.test(f[i + 1])) log.note(s.number, +f[i + 1], r.t);
+      const f = valid(s) ? fieldsOf(s) : [], found = /** @type {any[]} */ ([]);
+      if (f.length % 4 === 1) for (let i = 1; i < f.length; i += 4) for (const { s, analog: input } of by.get(port + '|' + f[i + 3]) || []) {
+        const raw = (input ? f[i] !== 'S' && /^\d{1,5}$/.test(f[i + 1]) : f[i] === 'S' && /^[01]$/.test(f[i + 1])) ? +f[i + 1] : null;
+        found.push({ id: s.number, input, raw, value: input && raw != null ? fromCounts(s.curve, raw) : null });
       }
-    }
+      return found;
+    }), (r, found) => {
+      used.add(r.port);
+      for (const { id, input, raw, value } of found) if (raw != null) { if (input) input.samples.push({ t: r.t, raw, value }); else log.note(id, raw, r.t); }
+    }, pause);
     const timeline = settle(log, id => digital.find(d => d.id === id));
     if (!timeline.size && !analog.some(a => a.samples.length)) return null;
     return { timeline, digital, analog, ports: used };

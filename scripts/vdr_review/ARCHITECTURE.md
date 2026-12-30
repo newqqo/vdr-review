@@ -21,7 +21,7 @@ English version below.
 | --- | --- | --- |
 | 介面語言 | `i18n.js`、`i18n_core.js`、`i18n_ui.js`、`i18n_editor.js`、`i18n_app.js` | 四種語言（繁中、英、日、簡中）的介面文字。只翻介面，不翻證據、逐字稿或案件內容。四種語言的鍵要同步。要給人看的錯誤用 `i18n.js` 的 `error()` 產生，換語言後能重新顯示。 |
 | 格式辨識與讀取 | `vdr.js` | 從資料夾到紀錄：辨識是哪種格式、建立索引（`indexEntries`、`classify`），把 Log 讀成句子（`parseLog`），列出每個輸入送了哪些句子（`streamSummary`）。其他部分只用 `VDR` 這一個名稱：下面四個檔給別人用的函式也由它交出去。 |
-| | `nmea.js` | NMEA 句子共用的部分：檢查碼、欄位、句內的時間與時鐘核對；本船的船位、艏向與航速各用哪一台設備（`navSeries`、`navAt`）。 |
+| | `nmea.js` | NMEA 句子共用的部分：檢查碼、欄位、句內的時間與時鐘核對；重複的句子只算一次（`remembered`）；本船的船位、艏向與航速各用哪一台設備（`navSeries`、`navAt`）。 |
 | | `ais.js` | AIS 訊息的解碼（`decodeAis`）：各船、岸台、助航設施、安全訊息與本船。 |
 | | `conning.js` | 操船資料與警報：舵角、俥鐘、轉速等數值，俥鐘與警報每次改變的事件（`conningSeries`），時段內的事件，以及每種警報的發生與解除（`alarmTable`）。 |
 | | `jrc.js` | JRC 的檔案：G.726 分鐘檔與 AAC 紀錄、兩種 Log、螢幕畫面、VDR 的事件紀錄、資料檢查與設定檔。 |
@@ -170,7 +170,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | --- | --- | --- |
 | UI language | `i18n*.js` | Interface text in four locales; never translates evidence, transcripts or case content. Keep the four locales in step. An error that people read is made with `error()` of `i18n.js`, so that it can be given again after a change of language. |
 | Format reading | `vdr.js` | From a folder to records: which format it is and the index of its files (`indexEntries`, `classify`), the log read as sentences (`parseLog`), and what each input sends (`streamSummary`). The rest of the tool uses the one name `VDR`: what the four files below offer to others is handed out by it as well. |
-| | `nmea.js` | What all NMEA sentences share: checksum, fields, the time inside a sentence and the check of the clock against it; and which device gives the own ship's position, heading and speed (`navSeries`, `navAt`). |
+| | `nmea.js` | What all NMEA sentences share: checksum, fields, the time inside a sentence and the check of the clock against it; working out once what is sent again and again (`remembered`); and which device gives the own ship's position, heading and speed (`navSeries`, `navAt`). |
 | | `ais.js` | Decoding of AIS messages (`decodeAis`): vessels, base stations, aids to navigation, safety messages and the own ship. |
 | | `conning.js` | Conning values and alarms: rudder, telegraph, engine speed and the others, an event for every change of a telegraph or an alarm (`conningSeries`), the events of a period, and when each alarm was raised and cleared (`alarmTable`). |
 | | `jrc.js` | The files of JRC: minute files in G.726 and records in AAC, both kinds of log, screens, the recorder's own events, data checks and settings. |

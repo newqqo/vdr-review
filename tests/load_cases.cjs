@@ -1123,7 +1123,7 @@ cases.chartRecords = async () => {
 /** With the main screen open, what only the loading needed is gone: the sentences as they were read (a day has millions), the lists of the whole folder and the text of the AIS files. What is on screen goes on working. */
 cases.letGo = async () => {
   require('node:v8').setFlagsFromString('--expose-gc');
-  const gc = require('node:vm').runInNewContext('gc'), local = remembered(), made = () => minutes(3, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'WIMWV,045.0,R,10.0,N,A', 'IIXDR,C,20.0,C,AIR'])]);
+  const gc = require('node:vm').runInNewContext('gc'), local = remembered(), made = () => minutes(3, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'WIMWV,045.0,R,10.0,N,A', 'IIXDR,C,20.0,C,AIR', 'HEHDT,90.0,T'])]);
   // Of the times one names a zone and one does not: only such a text is kept until then.
   const head = 'time,mmsi,name,lat,lon\n', file = (name, mmsi) => ({ name, arrayBuffer: async () => new TextEncoder().encode(head + ['08:01:00', '08:02:00 +08:00'].map(t => '2030-01-01 ' + t + ',' + mmsi + ',MADE UP,24,121\n').join('')).buffer });
   const visit = async () => {

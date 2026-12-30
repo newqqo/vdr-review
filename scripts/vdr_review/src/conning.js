@@ -9,7 +9,7 @@
   const inNode = typeof module !== 'undefined' && module.exports;
   /** @type {typeof import('./nmea.js')} */
   const Nmea = inNode ? require('./nmea.js') : root.VDRNmea;
-  const { recordChecksum, finiteField, satellite, collectSeries, ALERT_STALE_MS } = Nmea;
+  const { recordChecksum, finiteField, satellite, collectSeries, remembered, ALERT_STALE_MS } = Nmea;
 
   // 依公開的 IEC 61162-1（NMEA 0183）欄位定義解讀，不用原廠設定或程式。每筆保留 VDR 收到時間（t）與來源（port）。
   // 數值只取狀態有效（A）的；俥鐘、操舵模式與各種警報只在狀態變化時列為事件（俥鐘第一次收到的、警報第一次出現時正在發生的也列）。
@@ -355,13 +355,14 @@
     const telegraphId = (r, f) => [r.port, f[0], f[2], f[6]].join('\u0001');
     const sorted = [], orders = [], alarms = [];
     let scanned = 0, ordered = true, /** @type {any} */ minute = null;
+    const engine = remembered(isEngineReport);
     const minutes = new Map();   // the first and the last sentence of each minute, whatever the order of the inputs
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
       const m = Math.floor(r.t / 60000);
       if (minute?.m !== m) { minute = minutes.get(m) || { m, from: r.t, to: r.t }; minutes.set(m, minute); }
       if (r.t < minute.from) minute.from = r.t; else if (r.t > minute.to) minute.to = r.t;
-      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (ownReport(r.s) || (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || isEngineReport(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned))) {
+      if (Number.isFinite(r.t) && typeof r.s === 'string' && r.s[0] === '$' && (ownReport(r.s) || (r.s[6] === ',' && CONNING_TYPES.has(r.s.slice(3, 6)) || layout && isSteeringReport(r.s) || r.s.startsWith('XDR,', 3) && engine(r.s) || bells?.has(r.port) && bellCodes(r.s)) && recordChecksum(r.s, checks, scanned))) {
         if (sorted.length && sorted[sorted.length - 1].t > r.t) ordered = false;
         sorted.push(r);
         if (r.s.startsWith('ETL,', 3)) orders.push(r);
@@ -392,7 +393,10 @@
       if (x.loc !== loc && own?.lever === lever && r.t - own.t <= 60000) x.turns++;
       x.loc = loc; x.places.set(loc, { t: r.t, lever });
     }
-    const shafts = new Map();
+    const shafts = new Map(), read = remembered(s => {
+      const f = s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
+      return { f, tag, talker: tag.slice(0, 2), type: tag.slice(2) };
+    });
     for (const r of sorted) {
       if (++scanned % 2048 === 0) yield;
       while (hole + 1 < holes.length && holes[hole + 1][1] <= r.t) hole++;
@@ -410,7 +414,7 @@
         if (!seen.rpm || seen.way) values.rpm.push({ ...base, source: 'S', n: 0, rpm: seen.rpm && seen.rpm * seen.way, pitch: null, ahead: true });
         continue;
       }
-      const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','), tag = f[0].slice(1);
+      const { f, tag, talker, type } = read(r.s);
       const steering = layout && tag[0] === 'P' ? steeringReport(r.s, r.port, layout) : null;
       if (steering?.order != null) scaledOrder.push({ t: r.t, port: r.port, talker: '', tag, stbd: steering.order, portSide: null, loc: '' });
       // An order gauge that says more than "order" (one case: only from the autopilot) keeps those words beside the value.
@@ -422,7 +426,7 @@
         change([tag, r.port, id].join('\u0001'), { run, alarms }, { ...report, kind: 'pump', id }, ACTIVE_FIRST.pump);
       }
       if (tag.length !== 5 || tag[0] === 'P' && !isAlarm(r.s)) continue;
-      const talker = tag.slice(0, 2), type = tag.slice(2), src = r.port ?? null, base = { t: r.t, port: src, talker };
+      const src = r.port ?? null, base = { t: r.t, port: src, talker };
       const k = (...parts) => [type, src, talker, ...parts].join('\u0001');
       if (type === 'RSA' || type === 'ROR') {
         const a = f[2] === 'A' ? num(f[1], -90, 90) : null, b = f[4] === 'A' ? num(f[3], -90, 90) : null;

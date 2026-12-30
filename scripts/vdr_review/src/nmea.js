@@ -118,6 +118,26 @@
     })();
   }
 
+  const REMEMBERED = 4096;
+  /**
+   * What a sentence says by itself, worked out once while it keeps coming: most are sent again every second for hours. Where
+   * fewer than half come again (positions, AIS) each is worked out, with another try now and then.
+   * @template T @param {(s: string) => T} read its result is shared by all equal sentences
+   * @param {(s: string) => T} [single] in place of `read` where few come again @returns {(s: string) => T}
+   */
+  function remembered(read, single = read) {
+    const known = new Map();
+    let again = 0, rest = 0;
+    return s => {
+      if (rest) { rest--; return single(s); }
+      let x = known.get(s);
+      if (x !== undefined) { again++; return x; }
+      if (known.size === REMEMBERED) { if (again < REMEMBERED) rest = 10 * REMEMBERED; known.clear(); again = 0; }
+      known.set(s, x = read(s));
+      return x;
+    };
+  }
+
   // ---- 本船的船位、艏向、航向與航速 ----
   /** An item that sends no more for this long counts as silent: the fix of a positioning device, an alarm. */
   const ALERT_STALE_MS = 600000;
@@ -266,23 +286,14 @@
   function* navSteps(records, checks) {
     const by = new Map();
     const zda = [], devices = [];
-    // 每一筆的時間、數值、原句、設備，以及是不是衛星定位（oneDevice 的 doubt）。
+    // 每一筆的時間、數值、來源與句名、設備，以及是不是衛星定位（oneDevice 的 doubt）。
     const raw = { position: [[], [], [], [], []], hdg: [[], [], [], [], []], cog: [[], [], [], [], []], sog: [[], [], [], [], []], stw: [[], [], [], [], []] };
     const states = [];
     const get = (t) => { const k = Math.floor(t / 1000); let o = by.get(k); if (!o) { o = { utc: k }; by.set(k, o); } return o; };
-    let count = 0;
-    for (const r of records) {
-      if (++count % 2048 === 0) yield;
-      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !NAV_TYPES.has(r.s.slice(3, 6)) || !recordChecksum(r.s, checks, count)) continue;
-      const f = fields(r.s), type = f[0].slice(3);
-      const push = (key, value, plain = false) => {
-        // 一台多系統接收機會用 GN、GP、GL 等代碼送不同句子，同一個埠上的算同一台。每台占兩格，第二格是它沒有方向的航速。
-        const talker = satellite(f[0].slice(1, 3)) ? 'GN' : f[0].slice(1, 3);
-        let id = devices.findIndex(d => d.port === r.port && d.talker === talker);
-        if (id < 0) id = devices.push({ port: r.port, talker }, { port: r.port, talker, plain: true }) - 2;
-        const list = raw[key];
-        list[0].push(r.t); list[1].push(value); list[2].push(r); list[3].push(plain ? id + 1 : id); list[4].push(doubt);
-      };
+    const read = remembered(s => {
+      const f = fields(s), type = f[0].slice(3), talker = f[0].slice(1, 3), values = /** @type {[string, any, boolean][]} */ ([]);
+      let z = null;
+      const push = (key, value, plain = false) => { values.push([key, value, plain]); };
       const assign = (key, value, min, max, plain = false) => {
         const n = finiteField(value, min, max);
         if (n != null) push(key, n, plain);
@@ -291,11 +302,10 @@
       const direction = (key, value) => { const n = finiteField(value, 0, 360); if (n != null) push(key, n % 360); };
       const fix = (i) => {
         const lat = nmeaLatLon(f[i], f[i + 1], 'S'), lon = nmeaLatLon(f[i + 2], f[i + 3], 'W');
-        if (lat != null && lon != null) push('position', { t: r.t, lat, lon, port: r.port, tag: f[0].slice(1), ...(state && state !== 'ok' ? { fix: state } : {}) });
+        if (lat != null && lon != null) push('position', { lat, lon });
       };
       const state = fixState(type, f), mode = type === 'RMC' ? f[12] : type === 'VTG' ? f[9] : 'A';   // the others say it in another way or need none
-      const doubt = GUESSED.test(state || MODE_STATE[mode] || '') ? 2 : mode || satellite(f[0].slice(1, 3)) ? 0 : 1;
-      if (state) states.push({ t: r.t, port: r.port, talker: f[0].slice(1, 3), sentence: type, state });
+      const doubt = GUESSED.test(state || MODE_STATE[mode] || '') ? 2 : mode || satellite(talker) ? 0 : 1;
       if (type === 'GGA' && /^[1-8]$/.test(f[6] || '')) fix(2);
       else if (type === 'GNS' && state && state !== 'none') fix(2);
       else if (type === 'RMC' && f[2] === 'A' && navMode(f[12])) { fix(3); assign('sog', f[7], 0, 200); direction('cog', f[8]); }
@@ -306,9 +316,25 @@
       else if (type === 'VHW' && f[6] === 'N') assign('stw', f[5], 0, 200, true);
       else if (type === 'ZDA' && f[1] && f[4]) {
         const tm = /^(\d{2})(\d{2})(\d{2})(?:\.(\d+))?$/.exec(f[1]);
-        if (!tm || !/^\d{4}$/.test(f[4]) || !/^\d{1,2}$/.test(f[2]) || !/^\d{1,2}$/.test(f[3])) continue;
-        const z = strictUtc(+f[4], +f[3], +f[2], +tm[1], +tm[2], +tm[3], +((tm[4] || '').padEnd(3, '0').slice(0, 3)));
-        if (z != null) zda.push((r.t - z) / 1000);
+        if (tm && /^\d{4}$/.test(f[4]) && /^\d{1,2}$/.test(f[2]) && /^\d{1,2}$/.test(f[3])) z = strictUtc(+f[4], +f[3], +f[2], +tm[1], +tm[2], +tm[3], +((tm[4] || '').padEnd(3, '0').slice(0, 3)));
+      }
+      // 一台多系統接收機會用 GN、GP、GL 等代碼送不同句子，同一個埠上的算同一台。
+      return { tag: f[0].slice(1), type, talker, device: satellite(talker) ? 'GN' : talker, state, doubt, values, z };
+    });
+    let count = 0;
+    for (const r of records) {
+      if (++count % 2048 === 0) yield;
+      if (!Number.isFinite(r.t) || typeof r.s !== 'string' || r.s[0] !== '$' || !NAV_TYPES.has(r.s.slice(3, 6)) || !recordChecksum(r.s, checks, count)) continue;
+      const { t, port } = r, x = read(r.s), { state } = x;
+      if (state) states.push({ t, port, talker: x.talker, sentence: x.type, state });
+      if (x.z != null) zda.push((t - x.z) / 1000);
+      for (const [key, value, plain] of x.values) {
+        // 每台占兩格，第二格是它沒有方向的航速。sent：它送的各種句子，每種一份，數值就不必留著整筆紀錄。
+        let id = devices.findIndex(d => d.port === port && d.talker === x.device);
+        if (id < 0) id = devices.push({ port, talker: x.device, sent: {} }, { port, talker: x.device, plain: true }) - 2;
+        const list = raw[key];
+        list[0].push(t); list[1].push(key === 'position' ? { t, ...value, port, tag: x.tag, ...(state && state !== 'ok' ? { fix: state } : {}) } : value);
+        list[2].push(devices[id].sent[x.tag] ||= { port, tag: x.tag }); list[3].push(plain ? id + 1 : id); list[4].push(x.doubt);
       }
     }
     const points = {};
@@ -331,7 +357,7 @@
       points[key] = kept ? { t: Float64Array.from(kept, i => ts[i]), v: Float64Array.from(kept, i => vs[i]), reports: kept.map(i => reports[i]) }
         : { t: new Float64Array(ts), v: new Float64Array(vs), reports };
       // 沒被採用的艏向另外列在「操船」，兩台羅經的差別看得到。
-      if (key === 'hdg' && used) otherHeadings = ts.map((t, i) => ({ t, port: reports[i].port, talker: reports[i].s.slice(1, 3), type: reports[i].s.slice(3, 6), ref: 'T', heading: vs[i] }))
+      if (key === 'hdg' && used) otherHeadings = ts.map((t, i) => ({ t, port: reports[i].port, talker: reports[i].tag.slice(0, 2), type: reports[i].tag.slice(2), ref: 'T', heading: vs[i] }))
         .filter((_, i) => from[i] !== first).sort((a, b) => a.t - b.t);
     }
     const series = [...by.values()].sort((a, b) => a.utc - b.utc);
@@ -351,7 +377,7 @@
     const lo = upTo(p.t, ms);
     if (!lo || ms - p.t[lo - 1] > windowMs) return null;
     const r = p.reports?.[lo - 1];
-    return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.s.slice(1, 6) };
+    return { t: p.t[lo - 1], value: p.v[lo - 1], port: r?.port, tag: r?.tag };
   }
   /** Whether the ship goes astern over the ground: half a knot or more of the speed is against her heading. Less is the scatter of the positions. */
   function goesAstern(nav, ms) {
@@ -368,7 +394,7 @@
     const i = before <= after ? lo - 1 : lo;
     if (Math.min(before, after) > windowMs) return null;
     const r = p.reports?.[i];
-    return { t: p.t[i], value: p.v[i], port: r?.port, tag: r?.s.slice(1, 6) };
+    return { t: p.t[i], value: p.v[i], port: r?.port, tag: r?.tag };
   }
   function navAt(nav, key, ms, windowMs = 6000) {
     const sample = navSampleAt(nav, key, ms, windowMs);
@@ -439,7 +465,7 @@
     return out;
   }
 
-  const api = { strictUtc, checksumOk, recordChecksum, markCut, fields, finiteField, satellite, byPort, collectSeries, ALERT_STALE_MS, fixChanges, markLost,
+  const api = { strictUtc, checksumOk, recordChecksum, markCut, fields, finiteField, satellite, byPort, collectSeries, remembered, ALERT_STALE_MS, fixChanges, markLost,
     navSeries, navSampleAt, navNearestAt, navAt, goesAstern, TIME_TYPES, TIME_ORDER, sentenceUtc, timeCheck };
   if (inNode) module.exports = api; else root.VDRNmea = api;
 })(typeof self !== 'undefined' ? self : this);

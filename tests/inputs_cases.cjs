@@ -89,6 +89,22 @@ const cases = {
       states: [...r.timeline].map(([n, seq]) => [n, seq.map(s => [s.time / 1000, s.state, s.until / 1000, s.quiet])]), analog: r.analog.map(a => [a.key, a.kind, samples(a)]), ports: [...r.ports] };
   },
 
+  // The same sentence from two converters, each with its own curve, from two inputs whose contacts have the same address, and from two lamp panels; between them thousands that come once.
+  async alike() {
+    const sensors = ini([counts(1, '0101', 'SYNTHETIC LEVEL', 'cm', '0,0;4000,100;'), [2, 'Name=SYNTHETIC DEPTH', 'Source=S2_XDR0101', 'Type=AI', 'Unit=cm', 'Curve=0,0;4000,200;'], contact(3, '0102')]);
+    const named = ['c8', 'c9'].map(port => ({ port, word: 'XDR', key: '77', at: 0, name: 'TEST ' + port, off: '', on: '' })), records = [];
+    for (let i = 0; i < 9000; i++) {
+      const on = +(i % 3000 >= 1500);
+      records.push(...['c1', 'c2'].map(port => rec(i, port, `VRXDR,G,1000,,0101,S,${on},,0102`)), rec(i, 'c1', `VRXDR,G,${i % 4000 + 1},,0101,G,${i},,0999`),
+        rec(i, 'c8', 'ZZXDR,S,1,,77'), rec(i, 'c9', `ZZXDR,S,${on},,77`), ...['c6', 'c7'].map(port => rec(i, port, `QLC,S,${on},,TEST LAMP`)));
+    }
+    let turns = 0;
+    const states = r => [...r.timeline.values()].map(seq => seq.map(s => [s.time / 1000, s.state])), near = (a, b) => Math.abs(a - b) < 1e-9;
+    const a = await I.transducers(records, sensors, V.checksumOk), b = await I.points(records, named, V.checksumOk), c = await I.switches(records, V.checksumOk, V.isBellStep, async () => { turns++; }), [level, depth] = a.analog.map(x => x.samples);
+    return { level: [level.length, level.every((x, i) => x.t === (i >> 1) * 1000 && x.raw === (i % 2 ? (i >> 1) % 4000 + 1 : 1000) && near(x.value, x.raw / 40))], depth: [depth.length, depth.every((x, i) => x.t === i * 1000 && x.raw === 1000 && near(x.value, 50))],
+      contact: states(a), points: states(b), used: [...b.ports], lamps: c.digital.map(d => d.name), lit: states(c), turns: turns - Math.floor(54000 / 4096) };
+  },
+
   // Contacts named by a layout. In $PDAND contact 1 is the lowest bit. A contact that changes all the time is listed on request only and is no event.
   async points() {
     I18N.setLocale('zh-TW');
