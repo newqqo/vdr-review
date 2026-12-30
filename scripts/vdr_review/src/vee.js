@@ -298,8 +298,16 @@ function parseLog(bytes, start, path = '', prev = null) {
 
 // Both slices contribute to a joined line. Check each against its own
 // indexed digest and put only provenance and counts in the receipt.
-async function readLog(f, digest) {
-  const own = verifiedBytes(f, digest), before = !f.member && f.prev ? verifiedBytes(f.prev, digest) : null;
+async function readLog(f, digest, run = null) {
+  const own = verifiedBytes(f, digest), last = run?.serial;
+  // Adjacent serial sections usually need the very same immutable slice
+  // twice. Share its checked bytes even if the read is still in flight.
+  // Network records can come between them. Never infer adjacency by time.
+  let before = null;
+  if (!f.member && f.prev) before = last && last.file === f.prev.file && last.sha256 === f.prev.sha256
+    ? last.bytes : verifiedBytes(f.prev, digest);
+  if (run && !f.member) run.serial = !f.endOfRun && f.file instanceof Blob && f.file.size <= MAX_SECTION
+    ? { file: f.file, sha256: f.sha256, bytes: own } : null;
   before?.catch(() => {});   // the error of the section itself comes first
   const bytes = await own, prev = await before;
   const r = parseLog(bytes, f.start, f.path, prev);
@@ -534,7 +542,7 @@ function sectionReader(file, start, end) {
   };
 }
 
-async function readIndex(e, onProgress, options, mapLimit) {
+async function readIndex(e, onProgress, options, mapLimit, parsed) {
   const file = e.file, size = e.size ?? file.size, markers = [];
   const chunks = Math.ceil(size / CHUNK);
   for (let k = 0; k < chunks; k++) {
@@ -632,7 +640,7 @@ async function readIndex(e, onProgress, options, mapLimit) {
       const kept = [];
       for (const s of p[kind]) {
         const buf = s.end <= (p.layout?.end ?? hi) ? await read(s.at, s.end) : null;
-        try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parse(new Uint8Array(buf), e.path, null); }
+        try { if (!buf) throw coreError('vdr.screenFormat', { path: e.path, position: s.at }); parsed.set(s, parse(new Uint8Array(buf), e.path, p.t + s.ds * 100)); }
         catch (err) {
           if (err.i18nKey !== 'core.vdr.screenFormat') throw err;
           p.badSections = (p.badSections || 0) + 1;
@@ -681,7 +689,8 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   if (!e.file?.slice) throw coreError('vee.read', { path: e.path });
   const size = e.size ?? e.file.size, k = options.known && typeof options.known.get === 'function' ? options.known.get(e.path) : null;
   const reused = validKnown(k, size);
-  const index = reused ? k.vee : await readIndex(e, onProgress, options, mapLimit);
+  // What the pictures say about themselves goes on to loading, which then need not read them again. It is no part of the kept index.
+  const parsed = new Map(), index = reused ? k.vee : await readIndex(e, onProgress, options, mapLimit, parsed);
   // 時段時間不合理（離全檔中位數超過 MAX_DAYS_FROM_MEDIAN 天，或缺）的整段不用。
   const times = index.periods.map(p => p.t).filter(Number.isFinite).sort((a, b) => a - b), median = times[times.length >> 1];
   const follows = (t, earlier) => t > earlier && t - earlier <= PERIOD_S * 1000 * 1.5;
@@ -724,7 +733,7 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
         vee: { section_offset: a.at, period_start_utc: new Date(p.t).toISOString(), first_record_ds: a.firstDs, records: a.records } });
     }
     for (const s of p.screens) screens.push({ path: tag('screen', s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256,
-      unit: 'S' + (s.unit + 1), start: p.t + s.ds * 100, vee: true });
+      unit: 'S' + (s.unit + 1), start: p.t + s.ds * 100, vee: true, frame: parsed.get(s) });
     for (const s of p.texts) screenTexts.push({ path: tag('text', s.at), file: e.file.slice(s.at, s.end), size: s.end - s.at, sha256: s.sha256,
       start: p.t + s.ds * 100 });
   }

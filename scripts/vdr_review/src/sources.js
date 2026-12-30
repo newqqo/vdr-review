@@ -15,6 +15,8 @@ const VDRLocal = node ? require('./local.js') : root.VDRLocal;
 
 /** Logs in source order. A pending read can hold a parsed record list and a previous section. */
 function navigationFiles(sources, { sha256, blocks, uiError }) {
+  // One run only. Even when the same recording is opened again its sections are verified afresh.
+  const vee = {};
   const readLog = async l => {
     // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
     if (l.split) {
@@ -23,7 +25,7 @@ function navigationFiles(sources, { sha256, blocks, uiError }) {
       const s = r.sources.find(x => x.member === 'serial');
       return { r, unread: r.unread, source: s && { ...s, skipped_lines: r.serialSkipped, skipped_by_source: r.serialSkippedBySource } };
     }
-    if (l.format === 'vee') return VDRVee.readLog(l, sha256);
+    if (l.format === 'vee') return VDRVee.readLog(l, sha256, vee);
     const sha = l.block ? l.block.sha256 : l.sha256;
     if (!sha) return null;
     if (l.block) {
@@ -87,6 +89,8 @@ async function readScreenFile(f, pool, sha256) {
     }
   }
   if (f.vee) {
+    // Read and checked when this opening made the index. Showing a frame verifies its digest again.
+    if (f.frame) return { r: f.frame, hash: f.sha256 };
     const bytes = await VDRVee.verifiedBytes(f, sha256);
     return { r: VDRVee.parseScreen(bytes, f.path, f.start), hash: f.sha256 };
   }

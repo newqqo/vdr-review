@@ -8,6 +8,7 @@ const node = typeof module !== 'undefined' && module.exports;
 const Workers = node ? require('./workers.js') : root.VDRWorkers;
 const I18n = node ? require('./i18n.js') : root.VDRI18n;
 const Furuno = node ? require('./furuno.js') : root.VDRFuruno;
+const Hldb = node ? require('./hldb.js') : root.VDRHldb;
 const Mp3 = node ? require('./mp3.js') : root.VDRMp3;
 const Listen = node ? require('./listen.js') : root.VDRListen;
 
@@ -80,7 +81,7 @@ function integrity(source, limit) {
   return { run: pool.run, close() { pool.close(); URL.revokeObjectURL(url); } };
 }
 
-// FURUNO blocks. Read eight files at a time on the page, at most 16 MiB in all.
+// The jobs of furuno.js and hldb.js on their files. Read eight files at a time on the page, at most 16 MiB in all.
 // Larger files are read by the worker itself. An unavailable worker leaves the same job to this thread.
 function blocks(source, limit, sha256) {
   const HANDED_OVER = 2 * 1024 * 1024;
@@ -90,11 +91,11 @@ function blocks(source, limit, sha256) {
       pool ||= integrity(source, limit);
       const file = job.file instanceof Blob && job.file.size <= HANDED_OVER ? await job.file.arrayBuffer() : null;
       if (job.file instanceof Blob) try {
-        const result = await pool.run({ furuno: name, job: file ? { ...job, file } : job, locale: I18n.getLocale() }, file?.byteLength ? [file] : []);
+        const result = await pool.run({ name, job: file ? { ...job, file } : job, locale: I18n.getLocale() }, file?.byteLength ? [file] : []);
         return result.r;
       } catch (e) { if (!e.workerFailure) throw e; }
       // A transferred buffer is detached. Only then does the fallback need to read the file again.
-      return Furuno.JOBS[name](file && file.byteLength === job.file.size ? { ...job, file } : job, sha256);
+      return (Furuno.JOBS[name] || Hldb.JOBS[name])(file && file.byteLength === job.file.size ? { ...job, file } : job, sha256);
     },
     close() { pool?.close(); }
   };

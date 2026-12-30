@@ -16,8 +16,9 @@ module.exports=async function(folder,{measure,stamp,counts,outputs,times,now,rec
   const index=known=>VDR.indexEntries(entries,(...args)=>progress.push(args),{hash:VDRProject.sha256,known});
   // Boundaries and section metadata, including rejected records and every
   // section SHA. Compare predecessor paths instead of recursing down chains.
+  // `frame`, what a picture says about itself, is for loading: left out here.
   function receipt(cls){
-    const row=({file,prev,...rest})=>[rest,file.size,prev?.path];
+    const row=({file,prev,frame,...rest})=>[rest,file.size,prev?.path];
     return stamp([cls.vee,cls.veeFiles,cls.channelInfo,cls.skipped,cls.logs.map(row),cls.screens.map(row),
       Object.entries(cls.audio).map(([ch,records])=>[ch,records.map(row)])]);
   }

@@ -1196,7 +1196,7 @@ function clearCaches() { blockCache.clear(); pcmCache.clear(); }
 
 const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerialText, parseConfig,
   JOBS, inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
-  readBlock, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches,
+  readBlock, bufferOf, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches,
   readSplitBlock, parseSplitRadar };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

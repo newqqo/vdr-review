@@ -236,6 +236,18 @@ function validKnown(v, kind) {
   return !!h && h.kind === kind && /^[0-9a-f]{64}$/.test(v.sha256 || '') && /^[0-9a-f]{32}$/.test(h.md5 || '')
     && (kind !== 'ogg' || h.empty === true || (Number.isInteger(h.rate) && h.rate >= 8000 && h.rate <= 48000 && Number.isSafeInteger(h.samples) && h.samples > 0 && h.samples <= MAX_FILE_S * h.rate));
 }
+// What the index holds of one recording or NMEA file. Runs on the page or in a worker (integrity_worker.js).
+async function indexHldbFile({ file, path, kind }, digest) {
+  const buffer = await furuno().bufferOf(file), bytes = new Uint8Array(buffer), info = { kind, md5: furuno().md5(bytes) };
+  // 0 byte 或讀不出（例如最後一檔沒有寫完）的錄音檔：列出、不使用。
+  if (kind === 'ogg') {
+    if (!bytes.length) info.empty = true;
+    else try { Object.assign(info, oggStream(bytes, path)); }
+    catch (e) { if (!e.i18nKey) throw e; info.invalid = { key: e.i18nKey, params: e.i18nParams }; }
+  }
+  return { sha256: digest ? await digest(buffer) : null, ...info };
+}
+const JOBS = { indexHldbFile };
 async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit }) {
   const roots = new Set(), records = [], hlv = [], inis = [], digests = new Map(), skipped = [];
   for (const e of entries) {
@@ -268,20 +280,13 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
     const list = lists.get(key);
     list.cut = [...list.map.keys()].every((name) => (stampOf(key + '/' + name)?.t ?? -Infinity) <= from);
   }
+  const run = options.run || ((name, job) => JOBS[name](job, options.hash));
   let reused = 0;
   const read = await mapLimit(records, READ_CONCURRENCY, async (r) => {
     const k = options.known && typeof options.known.get === 'function' ? options.known.get(r.e.path) : null;
     if (validKnown(k, r.kind)) { reused++; return { sha256: k.sha256, ...k.hldb, reused: true }; }
     if (!r.e.file?.arrayBuffer) throw coreError('hldb.read', { path: r.e.path });
-    const buffer = await r.e.file.arrayBuffer(), bytes = new Uint8Array(buffer);
-    const info = { kind: r.kind, md5: furuno().md5(bytes) };
-    // 0 byte 或讀不出（例如最後一檔沒有寫完）的錄音檔：列出、不使用。
-    let invalid = null;
-    if (r.kind === 'ogg') {
-      if (!bytes.length) info.empty = true;
-      else try { Object.assign(info, oggStream(bytes, r.e.path)); } catch (e) { invalid = e; }
-    }
-    return { sha256: options.hash ? await options.hash(buffer) : null, ...info, reused: false, invalid };
+    return run('indexHldbFile', { file: r.e.file, path: r.e.path, kind: r.kind });
   }, onProgress);
   // MD5 必須和同資料夾 digest.txt 記的相同。不同的（實例：一個錄音檔複製後變成 0 byte）和沒列在 digest.txt 的檔都不使用，另外列出；
   // 其他檔照常使用。資料夾沒有 digest.txt 的檔照常使用，但計為未核對。
@@ -310,7 +315,7 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
   records.forEach((r, i) => {
     if (!usable[i]) return;
     const x = read[i];
-    if (x.invalid) { unread.push({ path: r.e.path, start: r.t, until: r.t + 300000, error: x.invalid }); return; }
+    if (x.invalid) { unread.push({ path: r.e.path, start: r.t, until: r.t + 300000, error: I18N.error(x.invalid.key, x.invalid.params) }); return; }
     const info = { kind: x.kind, md5: x.md5, ...(x.empty ? { empty: true } : x.kind === 'ogg' ? { rate: x.rate, samples: x.samples } : {}) };
     hldbFiles.push({ path: r.e.path, sha256: x.sha256, info });
     const base = { name: r.name, folder: r.folder, path: r.e.path, file: r.e.file, size: r.e.size ?? r.e.file?.size, ...(x.sha256 ? { sha256: x.sha256 } : {}), md5: x.md5 };
@@ -359,7 +364,7 @@ function oggPcm(x) {
   return pcm;
 }
 
-const api = { isHldbPath, isRecordPath, stampOf, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, oggPcm, HLV_SPAN_MS: MAX_FILE_S * 1000 };
+const api = { JOBS, isHldbPath, isRecordPath, stampOf, parseIni, oggStream, parseLog, parseHlv, parseScreen, screenImage, layoutChannel, indexEntries, decodeOgg, oggPcm, HLV_SPAN_MS: MAX_FILE_S * 1000 };
 root.VDRHldb = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

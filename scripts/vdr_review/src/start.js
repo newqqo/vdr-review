@@ -24,7 +24,7 @@
    *   S: what loading and the other parts read of the recording chosen is written here, and dropped with every new choice: `cls` (its files by kind),
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
    *   setTz: the time zone of the page, in seconds; zoneChanged: it was set, so the AIS files follow it; redrawTexts: every text shown is written
-   *   anew; blockJobs: the workers that index FURUNO blocks; warmAudio: a recording was found, its decoders may start;
+   *   anew; blockJobs: the workers that index the files of FURUNO and HLD-B; warmAudio: a recording was found, its decoders may start;
    *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept. `lock`, which is given back, belongs after every
    *   redrawing of the page: what is written anew while a recording is loading would be open again
    */

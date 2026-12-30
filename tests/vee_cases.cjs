@@ -45,6 +45,22 @@ const cases = {
     return out;
   },
 
+  async serialReads({ P }) {
+    const assert=require('node:assert/strict'),Sources=require(SRC+'/sources.js');
+    const file=await fs.openAsBlob(P),{logs}=await V.indexEntries([{file,size:file.size,path:'s.vee'}],null,{hash});
+    const direct=await Promise.all(logs.map(f=>X.readLog(f,hash)));
+    const load=async list=>{
+      let checks=0;const rows=[];
+      for await(const {result} of Sources.navigationFiles(list,{sha256:b=>{checks++;return hash(b);}}))rows.push(result);
+      assert.deepEqual(rows,list.map(f=>direct[logs.indexOf(f)]));
+      return checks;
+    };
+    // The first section in a window can need a predecessor outside it.
+    const all=await load(logs),middle=await load([logs[3]]),gap=await load([logs[0],logs[3]]);
+    const changed=edit=>fail(load([logs[2],{...logs[3],prev:{...logs[2],...edit}}]));
+    return {all,middle,gap,errors:[await changed({file:new Blob(['wrong'])}),await changed({sha256:'0'.repeat(64)})]};
+  },
+
   async serial({ P }) {
     const x=await V.indexEntries([await entry(P)],null,{hash});
     const l=x.logs[3], own=await bytesOf(l.file), prev=await bytesOf(l.prev.file);
@@ -385,6 +401,9 @@ const cases = {
     const first=await V.indexEntries([await entry(P)],null,{hash});
     const known=new Map([[first.veeFiles[0].path,{vee:first.veeFiles[0].info}]]);
     reads=0; const again=await V.indexEntries([await entry(P)],null,{hash,known}); const reused=reads;
+    // Loading does not read again the pictures that were read for the index a moment before; with a kept index it reads them.
+    const load=async x=>{reads=0;const {screens}=await require(SRC+'/sources.js').screens({files:x.screens,texts:[],from:-Infinity,to:Infinity,kept:null,sha256:hash,progress(){}});return [reads,JSON.stringify(screens.frames.map(({file,...f})=>f))];};
+    const fresh=await load(first),kept=await load(again);
     const info=JSON.parse(JSON.stringify(first.veeFiles[0].info)); info.periods[0].audio.frames=-1;
     reads=0; const changed=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:info}]])});
     // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again.
@@ -393,7 +412,7 @@ const cases = {
     // One without the counts of what is not read is read again too.
     const uncounted=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete uncounted.periods[3].unread;
     const recount=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:uncounted}]])});
-    return {reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
+    return {pictures:[fresh[0],kept[0],fresh[1]===kept[1]],reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
       recount:[recount.vee.reused_index,recount.vee.unread.unrecognized===first.vee.unread.unrecognized],
       same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};
   },
