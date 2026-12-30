@@ -208,8 +208,10 @@ const cases = {
     const Streams = new Function('VDRViewUtil', fs.readFileSync(SRC + '/view_streams.js', 'utf8') + '\nreturn VDRStreamsView;')(U), els = {}, sought = [];
     const chart = (id, edition, update) => ({ id, edition, update }), a = chart('SY400001', '8', '4'), b = chart('SY400002', '3', ''), at = (input, second, ...charts) => ({ input, time: T + second * 1000, charts });
     // Every block has what was received last: the same again and again.
-    const charts = [at(0, 15), at(4, -20, a), at(5, 10, a), at(0, 30), at(4, -20, a), at(5, 10, a), at(4, 30, a, b), at(5, 45), at(4, 59.999, a), at(5, 60, b)];
-    const S = { cls: { furuno: { members: { attachedinfo0: 2, attachedinfo4: 4, attachedinfo5: 4, attachedinfo6: 4, radar0_0: 4, radar1_4: 4 } } }, extras: { radar: [], alarms: [], errors: [], charts }, logSources: [],
+    // More than the period was read: of what lies outside it, the list says what was in use as the period began and no more.
+    const charts = [at(0, 15), at(4, -900, b), at(4, -20, a), at(5, 10, a), at(0, 30), at(4, -20, a), at(5, 10, a), at(4, 30, a, b), at(5, 45), at(4, 59.999, a), at(5, 60, b), at(4, 200, b),
+      at(6, -600, a), at(6, -300), at(6, 90, a)];
+    const S = { cls: { furuno: { members: { attachedinfo0: 2, attachedinfo4: 4, attachedinfo5: 4, attachedinfo6: 4, attachedinfo7: 4, radar0_0: 4, radar1_4: 4 } } }, extras: { radar: [], alarms: [], errors: [], charts }, logSources: [],
       streams: { nmea: [], blocks: 4, scope: [T, T + 60000], config: { nmea: [], digital: [], analog: [], image: [], screens: [{ id: 5, name: 'E1', equipment: 'SYNTHETIC <A>' }] } } };
     const draw = locale => {
       I.setLocale(locale);
