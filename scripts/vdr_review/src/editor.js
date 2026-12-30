@@ -511,7 +511,9 @@ function playbackRows(force=false,changed=null,here=currentCues(au.currentTime||
 function markHTML(c){const m=HEARD.mark(c);if(!m)return '';const help=m==='new'?'confirmHint':'unclearOff';
  return '<button type="button" class="est '+m+'" data-a="'+m+'" data-i18n="'+MARKS[m]+'" data-i18n-title="editor.'+help+'" title="'+esc(tr(help))+'">'+esc(ui(MARKS[m]))+'</button>';}
 // Two lines can begin in the same second.
-const playHint=c=>ui('action.playCue')+' · '+fmtDate(c.start,OFS()).slice(11,21);
+// Clock time to the nearest tenth of a second, as the clock above the list shows it.
+const fmtTenth=s=>fmtDate(Math.round((T0+s)*10)/10-T0,OFS()).slice(11,21);
+const playHint=c=>ui('action.playCue')+' · '+fmtTenth(c.start);
 function rowHTML(c,i){const showOrig=c.orig&&c.orig!==c.text,ch=rowChannel(c);
  return '<div class="ehd">'+(ch?'<button type="button" class="ech" data-a="ch" aria-haspopup="menu" title="'+esc(chName(ch))+'" aria-label="'+esc(tr('lineChannel',{channel:ch}))+'">'+esc(ch)+'</button>':'')+'<button class="etime" data-a="play" title="'+esc(playHint(c))+'">▶ '+fmtLT(c.start)+'</button><span class="elt" data-i18n-title="editor.elapsedHint" title="'+esc(tr('elapsedHint'))+'">'+fmtT(c.start)+'</span>'+
  '<button type="button" class="espk" data-a="spk" aria-haspopup="menu" style="--c:'+shade(c)+'"'+(c.spk?'':' data-i18n="review.unassignedSpeaker"')+' data-i18n-title="editor.chooseSpeaker" title="'+esc(tr('chooseSpeaker'))+'">'+esc(c.spk||ui('review.unassignedSpeaker'))+'</button>'+markHTML(c)+'<span class="cue-playstate" hidden></span>'+(c.timing_review?'<span class="eflag" data-i18n="review.timingPending" data-i18n-title="editor.'+timingHelpKey(c)+'" title="'+esc(tr(timingHelpKey(c)))+'">'+esc(ui('review.timingPending'))+'</span>':'')+(c.ovl?'<button type="button" class="eflag" data-a="ovl" data-i18n="editor.overlap" data-i18n-title="editor.overlapOff" title="'+esc(tr('overlapOff'))+'">'+esc(tr('overlap'))+'</button>':'')+(c.repetition_review?'<span class="eflag" data-i18n="editor.readbackReview">'+esc(tr('readbackReview'))+'</span>':'')+(c.repOf?'<span class="eflag" data-i18n="editor.repeat">'+esc(tr('repeat'))+'</span>':'')+(()=>{const g=sugOf(c);if(!g||(c.spk&&!c.ovl)||g.spk===c.spk)return'';return '<button class="esug'+(g.confident?' hi':'')+'" data-a="acc" title="'+esc(tr('suggestionTitle',{score:g.score,margin:g.margin,caution:g.confident?'':tr('suggestionCaution')}))+'">'+esc(tr('suggestion',{speaker:g.spk,score:(+g.score).toFixed(2)}))+'</button>'})()+'<span class="eno">#'+numberOf(c,i)+'</span></div>'+
@@ -540,8 +542,10 @@ function sameRow(v,c){
   v.suggestion===sugOf(c)&&v.color===shade(c);
 }
 function invalidateRow(id){const entry=renderedRows.get(id);if(entry)entry.view=null;}
-// What every row depends on, beside its line and its channel.
-function layoutKey(){return [VDRI18n.getLocale(),OFS(),list.clientWidth,list.classList.contains('compact')].join('|')}
+// What every row depends on, beside its line and its channel. Where the browser fits the text boxes itself (field-sizing, transcript.css)
+// no height is measured: then the rows stay when the list gets another width, and compact ones when a line before them comes or goes.
+const measured=!globalThis.CSS?.supports?.('field-sizing','content'),compactRows=()=>measured&&list.classList.contains('compact');
+function layoutKey(){return [VDRI18n.getLocale(),OFS(),measured&&list.clientWidth,compactRows()].join('|')}
 /** Takes a row out of the list. One that shows more than its line (selected, played, typed, just moved) is written anew when it comes back. */
 function takeOut(id,entry){
  list.removeChild(entry.row);
@@ -601,7 +605,7 @@ function render(force=false,query=false){
  const prior=reuse?renderedRows:null,fields=[],changed=[],placed=new Set();
  if(!prior)list.innerHTML='';
  renderedRows=new Map();
- const reset=new Set([...currentIds,marked,active]),compact=list.classList.contains('compact');
+ const reset=new Set([...currentIds,marked,active]),compact=compactRows();
  for(let pos=0;pos<shown;pos++){
   const i=indices[pos],c=arr[i],entry=prior?.get(c.id)||aside.get(c.id),row=entry?.row||document.createElement('div');
   const no=numberOf(c,i);
@@ -937,10 +941,10 @@ function joinNext(arr,first){
  return {show:keep};
 }
 const EDITS={
- setS({c,now}){touched(c);const whole=LINES.startAt(c,now,ctx.dur||Infinity);return {sort:true,say:()=>tr(whole?'lineMoved':'startSet',{time:fmtLT(c.start)})};},
+ setS({c,now}){touched(c);const whole=LINES.startAt(c,now,ctx.dur||Infinity);return {sort:true,say:()=>tr(whole?'lineMoved':'startSet',{time:fmtTenth(c.start)})};},
  setE({c,now}){
   if(now<c.start+0.1)return refuse('endTooEarly');
-  touched(c);c.end=now;return {say:()=>tr('endSet',{time:fmtLT(c.end)})};
+  touched(c);c.end=now;return {say:()=>tr('endSet',{time:fmtTenth(c.end)})};
  },
  trim({c,ch}){
   if(!LINES.trim(c,soundOf(ch)))return refuse('trimNoActivity');
@@ -1319,7 +1323,7 @@ function flash(m,seconds=6){flashContent=typeof m==='function'?m:()=>m;flashUnti
  if(body){panel.addEventListener('toggle',makeRoom);if(typeof ResizeObserver==='function')new ResizeObserver(makeRoom).observe(body);}}
 $('edflt').onchange=render;$('edq').oninput=()=>render(false,true);$('edq').onblur=()=>{searching=false;};
 // 「清除篩選」 shows every line again; focus goes back to the menu that holds the filters.
-$('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render(true);$('viewOptions')?.querySelector?.('summary')?.focus();};
+$('edClearFilter').onclick=()=>{$('edflt').value='all';$('edq').value='';render();$('viewOptions')?.querySelector?.('summary')?.focus();};
 // A menu used with the mouse gives the focus back, so that Space plays instead of opening the menu again.
 for(const id of ['ch','edrate','playMode']){const menu=$(id);let mouse=false;
  menu.addEventListener('pointerdown',()=>{mouse=true;});menu.addEventListener('keydown',()=>{mouse=false;});menu.addEventListener('blur',()=>{mouse=false;});
