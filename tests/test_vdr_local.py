@@ -67,7 +67,7 @@ console.log(JSON.stringify(errors));""")
     assert result == []
 
 
-def test_indexing_hashes_aac_while_reading_and_reuses_only_well_formed_known_records():
+def test_indexing_hashes_aac_while_reading_and_reuses_known_records():
     result = node("""
 run(async()=>{
   const a1=aac(),c1=aac({channel:'C1'}),p1='Ship/Internal_Storage/audio/202610230900/A1_record.dat',p2='Ship/Internal_Storage/audio/202610230900/C1_record.dat';
@@ -76,19 +76,15 @@ run(async()=>{
   const r=first.audio.A1[0],known=new Map([[p1,{channel:'A1',start:r.start,rate:r.rate,duration:r.duration,frames:r.frames,recordedTimestamp:r.recordedTimestamp,sha256:r.sha256}]]);
   // A1 is reused without reading; C1 has no known record and is read.
   const second=await V.indexEntries([{path:p1,size:a1.length,file:null},entry(p2,c1)],null,{hash,known});
-  const secondReads=reads;reads=0;
-  const bad=[{...known.get(p1),channel:'A2'},{...known.get(p1),sha256:'X'.repeat(64)},{...known.get(p1),frames:0},{...known.get(p1),rate:8000},{...known.get(p1),duration:1}];
-  const rereads=[];
-  for(const k of bad){reads=0;await V.indexEntries([entry(p1,a1)],null,{hash,known:new Map([[p1,k]])});rereads.push(reads);}
-  const missing=await V.indexEntries([{path:p1,size:a1.length,file:null}],null,{known:new Map([[p1,bad[0]]])}).then(()=>null,e=>e.i18nKey);
+  const secondReads=reads;
+  const missing=await V.indexEntries([{path:p1,size:a1.length,file:null}],null,{known:new Map()}).then(()=>null,e=>e.i18nKey);
   const plain=await V.indexEntries([entry(p1,a1)]);
   console.log(JSON.stringify({firstReads,firstHash:r.sha256===sha(a1),c1Hash:first.audio.C1[0].sha256===sha(c1),firstReused:first.reused,
     secondReads,secondReused:second.reused,same:JSON.stringify([second.audio.A1[0].start,second.audio.A1[0].duration,second.audio.A1[0].frames,second.audio.A1[0].sha256])===JSON.stringify([r.start,r.duration,r.frames,r.sha256]),
-    rereads,missing,plainHash:'sha256' in plain.audio.A1[0]}));
+    missing,plainHash:'sha256' in plain.audio.A1[0]}));
 });""")
     assert result["firstReads"] == 2 and result["firstHash"] and result["c1Hash"] and result["firstReused"] == 0
     assert result["secondReads"] == 1 and result["secondReused"] == 1 and result["same"]
-    assert result["rereads"] == [1, 1, 1, 1, 1], "a malformed known record must be read again"
     assert result["missing"] == "core.vdr.aacRead"
     assert result["plainHash"] is False
 
@@ -234,6 +230,27 @@ run(async()=>{
     assert result["vee"] is True and result["veeKept"] is True
     assert result["tampered"] == [None, None, None]
     assert result["count"] == 10 and result["oldestGone"] is True
+
+
+def test_an_index_is_used_as_it_was_written_or_not_at_all():
+    result = node(LOCAL + """
+run(async()=>{
+  const log='x/log/L.log',sound='x/audio/A1.dat',vee='x.vee',screen='x/visual/D1.dat',sha=c=>c.repeat(64),out={};
+  const files={[log]:{sha256:sha('a')},[sound]:{sha256:sha('b'),aac:{frames:938}},[vee]:{vee:{size:90,periods:Array.from({length:1200},(_,i)=>({at:i*10,end:i*10+9}))}}};
+  const screens={[screen]:{size:10,modified:1,sha256:sha('c'),frame:{recv:1}}};
+  for(const [name,edit] of Object.entries({untouched(){},used(r){r.usedAt++;},identity(r){r.identity='ID2';},read(r){r.computedAt++;},number(r){r.files[sound].aac.frames++;},digest(r){r.files[log].sha256='b'+sha('a').slice(1);},
+    vee(r){r.files[vee].vee.size++;},period(r){r.files[vee].vee.periods[1199].end++;},fewer(r){r.files[vee].vee.periods.pop();},lost(r){delete r.files[log];},screen(r){r.screens[screen].frame.recv++;},noScreens(r){delete r.screens;},unsealed(r){delete r.seal;}})){
+    await L.saveIndex('K',{identity:'ID1',files,screens},100);
+    const record=structuredClone(stores.indexes.get('K'));edit(record);stores.indexes.set('K',record);
+    const kept=await L.getIndex('K',200);
+    // The next one takes over the pictures and the time of the first reading, but not from one that has changed.
+    await L.saveIndex('K',{identity:'ID1',files},300);const next=await L.getIndex('K',400);
+    out[name]=[!!kept,!!next.screens,next.computedAt];stores.indexes.clear();
+  }
+  console.log(JSON.stringify(out));
+});""")
+    assert result.pop("untouched") == result.pop("used") == [True, True, 100]
+    assert result == {name: [False, False, 300] for name in ("identity", "read", "number", "digest", "vee", "period", "fewer", "lost", "screen", "noScreens", "unsealed")}
 
 
 def test_indexes_are_not_all_cloned_to_get_a_count_and_eviction_still_uses_last_access():

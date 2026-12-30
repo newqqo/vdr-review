@@ -231,11 +231,6 @@ function layoutChannel(files, rate) {
   const { runs, centre } = typeof module !== 'undefined' && module.exports ? require('./alignment.js') : root.VDRAlignment;
   return runs(files, rate, 'nameT', MAX_SPREAD_S).map(r => ({ first: r[0].name, files: r.length, ...centre(r, rate, 'nameT', rate / 2) }));
 }
-function validKnown(v, kind) {
-  const h = v?.hldb;
-  return !!h && h.kind === kind && /^[0-9a-f]{64}$/.test(v.sha256 || '') && /^[0-9a-f]{32}$/.test(h.md5 || '')
-    && (kind !== 'ogg' || h.empty === true || (Number.isInteger(h.rate) && h.rate >= 8000 && h.rate <= 48000 && Number.isSafeInteger(h.samples) && h.samples > 0 && h.samples <= MAX_FILE_S * h.rate));
-}
 // What the index holds of one recording or NMEA file. Runs on the page or in a worker (integrity_worker.js).
 async function indexHldbFile({ file, path, kind }, digest) {
   const buffer = await furuno().bufferOf(file), bytes = new Uint8Array(buffer), info = { kind, md5: furuno().md5(bytes) };
@@ -283,8 +278,8 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
   const run = options.run || ((name, job) => JOBS[name](job, options.hash));
   let reused = 0;
   const read = await mapLimit(records, READ_CONCURRENCY, async (r) => {
-    const k = options.known && typeof options.known.get === 'function' ? options.known.get(r.e.path) : null;
-    if (validKnown(k, r.kind)) { reused++; return { sha256: k.sha256, ...k.hldb, reused: true }; }
+    const k = options.known?.get?.(r.e.path);
+    if (k?.hldb?.kind === r.kind) { reused++; return { sha256: k.sha256, ...k.hldb, reused: true }; }
     if (!r.e.file?.arrayBuffer) throw coreError('hldb.read', { path: r.e.path });
     return run('indexHldbFile', { file: r.e.file, path: r.e.path, kind: r.kind });
   }, onProgress);

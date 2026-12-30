@@ -94,7 +94,7 @@ English version below.
 
 ## 資料流：資料夾 → 索引 → 解碼 → 畫面
 
-1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
+1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引，內容的 SHA-256 和寫入時相同才用；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
 3. **載入**（`app.js` 第 4 段）由 `start.begin()` 交出起訖、事故時間與案件名稱。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
@@ -134,7 +134,7 @@ English version below.
 1. 在 `src/` 新增格式模組（UMD，能在 Node 測試）：辨識路徑、建立索引、讀錄音紀錄、NMEA 與畫面、讀設定檔。依實例實作，格式不符就停止，不猜測。
 2. 在 `vdr.js` 的辨識（`recognizedPath`、`listedPath`、`classify`）接上新格式，並在與其他格式同時出現時停止。
 3. 音訊：新的編碼在 `stream.js` 讀紀錄，解碼器放進 `WORKER_CODECS`（`build.py`）與 `worker.js`。沿用既有編碼就只要紀錄與時間對齊（`alignment.js`）。
-4. 在 `start.js` 顯示資料夾摘要，`local.js` 管索引快取（`indexFiles`），`sources.js` 讀航行紀錄（`navigationFiles`）和畫面（`readScreenFile`），`app.js` 的 `screenLabel` 提供畫面名稱。
+4. 在 `start.js` 顯示資料夾摘要，`local.js` 管索引快取（`indexFiles`；保留的欄位有變就把 `FORMAT` 加一），`sources.js` 讀航行紀錄（`navigationFiles`）和畫面（`readScreenFile`），`app.js` 的 `screenLabel` 提供畫面名稱。
 5. 在 `view_radar.js` 的 `createCache` 裡加入解碼分派，在 `view_streams.js` 提供設定說明。
 6. `export_wav.js` 的來源清單（`manifest`）加上 `source_format`、時間對齊規則與依據；這段文字是證據說明，要寫明是推定還是原廠文件。
 7. 新模組加進 `MAIN_MODULES`（需要時也加進 Worker 清單），介面文字的鍵在四種語言都加上。
@@ -242,7 +242,7 @@ Views are created in the same order as before the split, so event listeners are 
 
 1. **Folder** (`start.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
    recognize the format, index audio, logs and screens, and hash every file. Several files are read at once in one way only: `mapLimit` (all results at the end) and `orderedReads` (one after another in order, at most 16 MiB), which `vdr.js` hands to each format; of files that cannot be read both name the first in the list. `local.js` returns the kept index for an
-   unchanged folder. The recording identity is computed from the inventory and content hashes.
+   unchanged folder, provided that its SHA-256 is still the one it was written with. The recording identity is computed from the inventory and content hashes.
 2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
 3. **Load** (`app.js`, step 4). `start.begin()` hands over the start, end, time of the accident and case name.
    `sources.js` reads the NMEA records and screen inventory around the review window. `app.js` passes the records
@@ -328,7 +328,7 @@ Views are created in the same order as before the split, so event listeners are 
 2. Recognition in `vdr.js` (`recognizedPath`, `listedPath`, `classify`), stopping when it appears together with another format.
 3. Audio: records in `stream.js`; a new codec also goes into `WORKER_CODECS` in `build.py` and `worker.js`. Existing
    codecs only need records and their alignment (`alignment.js`).
-4. Add the folder summary to `start.js`, the index cache to `local.js` (`indexFiles`), log and screen reading to `sources.js` (`navigationFiles` and `readScreenFile`), and the display name to `screenLabel` in `app.js`.
+4. Add the folder summary to `start.js`, the index cache to `local.js` (`indexFiles`; raise `FORMAT` when the kept fields change), log and screen reading to `sources.js` (`navigationFiles` and `readScreenFile`), and the display name to `screenLabel` in `app.js`.
 5. Add screen decoding to `createCache` in `view_radar.js` and describe the settings in `view_streams.js`.
 6. The receipt in `export_wav.js` (`manifest`): `source_format`, the alignment rule and its basis. This text is
    evidence; say whether it is inferred or from vendor documentation.

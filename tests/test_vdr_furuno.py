@@ -171,16 +171,13 @@ def test_a_kept_index_skips_reading_blocks_and_a_changed_entry_is_read_again(mad
   const firstBlock=kept.find(([p])=>p.endsWith('block.1.5000'))[1];
   const changed=kept.map(([p,v])=>[p,p.endsWith('block.1.5002')?{...v,furuno:{...v.furuno,time:v.furuno.time+1}}:v]);
   reads=0;const partly=await V.indexEntries(entries(DIR),null,{hash,known:new Map(changed)});
-  const stale=kept.map(([p,v])=>[p,p.endsWith('block.1.5000')?{...v,furuno:{...v.furuno,audio:v.furuno.audio+' '}}:v]);
-  reads=0;await V.indexEntries(entries(DIR),null,{hash,known:new Map(stale)});const staleReads=reads;
   return {keptReads,reused:again.reused,checkList:again.furuno.check_list,same,partlyReads:reads,partly:partly.furuno.check_list,
-    staleReads,firstHasConfig:typeof firstBlock.furuno.audio,laterHasConfig:typeof kept.find(([p])=>p.endsWith('block.1.5003'))[1].furuno.audio};
+    firstHasConfig:typeof firstBlock.furuno.audio,laterHasConfig:typeof kept.find(([p])=>p.endsWith('block.1.5003'))[1].furuno.audio};
 });""", DIR=made["folder"])
     # Only the five small metadata files are read; the configuration text is kept once, on the first block.
     assert r["keptReads"] == 5 and r["reused"] == 6 and r["same"]
     assert r["checkList"] == {"blocks": 6, "verified_now": 0, "reused_from_index": 6}
     assert r["partly"] == {"blocks": 6, "verified_now": 1, "reused_from_index": 5}
-    assert r["staleReads"] == 5 + 1
     assert r["firstHasConfig"] == "string" and r["laterHasConfig"] == "undefined"
 
 

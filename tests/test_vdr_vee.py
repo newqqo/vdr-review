@@ -202,7 +202,7 @@ def test_nested_period_directory_and_independently_hashed_streams(tmp_path, made
                               "serial_records": 4, "serial_inversions": 2, "network_sentences": 4, "diagnostics": 1}
     assert r["net"] == [["d201", 1200, True], ["d201", 1300, True]]
     assert r["logs"] == [False, False, True, False] and r["diagnostics"] == [1, 127, 800]
-    assert r["hashes"] == [True] * 3 and r["reuse"] == [1, 4, 0]
+    assert r["hashes"] == [True] * 3 and r["reuse"] == [1, 4]
     u = v["unread"]
     assert u["outside_periods"] == 2048 and u["unrecognized"] == 0
     assert sum(n for k, n in u.items() if k != "unrecognized_places") == v["bytes"]
@@ -222,7 +222,7 @@ def test_period_signature_and_directory_can_cross_the_scan_boundary(tmp_path, ma
     assert v["periods"] == v["structure"]["directories"] == v["screens"] == 2
     assert v["unread"]["outside_periods"] == prefix
     assert v["unread"]["unrecognized"] == v["bad_sections"] == 0
-    assert r["logs"] == [False, False, True, False] and r["reuse"] == [1, 4, 0]
+    assert r["logs"] == [False, False, True, False] and r["reuse"] == [1, 4]
 
 
 def test_bad_directories_never_authorize_ranges_and_block_failures_stay_local(tmp_path, made):
@@ -284,12 +284,11 @@ def test_a_file_of_many_periods_is_read(made):
     assert node("many", P=made["file"]) == [1, 150000, 150000, 0]
 
 
-def test_gaps_and_bad_network_lines_are_not_silent_and_stale_cached_ranges_are_rebuilt(tmp_path, made):
+def test_gaps_and_bad_network_lines_are_not_silent(tmp_path, made):
     f = tmp_path / "gap.vee"
     f.write_bytes(VX.sector_period(made, fault="network_line") + bytes(512) + VX.sector_period(made, 1))
     r = node("ranges", P=str(f))
     assert r["logs"] == [[False, True, 0], [False, False, 2], [False, True, 0], [False, False, 0]]
-    assert r["reuse"] == [1] + [0] * 8
     assert r["unknown"] == 512
 
 
@@ -578,10 +577,10 @@ def test_charts_of_a_moment_are_the_last_of_that_source_and_the_records_are_orde
     assert r["looks"], "a thousand pictures do not look through a thousand records each"
 
 
-def test_kept_index_is_reused_and_a_changed_one_is_read_again(made):
+def test_kept_index_is_reused_and_one_of_another_format_or_size_is_read_again(made):
     r = node("cache",
              P=made["file"])
-    assert r == {"pictures": [0, 40, True], "reused": [True, 0], "changed": [False, True], "old": [False, 40], "recount": [False, True], "same": True}
+    assert r == {"pictures": [0, 40, True], "reused": [True, 0], "old": [False, 40], "size": [False, 40], "same": True}
 
 
 def test_a_period_goes_on_from_the_one_written_before_it_also_after_the_clock_was_set(made):

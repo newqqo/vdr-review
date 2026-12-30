@@ -157,10 +157,10 @@
       if (cached && (!S.cls.vee || S.cls.vee.reused_index)) {
         for (const f of [...Object.values(S.cls.audio).flat(), ...S.cls.logs]) {
           const hash = cached.files[f.path]?.sha256;
-          if (!f.sha256 && /^[0-9a-f]{64}$/.test(hash || '')) f.sha256 = hash;
+          if (!f.sha256 && hash) f.sha256 = hash;
         }
         S.indexReuse = { files: Object.keys(cached.files).length, computedAt: cached.computedAt, identity: cached.identity };
-        S.indexScreens = cached.screens && typeof cached.screens === 'object' ? cached.screens : null;
+        S.indexScreens = cached.screens || null;
       }
       cached = null;   // the lines written below would keep it for as long as the tool is open
       const ch = Object.keys(S.cls.audio).sort();

@@ -657,17 +657,9 @@ async function readBlockData(bytes, log) {
 
 // ---- 索引 ----
 // 沿用先前完整讀過、大小與修改時間都沒變的區塊（呼叫端負責比對）。設定全文只存在第一個區塊，其餘只存指紋。
-const validAnalog = list => Array.isArray(list) && list.every(a => a && Number.isInteger(a.id) && ['name', 'category', 'unit'].every(key => typeof a[key] === 'string')
-  && (a.scale === null || Array.isArray(a.scale) && a.scale.length === 2 && a.scale.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))));
 function validKnown(k, row, id, listHash) {
-  const f = k && k.furuno;
-  return !!f && /^[0-9a-f]{64}$/.test(k.sha256 || '') && f.id === id && f.track === row.track && f.time === row.time
-    && f.checkListSha256 === listHash && Array.isArray(f.digital)
-    && f.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(f.analog)
-    && /^[0-9a-f]{32}$/.test(f.audioMd5 || '') && (f.audio == null || (typeof f.audio === 'string' && md5(utf8(f.audio)) === f.audioMd5))
-    && f.granules && typeof f.granules === 'object' && typeof f.serial === 'boolean'
-    && Array.isArray(f.members) && f.members.length <= 64 && f.members.every(n => typeof n === 'string' && /^[a-z0-9_]{1,40}$/i.test(n))
-    && Object.values(f.granules).every(g => g === null || (Number.isSafeInteger(g) && g > 0));
+  const f = k?.furuno;
+  return f?.id === id && f.track === row.track && f.time === row.time && f.checkListSha256 === listHash;
 }
 // 索引裡只留數位與類比輸入的名稱、狀態文字與校正。
 function inputsOf(text) { const { digital, analog } = inventory(text); return { digital, analog }; }
@@ -964,13 +956,8 @@ function parseSplitRadar(bytes, path, blockStart) {
     start: 8, length: bytes.length - 8, mime: 'image/png' };
 }
 function validSplitKnown(k, f, row, listHash) {
-  const i = k && k.furuno;
-  if (!i || i.split !== 1 || !/^[0-9a-f]{64}$/.test(k.sha256 || '') || i.member !== f.member || i.id !== f.id || i.track !== f.track
-      || i.time !== row.time || i.size !== f.size || i.checkListSha256 !== listHash || !(i.check === null || i.check === 'whole' || i.check === 'text')
-      || !Number.isSafeInteger(i.covered) || i.covered < 0 || i.covered > i.size) return false;
-  if (f.member !== 'configure') return true;
-  return /^[0-9a-f]{32}$/.test(i.audioMd5 || '') && (i.audio == null || (typeof i.audio === 'string' && md5(utf8(i.audio)) === i.audioMd5))
-    && Array.isArray(i.digital) && i.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(i.analog);
+  const i = k?.furuno;
+  return i?.split === 1 && i.member === f.member && i.id === f.id && i.track === f.track && i.time === row.time && i.size === f.size && i.checkListSha256 === listHash;
 }
 async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit }) {
   const { found: files, folder, place, skipped, metaBytes, rows } = await gather(entries, SPLIT_RE);

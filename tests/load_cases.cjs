@@ -74,8 +74,8 @@ class AudioWorker {
 }
 /** The folders and indexes a browser remembers between visits, in memory. */
 function remembered() {
-  const stores = { folders: new Map(), indexes: new Map() };
-  return { all: async s => [...stores[s].values()], get: async (s, k) => stores[s].get(k), put: async (s, v) => { stores[s].set(v.id ?? v.key, v); }, delete: async (s, k) => { stores[s].delete(k); }, clear: async s => { stores[s].clear(); } };
+  const stores = { folders: new Map(), indexes: new Map() }, copy = (s, v) => s === 'indexes' ? structuredClone(v) : v;   // as the browser's database does; only that can copy the handle of a folder
+  return { all: async s => [...stores[s].values()].map(v => copy(s, v)), get: async (s, k) => copy(s, stores[s].get(k)), put: async (s, v) => { stores[s].set(v.id ?? v.key, copy(s, v)); }, delete: async (s, k) => { stores[s].delete(k); }, clear: async s => { stores[s].clear(); } };
 }
 /** A folder as the browser hands it over, with the permission to read it. @param {MemFile[]} files */
 function folder(files) {
@@ -1084,12 +1084,18 @@ const cases = {
     }
     return out;
   },
-  // The browser has no room left: the index of an earlier visit still saves reading every file.
+  // How many files are read of a new folder, of one opened before, of that again when the browser has no room left (the index of an earlier visit saves reading them), and once a digit of that index has changed.
   async noRoom() {
-    const local = remembered(), files = minutes(20, ms => [aac('A1', ms)]), dir = folder(files); let reads = 0; for (const f of files) f.delay = () => { reads++; };
-    const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = reads; if (load) { await p.load(); await wait(60); } return n; };
-    const full = { ...local, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } };
-    return { first: await visit(local, true), second: await visit(local, false), full: await visit(full, false) };
+    const out = {};
+    for (const [maker, files] of Object.entries({ jrc: minutes(20, ms => [aac('A1', ms)]), hldb: hourFolder(T, 2), itu: minutes(2, ms => [itu(ms)]), furuno: furuno(2) })) {
+      const local = remembered(), dir = folder(files); let reads = 0; for (const f of files) f.delay = () => { reads++; };
+      const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = p.$('loadbtn').disabled ? null : reads; if (load) { await p.load(); await wait(60); } return n; };
+      const full = { ...local, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } };
+      out[maker] = [await visit(local, true), await visit(local, false), await visit(full, false)];
+      const [record] = await local.all('indexes'), file = Object.values(record.files)[0]; file.sha256 = file.sha256.replace(/^./, digit => digit === '0' ? '1' : '0'); await local.put('indexes', record);
+      out[maker].push(await visit(local, false));
+    }
+    return out;
   },
 };
 /** The kept index of a recording with pictures of an ECDIS is written again only with something new in it: pictures of a period three hours later. The charts in use, the same on every picture, are one list. */
@@ -1102,6 +1108,7 @@ cases.keptIndex = async () => {
   };
   const out = [await visit('08:00:00', '08:02:00'), await visit('08:00:00', '08:02:00'), await visit('11:00:00', '11:02:00'), await visit('08:00:00', '11:02:00')];
   const [record] = await local.all('indexes'); delete record.files[files[1].webkitRelativePath];   // a file that could not be read on the visit before
+  await open({ local }).page.VDRLocal.saveIndex(record.key, record, 1); writes.length = 0;
   return [...out, await visit('08:00:00', '08:02:00')];
 };
 /** Chart records of a .vee recording lie by the hundred in small pieces: they are read as many at a time as the pictures, and those that cannot be understood are named in their order. */
