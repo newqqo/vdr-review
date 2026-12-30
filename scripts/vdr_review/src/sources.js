@@ -16,6 +16,8 @@ const VDRVee = node ? require('./vee.js') : root.VDRVee;
 function navigationFiles(sources, { sha256, blocks, uiError }) {
   // One run only. Even when the same recording is opened again its sections are verified afresh.
   const vee = {};
+  // Equal sentences are held once, as a text of their own: a piece of the text of a file keeps the whole text in memory.
+  const text = VDR.remembered(s => JSON.parse(JSON.stringify(s)), s => s), port = VDR.remembered(p => p);
   const readLog = async l => {
     // FURUNO per-stream export: the block's serial, sporadic, alarmblock and radar files are each checked against their SHA-256.
     if (l.split) {
@@ -44,7 +46,14 @@ function navigationFiles(sources, { sha256, blocks, uiError }) {
   };
   const readSize = l => l.split ? l.members.reduce((sum, m) => sum + m.file?.size, 0)
     : (l.block ? l.block.file : l.file)?.size + (l.format === 'vee' && l.prev?.sha256 ? l.prev.file?.size : 0);
-  return VDR.orderedReads(sources, readLog, readSize);
+  return VDR.orderedReads(sources, async l => {
+    const x = await readLog(l);
+    if (x) {
+      await root.VDRProject?.yieldTask();   // not in the same turn as the reading
+      for (const r of x.r.records || x.r) { r.s = text(r.s); r.port = port(r.port); if (r.raw) r.raw = text(r.raw); }
+    }
+    return x;
+  }, readSize);
 }
 
 function sections(files, sha256) {

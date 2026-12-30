@@ -18,7 +18,7 @@
   const Conning = inNode ? require('./conning.js') : root.VDRConning;
   /** @type {typeof import('./jrc.js')} */
   const Jrc = inNode ? require('./jrc.js') : root.VDRJrc;
-  const { strictUtc, checksumOk, byPort, collectSeries, TIME_TYPES, TIME_ORDER, sentenceUtc, timeCheck } = Nmea;
+  const { strictUtc, checksumOk, byPort, collectSeries, remembered, TIME_TYPES, TIME_ORDER, sentenceUtc, timeCheck } = Nmea;
   const { INDICATOR, ownReport, isEngineReport, engineReport, bellCodes, isSteeringReport, steeringReport, distanceLog } = Conning;
   const { CHANNEL_RE, readAudioRecord, parseOffsetLog, parseStampedLog } = Jrc;
   const coreError = (key, params) => I18N.error('core.' + key, params);
@@ -460,8 +460,6 @@
     return m ? m[1] : INDICATOR.test(s) ? 'LDXA' : null;
   }
   const sentenceUses = (type) => type.length !== 5 || type[0] === 'P' && !/^P.ALR$/.test(type) ? [] : USES[type.slice(2)] || [];
-  // Numeric ports are common. Map keeps them distinct from string keys.
-  const groupKey = port => typeof port === 'number' ? port : port == null ? '' : typeof port + ':' + port;
   // 原始句子：依來源分組、依收到時間排序（同時間保留原順序），播放時查「當下或之前最近的一句」。只留時間與原文，不解讀。
   function sourceIndex(records, pause) { return collectSeries(sourceSteps(records), pause); }
   function* sourceSteps(records) {
@@ -470,9 +468,9 @@
     for (const r of records) {
       if (++scanned % 4096 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
-      const key = groupKey(r.port);
-      let g = by.get(key);
-      if (!g) by.set(key, g = { port: r.port ?? null, t: [], s: [] });
+      const port = r.port ?? null;
+      let g = by.get(port);
+      if (!g) by.set(port, g = { port, t: [], s: [] });
       if (g.t.length && g.t[g.t.length - 1] > r.t) g.unsorted = true;
       // The .vee reader may have restored a delimiter or recognized a second checksum line.
       g.t.push(r.t); g.s.push(r.raw ?? r.s);
@@ -488,42 +486,40 @@
   }
   function streamSummary(records, pause, checks, layout = null, bells = null) { return collectSeries(summarySteps(records, checks, layout, bells), pause); }
   function* summarySteps(records, checks, layout, bells) {
-    const by = new Map();
+    const by = new Map(), read = remembered(s => {
+      const type = sentenceType(s), kind = type?.length === 5 ? type.slice(2) : '', engine = isEngineReport(s), f = engine || kind === 'VLW' || kind === 'DTM' ? s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',') : [];
+      return { type, kind, valid: /** @type {boolean | undefined} */ (undefined), distance: kind === 'VLW' && distanceLog(f), own: ownReport(s) && (type === 'LDXA' ? 'steering' : 'rpm'),
+        engine: engine ? engineReport(f).map(x => x.kind === 'rpm' ? 'rpm' : 'telegraph') : [],
+        // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
+        // 檢查碼不符或基準代碼不像代碼（實例：序列線路雜訊混進句子）的不算。
+        datum: kind === 'DTM' && f.length >= 9 && /^[A-Z0-9]{0,5}$/.test(f[1]) && /^[A-Z0-9]{0,5}$/.test(f[8]) ? { local: f[1], reference: f[8], offset: [f[3], f[5], f[7]].some(x => Math.abs(parseFloat(x)) > 0) } : null };
+    });
     let count = 0;
     for (const r of records) {
       if (++count % 2048 === 0) yield;
       if (!Number.isFinite(r.t) || typeof r.s !== 'string') continue;
-      const key = groupKey(r.port);
-      let o = by.get(key);
-      if (!o) by.set(key, o = { port: r.port ?? null, count: 0, first: r.t, last: r.t, types: new Map(), bad_checksum: 0, unrecognized: 0 });
+      const port = r.port ?? null;
+      let o = by.get(port);
+      if (!o) by.set(port, o = { port, count: 0, first: r.t, last: r.t, types: new Map(), bad_checksum: 0, unrecognized: 0 });
       o.count++; if (r.t < o.first) o.first = r.t; if (r.t > o.last) o.last = r.t;
-      const type = sentenceType(r.s);
+      const x = read(r.s), { type, kind, datum } = x;
       if (!type) { o.unrecognized++; continue; }
       o.types.set(type, (o.types.get(type) || 0) + 1);
       const known = checks?.[count - 1];
-      const valid = known ? known === 1 : checksumOk(r.s);
+      const valid = known ? known === 1 : x.valid ??= checksumOk(r.s);
       if (!valid) o.bad_checksum++;
-      if (valid && type.length === 5 && type.endsWith('VLW') && distanceLog(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','))) o.distance_logs = (o.distance_logs || 0) + 1;
-      if (ownReport(r.s)) (o.engine_uses ||= new Set()).add(type === 'LDXA' ? 'steering' : 'rpm');
-      if (valid && isEngineReport(r.s)) {
-        const found = engineReport(r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(','));
-        if (found.length) o.engine_reports = (o.engine_reports || 0) + 1;
-        for (const x of found) (o.engine_uses ||= new Set()).add(x.kind === 'rpm' ? 'rpm' : 'telegraph');
-      }
+      if (valid && x.distance) o.distance_logs = (o.distance_logs || 0) + 1;
+      if (x.own) (o.engine_uses ||= new Set()).add(x.own);
+      if (valid && x.engine.length) { o.engine_reports = (o.engine_reports || 0) + 1; for (const use of x.engine) (o.engine_uses ||= new Set()).add(use); }
       if (valid && bells?.has(r.port) && bellCodes(r.s)) { o.engine_reports = (o.engine_reports || 0) + 1; (o.engine_uses ||= new Set()).add('telegraph'); }
       if (valid && layout && isSteeringReport(r.s) && steeringReport(r.s, r.port, layout)) o.layout_steering = (o.layout_steering || 0) + 1;
-      if (type.length === 5 && TIME_TYPES.has(type.slice(2))) {
+      if (TIME_TYPES.has(kind)) {
         const u = sentenceUtc(r.s, r.t, valid);
-        if (u != null) ((o.utc ||= new Map()).get(type.slice(2)) || o.utc.set(type.slice(2), []).get(type.slice(2))).push([r.t, r.t - u]);
+        if (u != null) ((o.utc ||= new Map()).get(kind) || o.utc.set(kind, []).get(kind)).push([r.t, r.t - u]);
       }
-      if (type.length === 5 && type.endsWith('DTM') && valid) {
-        // DTM：本地大地基準、緯經度（分）與高度偏移、參考基準。地圖以 WGS84（W84）、無偏移繪製。
-        // 檢查碼不符或基準代碼不像代碼（實例：序列線路雜訊混進句子）的不算。
-        const f = r.s.replace(/\*[0-9A-Fa-f]{2}$/, '').split(',');
-        if (f.length < 9 || !/^[A-Z0-9]{0,5}$/.test(f[1]) || !/^[A-Z0-9]{0,5}$/.test(f[8])) continue;
+      if (datum && valid) {
         const d = o.datum ||= { local: new Set(), reference: new Set(), offset: false };
-        d.local.add(f[1] || ''); d.reference.add(f[8] || '');
-        if ([f[3], f[5], f[7]].some(x => Math.abs(parseFloat(x)) > 0)) d.offset = true;
+        d.local.add(datum.local); d.reference.add(datum.reference); d.offset ||= datum.offset;
       }
     }
     const clocks = new Map();
@@ -552,7 +548,7 @@
     jrcOldEventMeaning: Jrc.jrcOldEventMeaning, jrcPanelCode: Jrc.jrcPanelCode, jrcEventLog: Jrc.jrcEventLog, parseJrcCheck: Jrc.parseJrcCheck,
     parseJrcConfig: Jrc.parseJrcConfig, vrPort: Jrc.vrPort, jrcVersionSentences: Jrc.jrcVersionSentences,
     // nmea.js
-    checksumOk, markCut: Nmea.markCut, navSeries: Nmea.navSeries, markLost: Nmea.markLost, navAt: Nmea.navAt, navSampleAt: Nmea.navSampleAt,
+    checksumOk, remembered, markCut: Nmea.markCut, navSeries: Nmea.navSeries, markLost: Nmea.markLost, navAt: Nmea.navAt, navSampleAt: Nmea.navSampleAt,
     navNearestAt: Nmea.navNearestAt, goesAstern: Nmea.goesAstern, ALERT_STALE_MS: Nmea.ALERT_STALE_MS,
     // ais.js
     decodeAis: Ais.decodeAis,

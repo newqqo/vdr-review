@@ -60,6 +60,16 @@ def test_a_first_state_and_a_pause_are_not_changes():
     assert r["late"] == [[200]] and r["busy"] == [False, True, False]
 
 
+def test_the_same_sentence_from_two_inputs_is_read_for_each():
+    r = case("alike")
+    steps = [[k * 1500, k % 2] for k in range(6)]
+    assert r["level"] == [18000, True] and r["depth"] == [9000, True] and r["contact"] == [steps]
+    assert r["points"] == [[[0, 1]], steps] and r["used"] == [["c8", 9000], ["c9", 9000]]
+    assert r["lamps"] == ["TEST LAMP [c6]", "TEST LAMP [c7]"] and r["lit"] == [steps, steps]
+    # Also while the wanted ones are picked out of all, the page gets its turn.
+    assert r["turns"] == 63000 // 4096
+
+
 def test_contacts_of_a_danelec_recording_and_the_ones_that_change_all_the_time():
     r = case("points")
     assert r["nothing"] is None and r["ports"] == [["d9", 45]]

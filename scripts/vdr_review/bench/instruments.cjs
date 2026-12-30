@@ -14,7 +14,7 @@ module.exports=async function instruments(n,{epoch,section,series,measure,times,
   const nav={series:[{stw:1}],points:{}};
   for(const [j,k] of ['hdg','cog','sog','stw'].entries()){
     const t=ownReports.map(({t})=>t+(j===0?0:112.75*j));
-    nav.points[k]={t,v:t.map((_,i)=>((i+j)%230)*.1),reports:t.map(()=>({port:1,s:'$XX'+k.toUpperCase()}))};
+    nav.points[k]={t,v:t.map((_,i)=>((i+j)%230)*.1),reports:t.map(()=>({port:1,tag:'XX'+k.toUpperCase(),s:'$XX'+k.toUpperCase()}))};
   }
   const S={conning:{
     alerts:samples(120,i=>({n:i%3,stale:i%2})),

@@ -49,6 +49,45 @@ const cases = {
     const early = 1024 * 7 * 86400000;
     return { step: check(100, i => i < 50 ? 250 : 2250), odd: check(100, i => i === 50 ? 2250 : 250), whole: check(80, i => i < 40 ? 8000 : 9000, 0), early: check(5, () => early + 500) };
   },
+  // Most sentences are sent again and again. What one says is worked out once, but stands for each copy: on every input, at every time, where one copy was cut short, and with thousands of others in between that come once.
+  again() {
+    const V = require(SRC + '/vdr.js'), records = [], sent = [], add = (port, s) => records.push({ t: records.length * 1000, port, s });
+    for (let i = 0; i < 12000; i++) {
+      sent.push(i < 9000 ? i / 100 : 90);
+      add('c1', nmea('HEHDT,' + sent[i].toFixed(2) + ',T')); add('c1', nmea('TIROT,5.0,A')); add('c2', nmea('TIROT,5.0,A')); add('c2', nmea('TIROT,7.0,A').replace('7', '8'));
+    }
+    const checks = new Uint8Array(records.length), cut = 4 * 11000; checks[cut] = 2;
+    const nav = V.navSeries(records, undefined, checks), { rot } = V.conningSeries(records, undefined, checks).values, heard = records.filter((r, i) => i % 4 === 0 && i !== cut).map(r => r.t);
+    const read = N.remembered(s => { asked++; return s + '!'; }), right = list => list.every(s => read(s) === s + '!'); let asked = 0;
+    const count = (n, of) => { asked = 0; return right(Array.from({ length: n }, (_, i) => 'S' + of(i))) && asked; };
+    return { headings: nav.points.hdg.v.join() === sent.filter((_, i) => i !== 11000).join(), times: nav.points.hdg.t.join() === heard.join(), rot: [rot.length, rot.every((x, i) => x.port === 'c' + (1 + i % 2) && x.rot === 5 && x.talker === 'TI' && x.t === records[4 * (i >> 1) + 1 + i % 2].t)],
+      streams: V.streamSummary(records, undefined, checks).map(o => [o.port, o.count, o.types, o.bad_checksum]), unchecked: V.streamSummary(records).map(o => o.bad_checksum),
+      // How often a sentence is looked into: three that keep coming; 10,000 that come once; again the three, straight on for a while and then as before; and with every third a new one.
+      asked: [count(9000, i => i % 3), count(10000, i => 10 + i), count(90000, i => i % 3) < 45000, count(9000, i => i % 3), count(30000, i => i % 3 ? 0 : 'n' + i) < 10010] };
+  },
+  // The inputs 1 and '1' are two; one without a number and one with an empty name as well.
+  inputs() {
+    const V = require(SRC + '/vdr.js'), s = nmea('HEHDT,90.0,T'), records = [1, '1', null, undefined, '', '1', 1].map((port, t) => ({ t, port, s }));
+    return { index: V.sourceIndex(records).map(g => [g.port, g.t]), streams: V.streamSummary(records).map(o => [o.port, o.count]) };
+  },
+  // The sentences of a file are held once each, as a text of their own: whatever is in them stays, also among thousands that come once, and the text of the file is let go.
+  async once() {
+    const V = require(SRC + '/vdr.js'), S = require(SRC + '/sources.js'), line = (port, s) => '00:01.00;S' + port + ';' + s + '\r\n';
+    const load = async text => {
+      const bytes = Buffer.from(text, 'latin1'), log = { path: 'made up.dat', start: 0, format: 'hldb', sha256: 'made up', file: { size: bytes.length, arrayBuffer: async () => bytes } }, rows = [];
+      for await (const { result } of S.navigationFiles([log], { sha256: async () => log.sha256 })) rows.push(...result.r);
+      return rows;
+    };
+    require('node:v8').setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc'), heap = () => { gc(); return process.memoryUsage().heapUsed / 1e6; }, before = heap();
+    const rows = await load([line(1, nmea('HEHDT,90.0,T')), line(2, nmea('WIMWV,045.0,R,10.0,N,A'))].join('').repeat(1500) + ('x'.repeat(98) + '\r\n').repeat(80000));
+    await load(line(1, nmea('HEHDT,90.0,T')));   // the text matched last is kept
+    let megabytes = heap() - before;
+    // On a busy computer the compiler, at work beside the program, may still hold the text for a moment.
+    for (let i = 0; i < 100 && megabytes > 1; i++) { await new Promise(r => setTimeout(r, 20)); megabytes = heap() - before; }
+    const many = Array.from({ length: 60000 }, (_, i) => line(1 + i % 12, i % 3 ? '$ZZTXT,' + i : '$ZZTXT,"\\\u00e9\u00ff')).join(''), read = await load(many);
+    return { rows: [rows.length, ...rows.slice(0, 2).map(r => [r.port, r.s])], megabytes, read: [read.length, require('node:util').isDeepStrictEqual(read, [...V.parseLog(Buffer.from(many, 'latin1'), 0, { format: 'hldb' })])] };
+  },
   // The files in the order of the page, each with only those before it; and what VDR hands out of them.
   parts() {
     const order = /MAIN_MODULES = \(([\s\S]*?"app\.js")\)/.exec(fs.readFileSync(SRC + '/../build.py', 'utf8'))[1].match(/(?<=")\w+\.js(?=")/g);
@@ -68,4 +107,4 @@ const cases = {
 
 const name = process.argv[2];
 if (!Object.hasOwn(cases, name)) throw Error('Unknown sentence test');
-console.log(JSON.stringify(cases[name]()));
+Promise.resolve(cases[name]()).then(r => console.log(JSON.stringify(r)));

@@ -623,7 +623,7 @@ def test_what_only_the_loading_needed_is_let_go_and_the_main_screen_goes_on():
     first, again = case("letGo")       # the second visit reuses the index kept by the first
     assert not first["reused"] and again["reused"]
     for r in (first, again):
-        assert r["message"] == "完成" and r["before"] == [True, True] and r["sentences"] == 9
+        assert r["message"] == "完成" and r["before"] == [True, True] and r["sentences"] == 12
         assert r["alive"] == 0, "no sentence is left as the object it was read into"
         assert r["lists"] == [None, None]
         # A second AIS file from the map, another language, and what could not be read of a period.
