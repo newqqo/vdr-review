@@ -140,7 +140,7 @@ def assert_bounded(stats: dict, *, page=None) -> None:
     # of the decoder's claimed capacity. Only analysis may overlap a range.
     cores, codecs = page.evaluate("""() => [navigator.hardwareConcurrency,
         Object.values(__vdrReview.channels).map(c=>c.codec)]""")
-    assert codecs and set(codecs) <= {"g726", "mp2", "speex", "mp3", "g7221", "ogg"}
+    assert codecs and set(codecs) <= {"g726", "mp2", "speex", "mp3", "g7221", "ogg", "vorbis"}
     limit = stats["decoderLimit"]
     assert type(limit) is int and 2 <= limit <= min(4, cores - 1)
     assert type(stats.get("peakRangeDecoders")) is int and 0 <= stats["peakRangeDecoders"] <= 1

@@ -623,7 +623,7 @@ def synthetic(browser, html: Path, out: Path) -> dict:
         page.wait_for_function("document.querySelector('#exportstatus').textContent.includes('block.1.5002')")
         assert len(evidence["downloads"]) == downloads
         result["failed_export_refused"] = True
-        assert_bounded(diagnostic(page)["stats"])
+        assert_bounded(diagnostic(page)["stats"], page=page)
         assert not evidence["page_errors"], evidence["page_errors"]
         assert not evidence["console_errors"], evidence["console_errors"]
         assert_map_only_network(evidence)
@@ -765,7 +765,7 @@ def real(browser, html: Path, source: Path) -> dict:
                               "gaps": len(r["gaps"]), "records": len(r["sources"]),
                               "stitched": sum(1 for s in r["sources"] if s["previous_block_packet"]),
                               "lead_samples": [s["undecodable_lead_samples"] for s in r["sources"] if s["undecodable_lead_samples"]]}
-                assert_bounded(r["stats"])
+                assert_bounded(r["stats"], page=page)
         result["reads"] = reads
         page.locator("#streamDetails").evaluate("n => { n.open = true; }")
         result["stream_list"] = {"nmea_rows": page.locator("#streamList table.streams tbody tr").count(),

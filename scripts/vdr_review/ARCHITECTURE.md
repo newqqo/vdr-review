@@ -29,10 +29,10 @@ English version below.
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
 | | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV；使用者自選的海圖 Shapefile ZIP。 |
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
-| 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。 |
+| 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。FURUNO 區塊與 `.vee` 錄音段含全部聲道，各聲道共用一次讀取與核對；每次匯出都重新讀。 |
 | | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
 | | `workers.js`、`worker.js`、`hlv_worker.js`、`integrity_worker.js` | Worker 池；音訊解碼、HLD-B 畫面解碼、畫面清單核對、FURUNO 區塊的索引和讀取與 HLD-B 檔的索引，各在自己的 Worker 執行。 |
-| | `jobs.js` | 主執行緒從這裡派發音訊、畫面與驗證工作。音訊池與畫面解碼器跟著頁面，驗證用的工作池在每次掃描後關閉。`mix` 將背景工作傳回的音訊緩衝區包成 `Int16Array`，播放器以樣本數計算播放長度和 WAV 檔頭。 |
+| | `jobs.js` | 主執行緒從這裡派發音訊、畫面與驗證工作。音訊池、畫面解碼器與播放時解開 FURUNO 區塊的工作池跟著頁面，驗證用的工作池在每次掃描後關閉。`mix` 將背景工作傳回的音訊緩衝區包成 `Int16Array`，播放器以樣本數計算播放長度和 WAV 檔頭。 |
 | | `dsp.js`、`media.js` | WAV 檔頭、音量包絡與有聲段、頻譜轉換、船體幾何；片段擷取與匯出的加強音。 |
 | | `listen.js` | 播放用的混音與加強音：壓低穩定的底噪、拉近音量落差。加強音在音訊 Worker 執行，不影響匯出。可在 Node 測試。 |
 | 案件與交接 | `case_file.js` | 案件檔的內容：讀進來的檔是否有效、舊版怎麼轉換、覆誦連到哪一句，以及寫出去的文字。只處理資料，可在 Node 測試。 |
@@ -177,8 +177,8 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
-| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics; worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
-| | `jobs.js` | Dispatches work from the main thread. Audio and display decoders live with the page. Each scan closes its own verification pool after reading blocks or screens. `mix` wraps the transferred buffer in an `Int16Array` so the player can count samples for the duration and WAV header. |
+| Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics (the channels in one FURUNO block or `.vee` section share its reading and check; every export reads again); worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
+| | `jobs.js` | Dispatches work from the main thread. Audio and display decoders and the pool that unpacks FURUNO blocks while listening live with the page. Each scan closes its own verification pool after reading blocks or screens. `mix` wraps the transferred buffer in an `Int16Array` so the player can count samples for the duration and WAV header. |
 | | `player.js` | The player: joins the short pieces read by `stream.js` into one continuous timeline, handles jumps, channel changes and reading ahead, and tells the other parts why the position changed. Testable in Node. |
 | | `listen.js` | What is played: channels mixed together, and enhanced sound, which lowers steady noise and evens out the loudness. The enhancement runs in the audio worker; exports are not affected. Loads in Node. |
 | Case and hand-off | `case_file.js` | What a case file holds: whether a file read in is valid, how older versions are taken over, which line a readback belongs to, and the text that is written. Data only, testable in Node. |

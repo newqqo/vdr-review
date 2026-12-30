@@ -45,7 +45,10 @@ const CASES = {
     for (const b of here.furunoBlocks) if (b.block) {
       const job = { file: b.block.file, path: b.path, blockId: b.blockId, start: b.start, sha256: b.block.sha256 };
       const x = await VDRFuruno.JOBS.readCheckedBlock(job, sha256), y = await jobs.run('readCheckedBlock', job), z = await jobs.run('readCheckedBlock', { ...job, sha256: '0'.repeat(64) });
-      blocks.push([plain(x) === plain(y), y.r.records.length, y.r.radar.length, z.r === null && z.hash === x.hash]);
+      // What playing and exporting need of it: the sound and the screens.
+      const part = { file: b.block.file, path: b.path, id: b.blockId, sha256: b.block.sha256 }, members = r => [r.hash, r.bytes, [...r.members].map(([n, d]) => [n, d.length, createHash('sha256').update(d).digest('hex')])];
+      const u = members(await VDRFuruno.JOBS.soundAndScreens(part, sha256)), v = members(await jobs.run('soundAndScreens', part)), w = members(await jobs.run('soundAndScreens', { ...part, sha256: '0'.repeat(64) }));
+      blocks.push([plain(x) === plain(y) && plain(u) === plain(v), y.r.records.length, y.r.radar.length, z.r === null && z.hash === x.hash && w[0] === u[0] && !w[2].length, v[2].map(m => m[0].replace(/\d.*/, '')).join(' ')]);
     }
     jobs.close();
     return { equal: plain(here) === plain(there), size: plain(here).length, jobs: indexed, files: list.length, blocks };

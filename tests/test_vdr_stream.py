@@ -561,11 +561,11 @@ def test_vorbis_leading_gaps_disappear_on_retry_and_merge_around_bad_records():
     result = run_node("""
 const assert=require('node:assert/strict');
 const files=Array.from({length:5},(_,i)=>({path:String(i),start:epoch+i*1000,size:1,
- rate:8000,duration:1,codec:'vorbis',member:'audio1',block:{id:i},side:0}));
+ rate:8000,duration:1,codec:'vorbis',member:'audio1',block:{id:i,file:{size:1}},side:0}));
 const st=store(files,5,{maxCacheBytes:0,collectEnvelopes:false});
 const qa=st.channels.C1.qa;
 let missing;
-global.VDRFuruno={async decodeRecord(f){
+global.VDRFuruno={readMembers:async()=>({bytes:1,members:new Map()}),async decodeRecord(f){
  if(f.path==='1')throw Error('rejected');
  return {pcm:new Int16Array(8000),missing,decoderSamples:8000-missing,stitched:missing===0};
 }};
@@ -1019,6 +1019,37 @@ console.log(JSON.stringify([await run(1),await run(4),await run(1,true),await ru
     # A damaged record is told in its turn, with the sound before it already delivered.
     assert stopped["error"] == stopped_ahead["error"] is not None and stopped["result"]["parts"] == stopped_ahead["result"]["parts"]
     assert len(stopped["result"]["parts"]) == 2
+
+
+def test_channels_in_one_file_share_its_reading_and_every_later_store_reads_it_again():
+    # A FURUNO block holds every channel, and the next block starts from the end of it. Three exports side by side, one channel each.
+    r = run_node("""
+const blocks=Array.from({length:6},(_,i)=>({id:i,path:'b'+i,sha256:'s'+i,file:{size:1e6}}));let reads=[],lost=null;
+const files=side=>blocks.map((block,i)=>({path:block.path,sha256:block.sha256,start:epoch+i*15000,size:1,rate:8000,duration:15,
+ codec:'vorbis',member:'audio1',side,block,prevBlock:blocks[i-1]}));
+global.VDRFuruno={
+ async readMembers({path,id}){reads.push(path);await tick();if(path===lost)throw Object.assign(Error('gone '+path),{i18nKey:'core.furuno.read'});
+  return {bytes:9,members:new Map([['audio1',id+1]])}},
+ async decodeRecord(f,data,before){await tick();return {pcm:new Int16Array(120000).fill(data*100+(before||0)*10+f.side),missing:0,decoderSamples:120000,stitched:!!before}}};
+const audio={M1:files(0),M2:files(1),M3:files(2)};
+const run=async()=>{
+ reads=[];
+ const stores=Object.keys(audio).map(ch=>[ch,S.createStore({audio:{[ch]:audio[ch]},W0:epoch,W1:epoch+90000,collectEnvelopes:false,straight:3,decoderLimit:4})]);
+ const out=await Promise.all(stores.map(async([ch,st])=>{const parts=[],error=await failure(async()=>{for(const at of [0,30,60])parts.push(...(await st.readRange(ch,at,at+30)).pcm.filter((_,i)=>i%120000===5))});
+  return [parts,error,st.exportCoverage(ch).verified_blocks.map(b=>b.block_id),st.stats().peakActiveDecoders]}));
+ return {out,reads:reads.slice().sort()};
+};
+const first=await run(),again=await run();lost='b4';const gone=await run();
+console.log(JSON.stringify({first,again,gone}));
+""")
+    names = [f"b{i}" for i in range(6)]
+    want = [100, 210, 320, 430, 540, 650]
+    for run in (r["first"], r["again"]):
+        assert run["out"] == [[[v + side for v in want], None, [0, 1, 2, 3, 4, 5], 1] for side in range(3)]
+        assert run["reads"] == names
+    # A block that is gone stops each of them in its turn. What another one could not read is tried again.
+    assert [x[:2] for x in r["gone"]["out"]] == [[[v + side for v in want[:4]], "gone b4"] for side in range(3)]
+    assert r["gone"]["reads"].count("b4") >= 3 and [n for n in r["gone"]["reads"] if n != "b4"] == names[:4] + names[5:]
 
 
 def test_playback_overtakes_pending_background_scans_and_shares_the_same_record():

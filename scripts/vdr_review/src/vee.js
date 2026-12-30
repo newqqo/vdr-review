@@ -725,9 +725,11 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
       if (kind === 'network') logs.push(f);
       else veeDiagnostics.push(f);
     }
+    // One Blob for all channels of the section, so that stream.js reads it once for all of them.
+    const section = p.audio && e.file.slice(p.audio.at, p.audio.end);
     if (p.audio) for (const id of p.audio.ids) {
       const ch = 'A' + (id + 1), a = p.audio, samples = a.frames * a.spf;
-      (audio[ch] ||= []).push({ name: nameOf(e.path), path: tag('audio', a.at) + ':' + ch, file: e.file.slice(a.at, a.end), size: a.end - a.at,
+      (audio[ch] ||= []).push({ name: nameOf(e.path), path: tag('audio', a.at) + ':' + ch, file: section, size: a.end - a.at,
         sha256: a.sha256, codec: 'mp3', rate: a.rate, samples, duration: samples / a.rate, frames: a.frames, frameSize: a.frameSize,
         channelId: id, period: p.t, at: p.at, after: was?.at, stamp: p.t + a.firstDs * 100, nameT: p.t + a.firstDs * 100, start: p.t + a.firstDs * 100, broken: a.broken,
         vee: { section_offset: a.at, period_start_utc: new Date(p.t).toISOString(), first_record_ds: a.firstDs, records: a.records } });
