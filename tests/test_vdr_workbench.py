@@ -1185,6 +1185,27 @@ def test_a_row_that_showed_more_than_its_line_comes_back_plain():
     assert result["lit"] == [1, 0] and result["rows"] == 14
 
 
+def test_rows_stay_at_another_width_where_the_browser_fits_the_text_boxes():
+    code = "(async()=>{" + KEPT_ROWS + r"""
+ data.state.A1=Array.from({length:60},(_,i)=>({...cue,id:i+1,start:4*i,end:4*i+3,text:'word '+i,st:1}));data.uid=61;await load(data);await settle();
+ let compact=false;const has=list.classList.contains;list.classList.contains=name=>name==='compact'?compact:has.call(list.classList,name);
+ // A line put in among the others: how many rows are written, and whether the list is as one made anew.
+ const out={},step=async(name,go)=>{written=0;go();await settle();out[name]=[written,fresh()];},add=()=>{au.currentTime=37;$('edadd').onclick();au.currentTime=150;};
+ await step('line',add);
+ list.clientWidth-=40;await step('width',add);
+ compact=true;await step('compact',add);await step('line in compact rows',add);
+ q.value='word 2';q.oninput();await step('filter cleared',()=>$('edClearFilter').onclick());
+ console.log(JSON.stringify(out));
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    measured = in_row_workbench(code)
+    fitted = in_row_workbench(code, "global.CSS={supports:(name,value)=>name==='field-sizing'&&value==='content'};")
+    assert all(same for _, same in [*measured.values(), *fitted.values()])
+    # Heights that were measured are measured again; in compact rows the width of the number is part of them.
+    assert all(measured[name][0] > 50 for name in ("width", "compact", "line in compact rows"))
+    assert all(n < 8 for n, _ in [measured["line"], measured["filter cleared"], *fitted.values()])
+
+
 def test_long_transcript_playback_and_middle_composition_match_full_render():
     result = in_row_workbench(r"""
 (async()=>{

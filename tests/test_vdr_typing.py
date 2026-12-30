@@ -1002,10 +1002,10 @@ def test_the_buttons_for_start_and_end_say_what_they_did_and_refuse_an_end_befor
  choose(editor.state().A1[0]);au.currentTime=30;$('edtool').events.click({target:{closest:()=>({dataset:{a:'setS'}})}});
  console.log(JSON.stringify({start,end,refused,undone,far:[$('edsave').textContent,lines()[0].slice(1,3)]}));
 """)
-    assert result["start"] == ["開始時間改為 08:00:11", 11, 12] and result["end"] == ["結束時間改為 08:00:14", 11, 14]
+    assert result["start"] == ["開始時間改為 08:00:11.0", 11, 12] and result["end"] == ["結束時間改為 08:00:14.0", 11, 14]
     assert result["refused"][1:] == [11, 14] and "08:00" not in result["refused"][0] and result["undone"] == [11, 12]
     # Past its end the whole line goes there.
-    assert result["far"] == ["這一句移到 08:00:30", [30, 31]]
+    assert result["far"] == ["這一句移到 08:00:30.0", [30, 31]]
 
 
 def test_a_line_deleted_and_typed_anew_gets_its_time_back():
