@@ -576,6 +576,7 @@ $('loadbtn').onclick = async () => {
     }
     recs.length = 0;   // each part has what it needs of the sentences; the functions made here would keep the list for as long as the tool is open
     text('loadmsg', 'timeline');
+    if (S.cls.furuno) VDRFuruno.readWith(blockJobs().run);   // its blocks are unpacked in the background while listening too
     const store = await VDRStream.createStoreAsync({ audio: S.cls.audio, W0, W1, decodeAudio: decodeChannel,
       decoderLimit: workerLimit, cacheLongRecords: true,
       onUpdate: (ch, c, range) => S.refresh?.(ch, range) });

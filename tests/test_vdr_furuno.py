@@ -682,7 +682,6 @@ def test_a_radar_image_is_read_again_only_from_the_same_unchanged_block(made):
     r = node("""run(async()=>{""" + READ_ALL + """
   const o=out[1],f={...o.radar[0],path:o.b.path,block:o.b.block,blockStart:o.b.start};
   const blob=await F.radarImage(f,hash),buf=Buffer.from(await blob.arrayBuffer());
-  F.clearCaches();
   return {type:blob.type,hex:buf.toString('hex'),
     changed:await fail(F.radarImage({...f,block:{...f.block,sha256:'0'.repeat(64)}},hash)),
     other:await fail(F.radarImage({...f,time:f.time+1000},hash))};

@@ -505,8 +505,15 @@ const cases = {
       const sources=parts.flatMap(y=>y.sources).filter((s,i,a)=>a.findIndex(z=>z.file===s.file)===i);
       out[ch]={files:files_out,primed:sources.map(s=>!!(s.vee&&s.vee.previous_period_frames)),bad:store.channels[ch].qa.bad.length};
     }
+    // Every channel lies in the same section, and the next one starts from its end: a store reads and checks it once, the next store again.
+    const files=x.audio.A1, original=files[0].file, all=x.audio;
+    out.reads=[];
+    for (const n of [1,2]) {
+      const both=S.createStore({audio:all,W0:files[0].start,W1:files[0].start+60000}); reads=0;
+      for (const ch of Object.keys(all)) await both.readRange(ch,0,60);
+      out.reads.push([Object.keys(all).length,all.A1.filter(f=>f.start<files[0].start+60000).length,reads]);
+    }
     // A changed previous period stops the decode, like a changed period itself.
-    const files=x.audio.A1, original=files[0].file;
     files[0].file={size:original.size,slice:original.slice,arrayBuffer:async()=>{const b=new Uint8Array(await original.arrayBuffer());b[300]^=1;return b.buffer;}};
     const store=S.createStore({audio:{A1:files.slice(1,2)},W0:files[1].start,W1:files[1].start+1000});
     out.changedPrevious=await fail(store.readRange('A1',0,1));

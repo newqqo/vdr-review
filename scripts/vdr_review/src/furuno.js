@@ -762,7 +762,14 @@ async function readCheckedBlock({ file, path, blockId, start, sha256 }, digest) 
   const buffer = await bufferOf(file), hash = await digest(buffer);
   return { hash, bytes: buffer.byteLength, r: hash === sha256 ? await readBlockData(new Uint8Array(buffer), { path, blockId, start }) : null };
 }
-const JOBS = { indexBlock, indexSplitFile, readCheckedBlock };
+// 播放與匯出要的只有錄音與雷達畫面；設定全文約 1 MB，不留。
+async function soundAndScreens({ file, path, id, sha256 }, digest) {
+  const buffer = await bufferOf(file), hash = await digest(buffer), members = new Map();
+  // Copy the views, so that they do not hold the entire unpacked tar in memory.
+  if (hash === sha256) for (const [name, data] of await readBlock(new Uint8Array(buffer), path, id)) if (/^audio\d+$/.test(name) || RADAR_RE.test(name)) members.set(name, data.slice());
+  return { hash, bytes: buffer.byteLength, members };
+}
+const JOBS = { indexBlock, indexSplitFile, readCheckedBlock, soundAndScreens };
 
 // ---- 區塊版與分檔版的索引共用的部分 ----
 // 內容檔（檔名符合 pattern）都要在同一個資料夾；中繼檔只認那個資料夾裡的，每種一份。其他檔案不讀，列在 skipped。
@@ -1122,65 +1129,56 @@ async function splitBytes(ref, digest) {
 }
 
 // ---- 解碼（瀏覽器）----
-// 最近用過的區塊與解碼結果留在記憶體：同一區塊的兩個輸入（左／右）和下一區塊的接續都會再用到。
-const blockCache = new Map(), pcmCache = new Map();
-function remember(map, key, value, max) { map.delete(key); map.set(key, value); while (map.size > max) map.delete(map.keys().next().value); }
-async function blockMembers(ref, digest, verifiedBlocks) {
-  const hit = blockCache.get(ref.path);
-  const cached = hit && hit.sha256 === ref.sha256;
-  let buffer;
-  if (!cached || !ref.sha256 || verifiedBlocks?.get(ref.path)?.sha256 !== ref.sha256) {
-    let hash;
-    try { buffer = await ref.file.arrayBuffer(); hash = await digest(buffer); }
-    catch (e) { throw coreError('furuno.read', { path: ref.path }); }
-    if (!ref.sha256 || hash.toLowerCase() !== ref.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: ref.path });
-    verifiedBlocks?.set(ref.path, { file: ref.path, block_id: ref.id, bytes: buffer.byteLength, sha256: ref.sha256 });
-  }
-  if (cached) { remember(blockCache, ref.path, hit, 6); return hit.members; }
-  // 設定全文約 1 MB，不放進快取；只留錄音與雷達畫面。
-  const all = await readBlock(new Uint8Array(buffer), ref.path, ref.id), members = new Map();
-  // Copy the retained views so they do not hold the entire unpacked tar in memory.
-  for (const [name, data] of all) if (/^audio\d+$/.test(name) || RADAR_RE.test(name)) members.set(name, data.slice());
-  remember(blockCache, ref.path, { sha256: ref.sha256, members }, 6);
-  return members;
+// 兩個輸入（左／右）是同一次解碼的結果，常常在還沒解完時就要另一個，所以留的是 Promise；失敗的不留。
+const pairs = new Map();
+let runJob = null;   // runs one of the JOBS on another thread
+/** @returns the sound and the screens of a block, read again and checked against its SHA-256: { bytes, members } */
+async function readMembers({ file, path, id, sha256 }, digest) {
+  let read;
+  try { read = await (runJob ? runJob('soundAndScreens', { file, path, id, sha256 }) : JOBS.soundAndScreens({ file, path, id, sha256 }, digest)); }
+  catch (e) { throw e.i18nKey ? e : coreError('furuno.read', { path }); }
+  if (!sha256 || read.hash !== sha256) throw coreError('stream.hashMismatch', { path });
+  return read;
 }
-async function decodeRecord(f, { digest, verifiedBlocks }) {
-  const block = f.block.sha256 ? f.block : { ...f.block, sha256: f.sha256 };
-  const data = (await blockMembers(block, digest, verifiedBlocks)).get(f.member);
-  if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
-  const prevData = f.prevBlock && (await blockMembers(f.prevBlock, digest, verifiedBlocks)).get(f.member);
-  const key = [block.path, block.sha256, f.member, f.prevBlock?.path || '', f.prevBlock?.sha256 || '', f.rate, f.samples].join('|');
-  let hit = pcmCache.get(key);
-  if (!hit) {
-    const cur = oggInfo(data, f.path + ':' + f.member, true);
-    if (cur.granule !== f.samples || cur.rate !== f.rate || cur.channels !== 2) throw coreError('stream.indexMismatch');
-    let stream = data, stitched = false;
-    if (prevData) {
-      const prev = oggInfo(prevData, f.prevBlock.path + ':' + f.member);
-      if (prev.complete && sameHeaders(prev, cur)) {
-        const s = stitch(cur, prev.packets[prev.packets.length - 1].data);
-        if (s) { stream = s; stitched = true; }
-      }
+async function decodePair(f, data, prevData) {
+  const cur = oggInfo(data, f.path + ':' + f.member, true);
+  if (cur.granule !== f.samples || cur.rate !== f.rate || cur.channels !== 2) throw coreError('stream.indexMismatch');
+  let stream = data, stitched = false;
+  if (prevData) {
+    const prev = oggInfo(prevData, f.prevBlock.path + ':' + f.member);
+    if (prev.complete && sameHeaders(prev, cur)) {
+      const s = stitch(cur, prev.packets[prev.packets.length - 1].data);
+      if (s) { stream = s; stitched = true; }
     }
-    const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
-    if (!Ctx) throw coreError('media.aacUnavailable');
-    let audio;
-    try { audio = await new Ctx(1, 1, f.rate).decodeAudioData(stream.slice().buffer); }
-    catch (e) { throw coreError('furuno.decode', { path: f.path + ':' + f.member }); }
-    const missing = f.samples - audio.length;
-    if (audio.numberOfChannels !== 2 || audio.sampleRate !== f.rate || missing < 0 || missing > MAX_MISSING)
-      throw coreError('furuno.decodedLength', { path: f.path + ':' + f.member });
-    // 少掉的樣本在開頭（解碼器丟棄第一個封包的輸出），所以對齊到本檔結尾；開頭留空並列為缺段，不補靜音冒充錄音。
-    const sides = [0, 1].map(s => {
-      const x = audio.getChannelData(s), pcm = new Int16Array(f.samples);
-      if (root.DSP?.writePCM) root.DSP.writePCM(x, pcm, missing);
-      else for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[missing + i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
-      return pcm;
-    });
-    hit = { sides, missing, decoderSamples: audio.length, stitched };
-    remember(pcmCache, key, hit, 8);
   }
-  return { pcm: hit.sides[f.side].slice(), missing: hit.missing, decoderSamples: hit.decoderSamples, stitched: hit.stitched };
+  const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
+  if (!Ctx) throw coreError('media.aacUnavailable');
+  let audio;
+  try { audio = await new Ctx(1, 1, f.rate).decodeAudioData(stream.slice().buffer); }
+  catch (e) { throw coreError('furuno.decode', { path: f.path + ':' + f.member }); }
+  const missing = f.samples - audio.length;
+  if (audio.numberOfChannels !== 2 || audio.sampleRate !== f.rate || missing < 0 || missing > MAX_MISSING)
+    throw coreError('furuno.decodedLength', { path: f.path + ':' + f.member });
+  // 少掉的樣本在開頭（解碼器丟棄第一個封包的輸出），所以對齊到本檔結尾；開頭留空並列為缺段，不補靜音冒充錄音。
+  const sides = [0, 1].map(s => {
+    const x = audio.getChannelData(s), pcm = new Int16Array(f.samples);
+    if (root.DSP?.writePCM) root.DSP.writePCM(x, pcm, missing);
+    else for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); pcm[missing + i] = Math.round(v * (v < 0 ? 32768 : 32767)); }
+    return pcm;
+  });
+  return { sides, missing, decoderSamples: audio.length, stitched };
+}
+/** @param data the member of the record in its block, prevData the same member in the block before it */
+async function decodeRecord(f, data, prevData) {
+  if (!data) throw coreError('furuno.vorbis', { path: f.path + ':' + f.member });
+  const key = [f.path, f.block.sha256 || f.sha256, f.member, f.prevBlock?.path || '', f.prevBlock?.sha256 || '', f.rate, f.samples].join('|');
+  const pair = pairs.get(key) || decodePair(f, data, prevData);
+  pairs.delete(key); pairs.set(key, pair);
+  if (pairs.size > 8) pairs.delete(pairs.keys().next().value);
+  try {
+    const { sides, ...rest } = await pair;
+    return { pcm: sides[f.side].slice(), ...rest };
+  } catch (e) { if (pairs.get(key) === pair) pairs.delete(key); throw e; }
 }
 // 播放到哪就讀哪一張：重讀該區塊（先比對 SHA-256），確認和載入時讀到的是同一張再交出 JPEG。
 async function radarImage(frame, digest) {
@@ -1189,17 +1187,17 @@ async function radarImage(frame, digest) {
     if (r.time !== frame.time || r.length !== frame.length) throw coreError('stream.indexMismatch');
     return new root.Blob([bytes.subarray(r.start)], { type: 'image/png' });
   }
-  const where = frame.path + ':' + frame.member, data = (await blockMembers(frame.block, digest)).get(frame.member);
+  const where = frame.path + ':' + frame.member, data = (await readMembers(frame.block, digest)).members.get(frame.member);
   if (!data) throw coreError('furuno.radar', { path: where });
   const r = parseRadar(data, where, frame.blockStart);
   if (r.time !== frame.time || r.length !== frame.length) throw coreError('stream.indexMismatch');
   return new root.Blob([data.subarray(r.start)], { type: 'image/jpeg' });
 }
-function clearCaches() { blockCache.clear(); pcmCache.clear(); }
+const readWith = run => { runJob = run; };
 
-const api = { isFurunoPath, isBlockPath, indexEntries, decodeRecord, parseSerialText, parseConfig,
+const api = { isFurunoPath, isBlockPath, indexEntries, readMembers, readWith, decodeRecord, parseSerialText, parseConfig,
   JOBS, inventory, readInventory, readBlockData, parseAlarmText, parseRadar, chartList, packedTime, digitalTimeline, digitalConfigAt, radarImage, jpegSize,
-  readBlock, bufferOf, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5, clearCaches,
+  readBlock, bufferOf, oggInfo, oggPages, packetsOf, stitch, layoutRuns, md5,
   readSplitBlock, parseSplitRadar };
 root.VDRFuruno = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;

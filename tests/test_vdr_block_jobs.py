@@ -35,7 +35,8 @@ def test_workers_give_the_same_index_and_blocks(folders, layout):
     r = case("same", folders[layout])
     assert r["equal"] and r["size"] > 5000 and 5 <= r["jobs"] <= r["files"]
     if layout == "blocks":
-        assert len(r["blocks"]) == 6 and all(same and records and radar and refused for same, records, radar, refused in r["blocks"])
+        assert len(r["blocks"]) == 6 and all(same and records and radar and refused for same, records, radar, refused, _ in r["blocks"])
+        assert all(set(members.split()) == {"audio", "radar"} for *_, members in r["blocks"])   # not the settings, about 1 MB
 
 
 def test_sentences_far_from_their_block_are_left_out_and_named_by_both(tmp_path):

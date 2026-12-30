@@ -237,7 +237,7 @@ function create(deps) {
             // HLD-B decodes a whole 5-minute file at a time (about 13 MB at 22.05 kHz); keep one so each file is decoded once.
             // 4 counts RMS in 16-bit PCM (about −78 dBFS). Codec noise around digital zero
             // otherwise appears loud on a channel with a nearly silent background.
-            decodeAudio: decodeChannel, straight: true, decoderLimit: Math.floor(decoderLimit / Math.min(together, channels.length)), collectEnvelopes: compact, minEnvelopeRms: compact ? 4 : 0,
+            decodeAudio: decodeChannel, straight: Math.min(together, channels.length), decoderLimit, collectEnvelopes: compact, minEnvelopeRms: compact ? 4 : 0,
             maxCacheBytes: Math.max(4 * 1024 * 1024, ...S.cls.audio[ch].filter((f) => f.codec === 'ogg' || f.codec === 'mp2' || f.codec === 'speex').map((f) => 2 * f.samples)) });
           const c = store.channels[ch];
           if (!c) throw uiError('exportNoAudio');

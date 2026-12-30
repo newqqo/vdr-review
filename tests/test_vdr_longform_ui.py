@@ -226,7 +226,7 @@ def test_parallel_analysis_does_not_relax_serial_export_or_playback_bounds():
     for limit in (0, 2, 5, None, 3.5):
         with pytest.raises(AssertionError):
             assert_bounded({**parallel, "decoderLimit": limit, "peakActiveDecoders": 3}, page=page)
-    for hardware in [(3, ["g726"]), (12, ["aac"]), (12, ["vorbis"]), (12, [])]:
+    for hardware in [(3, ["g726"]), (12, ["aac"]), (12, ["pcm"]), (12, [])]:
         with pytest.raises(AssertionError):
             assert_bounded(parallel, page=SimpleNamespace(evaluate=lambda _: hardware))
     for field, value in (("peakRangeDecoders", 2), ("peakWaveDecoders", 4),

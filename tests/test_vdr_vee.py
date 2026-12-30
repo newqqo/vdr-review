@@ -633,6 +633,7 @@ def test_store_decodes_each_period_after_the_previous_periods_frames(made, tmp_p
         assert all(e <= 1 for k, (_, e) in enumerate(c["files"]) if k not in (0, 9)), (ch, c["files"])
         assert c["primed"] == [False] + [True] * 8 + [False], (ch, c["primed"])
     assert r["changedPrevious"] == "core.stream.hashMismatch"
+    assert all(channels > 1 and sections > 1 and reads == sections for channels, sections, reads in r["reads"]) and len(r["reads"]) == 2
 
 
 def test_a_download_file_dropped_on_its_own_is_read_by_its_bare_name(made):
