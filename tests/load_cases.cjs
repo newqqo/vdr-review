@@ -115,7 +115,7 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
     if (name === 'app.js') source = source.replace('const S = {', 'const S = hook.S = {');
     vm.runInContext(source, page, { filename: name });
   }
-  const summary = $('dirsum');
+  const summary = $('dirsum'), stored = () => local && page.VDRLocal.listFolders().catch(() => {});   // the page keeps one thing after the other: once this is answered, all it was told before is kept
   return {
     $, page, saved, hook, S: hook.S,
     said: id => $(id).hidden || $(id).parentHidden ? '' : $(id).textContent,
@@ -123,6 +123,7 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
       summary.attrs['aria-busy'] = 'true';
       $('fdir').onchange({ target: { files } });
       while ('aria-busy' in summary.attrs) await wait(2);
+      await stored();
       return summary.textContent;
     },
     /** Chooses a folder in the window of the browser or, without one, opens the folder used last by its button. */
@@ -130,11 +131,12 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
       summary.attrs['aria-busy'] = 'true'; page.showDirectoryPicker = async () => handle;
       if (handle) $('fdirBtn').onclick(); else $('recentFolders').dispatchEvent({ type: 'click', target: { closest: q => q === '[data-recent]' ? { dataset: { recent: '0' } } : null } });
       while ('aria-busy' in summary.attrs) await wait(2);
+      await stored();
       return summary.textContent;
     },
     async load(from, to) {
       if (from) { $('evt').value = ''; $('wstart').value = '2030-01-01 ' + from; $('wend').value = '2030-01-01 ' + to; }
-      await $('loadbtn').onclick();
+      await $('loadbtn').onclick(); await stored();
       return $('loadmsg').textContent;
     },
   };
