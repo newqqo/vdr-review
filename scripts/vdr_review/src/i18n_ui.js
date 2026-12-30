@@ -354,6 +354,7 @@ const rows={
  'ui.csvExport':['表格 CSV','Table (CSV)','表 CSV','表格 CSV'],
  'ui.csvHint':['全部聲道，Excel 可開','All channels; opens in Excel','全チャンネル。Excel で開けます','全部声道，Excel 可开'],
  'ui.srtExport':['本聲道字幕 SRT','SRT of this channel','このチャンネルの SRT','本声道字幕 SRT'],
+ 'ui.srtFor':['整個載入時段；某一段的字幕附在下方的音檔 ZIP','The whole loaded period; subtitles of a part come with the audio ZIP below','読み込んだ区間全体。一部の字幕は下の音声 ZIP に付きます','整个载入时段；某一段的字幕附在下方的音频 ZIP'],
  'ui.import':['匯入','Import','読み込み','导入'],
  'ui.importSpeakerSuggestions':['匯入講者建議（聲紋）','Import speaker suggestions (voiceprint)','話者候補を読み込む（声紋）','导入说话人建议（声纹）'],
  'ui.clearChannel':['清空本聲道全部句子','Clear all lines on this channel','このチャンネルの文をすべて削除','清空本声道全部句子'],

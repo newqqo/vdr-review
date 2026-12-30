@@ -38,12 +38,13 @@ function checkArchive(bytes,bundle,digest) {
     assert.equal(require('node:zlib').crc32(data),crc);
     entries.set(name,data);
   }
-  // Lines on three channels: the subtitles and the sound of each.
-  assert.equal(entries.size,bundle?18:3);
+  // Lines on three channels: the subtitles and the sound of each. The sound of one channel has its subtitles with it too.
+  assert.equal(entries.size,bundle?18:4);
   const sounds=[...entries].filter(([k])=>k.endsWith('.wav'));
   assert.equal(sounds.length,bundle?3:1);
   for(const [name,wav] of sounds){
     const base=name.slice(0,-4),hash=digest(wav);
+    assert.ok(entries.get(base+'.srt').toString().includes(' --> '));
     const manifest=JSON.parse(entries.get(base+'_來源清單.json'));
     const rate=manifest.sample_rate,lost=name.includes('_A2_')?60:0;   // A2 has no second minute
     const alignment=JSON.parse(entries.get(base+'_轉錄時間對照.json'));

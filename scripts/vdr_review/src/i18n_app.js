@@ -872,6 +872,7 @@ const rows=[
  ['map.aisTargets','AIS 目標','AIS targets','AIS ターゲット','AIS 目标'],
  ['map.savedTargets','AIS 目標（最後報位）','AIS targets (last report)','AIS ターゲット（最終位置報告）','AIS 目标（最后报位）'],
  ['map.savedBetween','船位為內插估算','positions interpolated','船位は補間値','船位为插值估算'],
+ ['map.savedHidden','AIS 目標已隱藏','AIS targets hidden','AIS ターゲットは非表示','AIS 目标已隐藏'],
  ['targets.minutes','分','min','分','分'],
  ['targets.limit.cpa','CPA 界限（NM）','CPA limit (NM)','CPA 限界（NM）','CPA 界限（NM）'],
  ['targets.limit.tcpa','TCPA 界限（分）','TCPA limit (min)','TCPA 限界（分）','TCPA 界限（分）'],

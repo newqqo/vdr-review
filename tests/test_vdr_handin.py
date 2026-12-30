@@ -31,6 +31,17 @@ def test_a_file_has_the_line_still_being_typed_and_its_name_is_told_long_enough(
         assert r[key]["since"] == [["finish"], ["已下載 " + r[key]["name"] + SEEN + more, 12]]
 
 
+def test_the_subtitles_of_a_part_begin_with_it_and_say_which_line_goes_on_beyond_it():
+    r = case("part")
+    assert r["part"] == [["1", "00:00:00,000 --> 00:00:01,000", "Pilot：over the edge〔跨出時段〕"], ["2", "00:00:02,500 --> 00:00:03,000", "Pilot：inside"],
+                         ["3", "00:00:06,000 --> 00:00:07,000", "Pilot：typed"], ["4", "00:00:09,000 --> 00:00:10,000", "Pilot：out at the end〔跨出時段〕"]]
+    assert r["calls"] == ["finish"] and r["none"] == ""
+    # Just as long as the line itself: nothing is cut off. As in a video, a line whose words are not heard there is not on the list.
+    assert r["edge"] == "1\n00:00:00,000 --> 00:00:01,000\nPilot：before\n"
+    assert [row[1:] for row in r["whole"]] == [["00:00:01,000 --> 00:00:02,000", "Pilot：before"], ["00:00:09,000 --> 00:00:11,000", "Pilot：over the edge"],
+        ["00:00:12,500 --> 00:00:13,000", "Pilot：inside"], ["00:00:16,000 --> 00:00:17,000", "Pilot：typed"], ["00:00:19,000 --> 00:00:21,000", "Pilot：out at the end"], ["00:00:19,900 --> 00:00:21,000", "Pilot：after"]]
+
+
 def test_with_nothing_typed_no_empty_sheet_is_downloaded():
     r, said = case("nothing"), [0, ["finish"], ["本時段尚無逐字稿", 12]]
     assert r["none"] == r["check"] == r["blank"] == said

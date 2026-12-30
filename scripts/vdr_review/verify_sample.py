@@ -22,6 +22,7 @@ import sys
 import tempfile
 import wave
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -344,6 +345,12 @@ def check_map_picture(page, t0: int) -> dict:
     assert len(reading) == 2 and all(line in written for line in reading), (reading, written)
     page.locator("#mapMeasure").click()
     page.evaluate(zoom, 13)  # close in there is no line in view
+    # Without the page nobody sees that the other ships are switched off: the picture says it.
+    assert not any("AIS 目標已隱藏" in words for words in written), written
+    page.evaluate(TOGGLE_JS, "AIS 目標")
+    written = save()[1]
+    assert any("AIS 目標已隱藏" in words for words in written) and "AIS 目標（最後報位）" not in written, written
+    page.evaluate(TOGGLE_JS, "AIS 目標")
     # From the own ship to the other: the reading does not cover the name.
     page.locator("#mapMeasure").click()
     for pin in (".ownship-pin", ".other-pin"):
@@ -1623,7 +1630,7 @@ def check_clip(page) -> dict:
     with zipfile.ZipFile(download.value.path()) as archive:
         members = archive.namelist()
         audio = [archive.getinfo(n).file_size for n in members if n.endswith(".wav")]
-        assert archive.testzip() is None and len(members) == 6 and len(audio) == 2, members
+        assert archive.testzip() is None and len([n for n in members if not n.endswith(".srt")]) == 6 and len(audio) == 2, members
         manifests = [json.loads(archive.read(n)) for n in members if n.endswith("_來源清單.json")]
     assert [m["channel"] for m in manifests] == pair, [m["channel"] for m in manifests]
     assert audio == [44 + 3 * 2 * m["sample_rate"] for m in manifests], audio
@@ -1645,6 +1652,16 @@ def check_clip(page) -> dict:
     page.locator("#exportEnd").fill("2030-01-01 " + first)
     page.locator("#exportCopy").click()
     page.wait_for_function("document.querySelector('#edsave').textContent.includes('尚無逐字稿')")
+    # From the first line on: its channel has subtitles beside the sound, named like it and beginning with the part.
+    page.locator("#exportStart").fill("2030-01-01 " + first)
+    page.locator("#exportEnd").fill("2030-01-01 " + (datetime.strptime(first, "%H:%M:%S") + timedelta(seconds=5)).strftime("%H:%M:%S"))
+    with page.expect_download() as download:
+        page.locator("#exportRange").click()
+    with zipfile.ZipFile(download.value.path()) as archive:
+        there = archive.namelist()
+        subtitles = {n: archive.read(n).decode("utf-8-sig") for n in there if n.endswith(".srt")}
+    assert subtitles and all(n[:-4] + ".wav" in there for n in subtitles), there
+    assert any(cells[1][1] in text and re.match(r"1\n00:00:0[01],\d{3} --> 00:00:0[0-5],\d{3}\n", text) for text in subtitles.values()), (cells[1], subtitles)
     tick_channels(page, current)
     page.locator("#exCopy").click()
     page.wait_for_function("document.querySelector('#edsave').textContent.startsWith('已複製 ')")
@@ -1664,7 +1681,7 @@ def check_asr(page) -> dict:
         tracks = {}
         with zipfile.ZipFile(download.value.path()) as archive:
             members = archive.namelist()
-            assert len(members) == (2 if compact else 3) * len(channels), members
+            assert len([n for n in members if compact or not n.endswith(".srt")]) == (2 if compact else 3) * len(channels), members
             for name in members:
                 if not name.endswith(".json"):
                     continue
@@ -2046,6 +2063,11 @@ def add_ais_on_the_map(browser, html: Path, scratch: Path) -> dict:
         seek(page, SAMPLE.T0 * 1000 + 60_000)
         note, ships = page.locator("#aisNote"), page.locator("#other option")
         assert note.is_visible() and "載入時段沒有他船 AIS" in note.inner_text() and ships.count() == 1, note.inner_text()
+        # The map saved as a picture says it as well.
+        page.evaluate("() => { const real = CanvasRenderingContext2D.prototype.fillText; window.__written = ''; CanvasRenderingContext2D.prototype.fillText = function (text, ...at) { __written += text; return real.call(this, text, ...at); }; }")
+        with page.expect_download():
+            page.locator("#mapSave").click()
+        assert "載入時段沒有他船AIS" in page.evaluate("__written.replace(/ /g, '')"), page.evaluate("__written")
         with page.expect_file_chooser() as chooser:
             note.get_by_role("button", name="加入 AIS 檔").click()
         chooser.value.set_files(str(bad))

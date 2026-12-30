@@ -173,6 +173,11 @@ function keptLines(getStorage,check){
  * @param {number} start @param {number} end s from the beginning of the recording @param {number} length s
  */
 const leavesRecording=(start,end,length)=>start<-.001||end>length+.001;
-const api={leavesRecording,copyKey,earlierIdentity,splitIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
+/**
+ * A line and a piece of the recording: whether it is heard there, and whether some of it lies outside. The room around its words counts for neither.
+ * @param {{ start: number, end: number }} c @param {number} from s @param {number} to s
+ */
+const inPiece=(c,from,to)=>{const all=c.end-c.start,there=Math.min(c.end,to)-Math.max(c.start,from),room=Math.min(.2,all/2);return{heard:there>room,cut:all-there>room};};
+const api={leavesRecording,inPiece,copyKey,earlierIdentity,splitIdentity,keptLines,parseDateTime,withColons,timeWithin,noteStamp,eventNotes,clipCues,validProgress,shiftState};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ReviewState=api;
 })(typeof self!=='undefined'?self:this);

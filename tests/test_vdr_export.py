@@ -28,6 +28,18 @@ def test_each_channel_has_its_own_files_in_one_delivery():
     assert case("one")["files"] == r["files"][3:]
 
 
+def test_a_channel_with_lines_has_its_subtitles_beside_the_sound():
+    r, transcription, package = case("words")
+    name = "SYNTHETIC_A2_20300101000037750-20300101000040750"
+    assert [n for n, _ in r["files"]][3:] == [name + end for end in (".wav", ".srt", "fileAlignment", "fileManifest")] and len(r["files"]) == 7
+    assert r["files"][4][1] == "\ufeffWORDS"
+    # What is written when the button is pressed counts, not what was changed while the sound was being decoded.
+    assert r["asked"] == [["A1", 500, 3500, 0], ["A2", 500, 3500, 0]]
+    # The copy for transcription begins somewhere else; the results package has subtitles of its own.
+    for r in (transcription, package):
+        assert r["error"] is None and r["asked"] == [] and not any(n.endswith(".srt") for n, _ in r["files"])
+
+
 def test_transcription_omits_quiet_tracks_and_remembers_only_the_wavs_delivered():
     r = case("transcription")
     assert r["error"] is None and r["history"] == ["before", "A1", "A2"]

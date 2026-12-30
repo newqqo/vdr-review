@@ -44,6 +44,13 @@ const cases = {
     }
     return out;
   },
+  // The subtitles for the sound of a part of the period, with the line still being typed; those of the whole period stay as they are.
+  async part() {
+    const p = page({ A1: [line(1, 1, 2, 'before'), line(2, 9, 11, 'over the edge'), line(3, 12.5, 13, 'inside'), { ...line(4, 14, 15, ' '), spk: '' }, line(5, 19, 21, 'out at the end'), line(6, 19.9, 21, 'after')], typing: line(7, 16, 17, 'typed') });
+    const part = p.handin.subtitles('A1', 10, 20), calls = p.since()[0], none = p.handin.subtitles('A2', 10, 20), edge = p.handin.subtitles('A1', 1, 2);
+    await p.$('exSrt').onclick();
+    return { part: part.split('\n\n').map(row => row.trim().split('\n')), calls, none, edge, whole: (await p.files[0].blob.text()).split('\n\n').map(row => row.trim().split('\n')) };
+  },
   // With nothing typed there is no sheet, neither from "Export" nor from the check; a line without words is nothing. One that is still being typed is on it.
   async nothing() {
     const press = async (id, more) => { const p = page(more); await p.$(id).onclick(); return [p.files.length, ...p.since()]; }, blank = line(1, 1, 2, ' ');

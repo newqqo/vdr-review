@@ -76,6 +76,16 @@ const cases = {
     const stateRows = Function(text.slice(text.indexOf('function stateRows('), text.indexOf('/** The smallest radius')) + 'return stateRows;')();
     return { roomy: stateRows([false, true], 1, 720), tight: stateRows(Array.from({ length: 12 }, (_, i) => i === 3 || i === 7), 1, 720), short: stateRows(Array(12).fill(false), 1, 720), mixed: stateRows([false, true, false, false], 1, 260), columns: stateRows([false, false, true, false], 3, 300) };
   },
+  /** What stands behind the words where there is only text: in subtitles, and in the video. */
+  marks() {
+    const { marks } = require('../scripts/vdr_review/src/report.js'), lines = [{ st: 1 }, { st: 1, repOf: 1 }, { st: 1, repetition_review: { by: 'hand' } }, { st: 2, repOf: 1, timing_review: { reason: 'srt_join' } }];
+    return [false, true].map(video => lines.map(c => marks({ text: 'port easy', ...c }, video)));
+  },
+  /** Lines and the piece from 10 to 20 s: whether they are heard in it, and whether some of them lies outside. */
+  piece() {
+    const { inPiece } = require('../scripts/vdr_review/src/review_state.js'), at = list => list.map(([start, end]) => { const { heard, cut } = inPiece({ start, end }, 10, 20); return [heard, cut]; });
+    return { lines: at([[8, 10.05], [9, 10.5], [12, 13], [19.9, 22], [19.5, 22], [9.9, 10.1], [21, 22], [15, 15]]), room: at([[9.85, 12], [18, 20.15], [9.7, 12]]) };
+  },
   /** Whether a video has a plot of the ships: [from, to] in seconds, with the own position at 0, 11 and 60 s; that of 11 s was lost at 14 s. */
   plot() {
     const text = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/export_video.js'), 'utf8'), a = text.indexOf('plotted = ') + 10;

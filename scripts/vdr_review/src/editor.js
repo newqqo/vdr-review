@@ -1894,7 +1894,7 @@ function refreshLanguage(){
 }
 const disposeI18n=VDRI18n.onChange(()=>{refreshLanguage();handIn.refreshLanguage();});
  listeningTime();
- return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping(true);leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();listeningTime(!au.paused);},nudge,continuous};
+ return {state:()=>state,listed,clockMoved:srtImport.clockMoved,render:()=>render(true),changed:save,dirty:files.dirty,downloaded:handIn.downloaded,subtitles:handIn.subtitles,disposeI18n,stopCache,caching:()=>!cacheOff&&cacheOK,leave(){finishCompose();flushTyping(true);leaving=true;},goBack,refreshMedia(){drawStrip();drawWave();listeningTime(!au.paused);},nudge,continuous};
 }
 const api={init,createFileSession,checkSuggestions,settleTimings};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Editor=api;

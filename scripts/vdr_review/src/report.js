@@ -140,8 +140,8 @@ function flags(c, readback, locale = I.getLocale()) {
   if (c.repOf) list.push(text('readback', { line: readback }));
   return list;
 }
-/** The marks behind the words where there is only text: subtitles and the video. @param {any} c */
-const marks = c => [c.timing_review && I.t('review.timingPending'), H.mark(c) && I.t('review.' + H.mark(c))]
+/** The marks behind the words where there is only text: subtitles and the video. The video has whole seconds: there the same words read back at once would look typed twice. @param {any} c @param {boolean} [readback] */
+const marks = (c, readback) => [c.timing_review && I.t('review.timingPending'), H.mark(c) && I.t('review.' + H.mark(c)), readback && (c.repOf || c.repetition_review) && I.t('ui.readback')]
   .map(mark => mark ? I.t('report.mark', { mark }) : '').join('');
 const instant = ms => new Date(Math.round(ms)).toISOString().slice(0, 23).replace('T', ' ');
 /** To whole seconds, as the player shows them: cut off, not rounded. @param {number} ms */

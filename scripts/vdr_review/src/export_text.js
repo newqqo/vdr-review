@@ -41,9 +41,16 @@ const typed = v => REPORT.changes(v || '') ? "'" + v : v;
  *   correction of the recorder's clock; a second of the period as the page writes it; what is known of the sound; the ship's values
  */
 function create({ lines, channels, name, duration, offset, elapsed, date, gaps, pending, ship }) {
-  /** The subtitles of a channel within the period. @param {string} ch */
-  const srt = ch => STATE.clipCues(lines()[ch] || [], duration() || Infinity).filter(c => subtitle(c).trim())
-    .map((c, i) => i + 1 + '\n' + srtTime(c.start) + ' --> ' + srtTime(c.end) + '\n' + subtitle(c) + '\n').join('\n');
+  /**
+   * The subtitles of a channel within the period, or those heard in a part of it, whose start is then 0. A line of which some lies outside the part says so.
+   * @param {string} ch @param {number[]} [part] its start and end in seconds of the period
+   */
+  function srt(ch, part) {
+    const [from, to] = part || [0, duration() || Infinity], all = lines()[ch] || [], cut = I18N.t('report.mark', { mark: I18N.t('report.outside') });
+    const cues = part ? all.map(c => ({ ...c, start: c.start - from, end: c.end - from, ...STATE.inPiece(c, from, to) })).filter(c => c.heard) : all;
+    return STATE.clipCues(cues, to - from).filter(c => subtitle(c).trim())
+      .map((c, i) => i + 1 + '\n' + srtTime(c.start) + ' --> ' + srtTime(c.end) + '\n' + subtitle(c) + (c.cut ? cut : '') + '\n').join('\n');
+  }
   /** Named as the sound file of the same channel and period (clipName in export_wav.js): players and the import find one by the other. @param {string} ch */
   function srtName(ch) {
     const at = (/** @type {number} */ s) => date(s, offset()).slice(0, 23).replace(/\.000$/, '').replace(/[-: .]/g, '');
