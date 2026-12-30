@@ -55,6 +55,13 @@ def test_lines_written_down_from_memory_after_going_back_share_what_was_heard():
     assert r["channels"] == {"C": [["Calling you", 3.9, 8.15], ["Go ahead please", 9.9, 14.15]], "A": [["Dead slow", 19.9, 22.15]]}
 
 
+def test_what_was_heard_further_on_before_does_not_take_the_place_of_what_was_just_played():
+    r = case("beyond")
+    # The second line is about the answer, not about what was said after it.
+    assert r["begun"] == [[[9.9, 11.05], [12.1, 14.15]]] * 2
+    assert r["soon"] == [[[9.9, 11.15], [11.65, 13.4]]] * 2
+
+
 def test_a_line_begun_before_stepping_back_is_about_what_was_heard_again():
     r = case("stepped")
     assert r["begun"] == {"A": [["Hard to", 13.9, 15.65]]} and r["lines"] == {"A": [["Hard to starboard", 9.9, 12.15]]}
