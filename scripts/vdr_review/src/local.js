@@ -5,9 +5,11 @@
 // read in full again; playback and export still re-hash every record they use.
 (function (root) {
 'use strict';
+// FORMAT goes up when an entry of the index comes to hold something else: builds between two releases share a version number.
 const DB_NAME = 'vdrreview-local', DB_VERSION = 1, FORMAT = 1, MAX_FOLDERS = 5, MAX_INDEXES = 10;
 const HEX64 = /^[0-9a-f]{64}$/;
 const VDR = typeof module !== 'undefined' && module.exports ? require('./vdr.js') : root.VDR;
+const PACKAGE = typeof module !== 'undefined' && module.exports ? require('./package.js') : root.VDRPackage;
 
 function idbBackend() {
   let opening = null;
@@ -80,33 +82,49 @@ async function folderKey(entries, version, sha256, isRecognized) {
 // Every kept file entry holds its SHA-256, except a Danelec .vee download file, which is far too large to hash whole and
 // keeps the SHA-256 of each 15-second period's sections in its own entry instead.
 const keptEntry = (f) => !!f && (HEX64.test(f.sha256 || '') || (!('sha256' in f) && !!f.vee && typeof f.vee === 'object'));
-async function validFiles(files, requireAny) {
-  const keys = Object.keys(files);
-  if (requireAny && !keys.length) return false;
-  const pause = root.VDRProject?.createYieldPoint?.();
-  for (const key of keys) {
-    if (!keptEntry(files[key])) return false;
+async function validFiles(files) {
+  const kept = Object.values(files), pause = root.VDRProject?.createYieldPoint?.();
+  for (const f of kept) {
+    if (!keptEntry(f)) return false;
     const wait = pause?.(); if (wait) await wait;
   }
-  return true;
+  return kept.length > 0;
+}
+// An index is used as it was written, or not at all: beside it lies the SHA-256 of what it holds. The rows are hashed in groups, each with
+// the hash of the group before it, so that the page goes on meanwhile. Every period of a .vee download is a row of its own.
+function* rowsOf(kept) {
+  for (const path of Object.keys(kept || {})) {
+    const v = kept[path], periods = v?.vee?.periods;
+    if (Array.isArray(periods)) { yield [path, { ...v, vee: { ...v.vee, periods: 0 } }]; yield* periods; }
+    else yield [path, v];
+  }
+}
+async function sealOf({ key, identity, computedAt, files, screens }) {
+  let seal = JSON.stringify([key, identity, computedAt]), group = [];
+  for (const kept of [files, screens]) {
+    for (const row of rowsOf(kept)) if (group.push(row) === 512) { seal = await PACKAGE.sha256(seal + JSON.stringify(group)); group = []; }
+    seal = await PACKAGE.sha256(seal + JSON.stringify(group)); group = [];
+  }
+  return seal;
+}
+async function intact(key) {
+  const record = await backend().get('indexes', key);
+  return record?.format === FORMAT && record.files && record.seal === await sealOf(record) ? record : null;
 }
 async function getIndex(key, now) {
-  if (!key) return null;
-  const record = await backend().get('indexes', key);
-  if (!record || record.format !== FORMAT || !record.files || typeof record.files !== 'object') return null;
-  if (!await validFiles(record.files, false)) return null;
+  const record = key ? await intact(key) : null;
+  if (!record) return null;
   const touched = { ...record, usedAt: now };
   // Without room for the new date the index is still good; without this, every file would be read again.
   try { await backend().put('indexes', touched); } catch (_) { /* the date stays the old one */ }
   return touched;
 }
 async function saveIndex(key, { identity, files, screens }, now) {
-  if (!key || !files || !await validFiles(files, true)) return false;
-  const previous = await backend().get('indexes', key);
-  // Screen details are optional; each entry is checked against its own size and modified time when reused.
-  const kept = screens && typeof screens === 'object' ? screens : previous && previous.screens || null;
-  await backend().put('indexes', { key, format: FORMAT, identity: identity || null, files, ...(kept ? { screens: kept } : {}),
-    computedAt: previous && previous.computedAt || now, usedAt: now });
+  if (!key || !files || !await validFiles(files)) return false;
+  const previous = await intact(key), kept = screens || previous?.screens;
+  // Screen details are optional; each entry is compared with the size and modified time of its file when reused.
+  const record = { key, format: FORMAT, identity: identity || null, files, ...(kept ? { screens: kept } : {}), computedAt: previous?.computedAt || now, usedAt: now };
+  await backend().put('indexes', { ...record, seal: await sealOf(record) });
   // An index can contain tens of thousands of file records. Read those
   // values back only when there are enough entries to require eviction.
   const db = backend();
@@ -304,15 +322,8 @@ async function indexFiles(cls) {
   }
   return files;
 }
-// Screen details kept in the folder index. A tampered or older entry is read again instead.
+// Screen details kept in the folder index, at most.
 const MAX_INDEXED_SCREENS = 50000;
-function validScreenEntry(v) {
-  const r = v && v.frame;
-  return !!r && typeof r === 'object' && /^[0-9a-f]{64}$/.test(v.sha256 || '') && Number.isFinite(v.size) && Number.isFinite(v.modified)
-    && Number.isFinite(r.recv) && (r.time === null || Number.isFinite(r.time)) && r.image && Number.isInteger(r.image.offset)
-    && Number.isInteger(r.image.length) && r.image.offset >= 0 && r.image.length > 0 && r.image.offset + r.image.length <= v.size
-    && typeof r.unit === 'string' && Array.isArray(r.charts) && typeof r.source === 'string' && typeof r.location === 'string';
-}
 
 async function recordingIdentity(cls, sha256, onProgress) {
   // Root folder names may change between computers. Every recognized audio/log file
@@ -378,7 +389,7 @@ async function recordingContents(cls, sha256) {
   }
   return sha256(new TextEncoder().encode(rows.sort().join('\n')));
 }
-const api = { MAX_FOLDERS, MAX_INDEXES, MAX_INDEXED_SCREENS, indexFiles, validScreenEntry, recordingIdentity, recordingContents, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
+const api = { MAX_FOLDERS, MAX_INDEXES, MAX_INDEXED_SCREENS, indexFiles, recordingIdentity, recordingContents, idbBackend, available, canRemember, folderKey, walkFolder, entryHandle,
   getIndex: ordered(getIndex), saveIndex: ordered(saveIndex), rememberCase: ordered(rememberCase), caseFile: ordered(caseFile), listFolders: ordered(listFolders),
   rememberFolder: ordered(rememberFolder), updateFolder: ordered(updateFolder), forgetFolder: ordered(forgetFolder),
   forgetRecording: ordered(forgetRecording), counts: ordered(counts), clearAll: ordered(clearAll) };

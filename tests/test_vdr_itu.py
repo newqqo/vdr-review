@@ -103,20 +103,14 @@ def test_nmea_lines_take_their_own_time_and_skip_other_data(made):
     assert r["m08.txt"]["n"] == 8 and r["m08.txt"]["first"][2] == "!AIVDM"
 
 
-def test_kept_index_is_reused_and_a_changed_entry_is_read_again(made):
+def test_kept_index_is_reused(made):
     r = node("""run(async()=>{
       const first=await V.indexEntries(listed(DIR),null,{hash});
       const known=new Map(first.ituFiles.map(f=>[f.path,{sha256:f.sha256,itu:f.info}]));
       reads=0; const again=await V.indexEntries(listed(DIR),null,{hash,known}); const kept=reads;
-      const bad=new Map([...known].map(([p,v])=>[p,{...v,itu:{...v.itu,good:-1}}]));
-      reads=0; await V.indexEntries(listed(DIR),null,{hash,known:bad}); const reread=reads;
-      const runs=new Map([...known].map(([p,v])=>[p,{...v,itu:v.itu.lost?{...v.itu,lost:[[4,2]]}:v.itu}]));
-      reads=0; const checked=await V.indexEntries(listed(DIR),null,{hash,known:runs});
-      return {reused:again.reused,kept,reread,lost:again.audio.A2[1].lost,runs:[reads,checked.audio.A2[1].lost],same:JSON.stringify(again.itu.alignment)===JSON.stringify(first.itu.alignment)};});""", DIR=made["folder"])
-    # Only the settings file is read again; a changed kept entry makes every file be read in full.
-    # Entries of files that are not audio hold nothing to change, so those three stay reused.
-    lost = [[500 * 320, 510 * 320]]
-    assert r == {"reused": 15, "kept": 1, "reread": 13, "lost": lost, "runs": [2, lost], "same": True}
+      return {reused:again.reused,kept,lost:again.audio.A2[1].lost,same:JSON.stringify(again.itu.alignment)===JSON.stringify(first.itu.alignment)};});""", DIR=made["folder"])
+    # Only the settings file is read again.
+    assert r == {"reused": 15, "kept": 1, "lost": [[500 * 320, 510 * 320]], "same": True}
 
 
 def test_wave_form_and_mixed_roots_are_checked(made, tmp_path):

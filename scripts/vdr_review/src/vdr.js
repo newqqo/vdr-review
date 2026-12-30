@@ -165,20 +165,10 @@
       || !!furuno()?.isFurunoPath(path) || !!hldb()?.isHldbPath(path) || !!dm100()?.isDm100Path(path)
       || !!vee()?.isVeePath(path) || !!itu()?.isItuPath(path);
   }
-  // 沿用先前完整讀過、且大小與修改時間都沒變的 AAC 記錄（呼叫端負責比對）。格式不完整就重新讀檔；
-  // 播放時每個記錄仍會重算 SHA-256 並和這裡的值比對。
-  function knownAac(known, e, channel) {
-    const k = known && typeof known.get === 'function' ? known.get(e.path) : null;
-    const ok = k && k.channel === channel && Number.isSafeInteger(k.start) && k.rate === (channel[0] === 'A' ? 16000 : 8000)
-      && Number.isSafeInteger(k.frames) && k.frames > 0 && k.duration === k.frames * 1024 / k.rate
-      && /^\d{16}$/.test(k.recordedTimestamp || '') && /^[0-9a-f]{64}$/.test(k.sha256 || '');
-    return ok ? k : null;
-  }
-
   // 讀取 AAC 的容器時間，不以資料夾分鐘猜測。逐檔驗證，不把音訊 payload 留在索引中。
   // onProgress(done, total)：每讀完一個 AAC 記錄回報一次；從光碟讀數千個檔要好幾分鐘，畫面需要進度。它丟出錯誤，就不再讀下一個檔（各格式都一樣）。
   // options.hash(buffer)：讀檔時順便算 SHA-256，之後算錄音識別碼不必再讀一次。
-  // options.known：Map(path → 先前的記錄與 SHA-256)，命中的檔不再讀取；result.reused 為沿用的數量。
+  // options.known：Map(path → 先前的記錄與 SHA-256)，命中的檔不再讀取（播放時仍重算 SHA-256 比對）；result.reused 為沿用的數量。
   // Reading files one by one waits on the browser for every file; a few reads at once are about three times
   // faster on a VDR export. Results keep the input order. After an error no further item starts, and the first item
   // with an error is named, whichever failed first: those before it have all been started, and are awaited.
@@ -405,7 +395,7 @@
     }
     let reused = 0;
     const records = await mapLimit(modern, READ_CONCURRENCY, async ({ e, channel }) => {
-      let rec = knownAac(options.known, e, channel), hash = rec ? rec.sha256 : null;
+      let rec = options.known?.get?.(e.path), hash = rec ? rec.sha256 : null;
       if (rec) reused++;
       else {
         if (!e.file?.arrayBuffer) throw coreError('vdr.aacRead', { path: e.path });

@@ -108,14 +108,11 @@ const cases = {
     const net=x.logs.filter(f=>f.member==='network'),d=x.veeDiagnostics[0];
     const diag=X.parseDiagnostics(await bytesOf(d.file),d.start);
     const log=X.parseLog(await bytesOf(net[0].file),net[0].start);
-    const s=info.periods[0],cache=new Map([[e.path,{vee:info}]]);
-    const again=await X.indexEntries([e],null,{hash,known:cache},V);
-    s.network.end=s.layout.end+1;
-    const changed=await X.indexEntries([e],null,{hash,known:cache},V);
+    const again=await X.indexEntries([e],null,{hash,known:new Map([[e.path,{vee:info}]])},V);
     const hashes=await Promise.all([...net,d].map(async f=>(await hash(await f.file.arrayBuffer()))===f.sha256));
     return {v:x.vee,net:log.map(r=>[r.port,r.t-net[0].start,V.checksumOk(r.s)]),hashes,
       logs:x.logs.map(f=>!!f.prev),diagnostics:[x.veeDiagnostics.length,diag[0].port,diag[0].t-d.start],
-      reuse:[again.reused,again.logs.length,changed.reused]};
+      reuse:[again.reused,again.logs.length]};
   },
 
   async corruption({ P }) {
@@ -155,30 +152,13 @@ const cases = {
   },
 
   async ranges({ P }) {
-    const e = await entry(P), x = await V.indexEntries([e], null, {hash});
+    const x = await V.indexEntries([await entry(P)], null, {hash});
     const logs = [];
     for (const l of x.logs) {
       const rows = X.parseLog(await bytesOf(l.file), l.start);
       logs.push([!!l.prev, !!l.endOfRun, rows.skipped]);
     }
-    const reuse = [];
-    for (const edit of [
-      p => {},
-      p => { delete p.network; },
-      p => { p.network = null; },
-      p => { p.network.at = p.nmea.at; },
-      p => { p.screens[0].ds = 150; },
-      p => { p.nmea.at = p.at; },
-      p => { p.unread.known++; },
-      p => { p.layout.end++; },
-      p => { p.t = Number.MAX_VALUE; }
-    ]) {
-      const info = structuredClone(x.veeFiles[0].info);
-      edit(info.periods[0]);
-      const known = new Map([[e.path, {vee:info}]]);
-      reuse.push((await V.indexEntries([e], null, {hash,known})).reused);
-    }
-    return { logs, reuse, unknown: x.vee.unread.unrecognized };
+    return { logs, unknown: x.vee.unread.unrecognized };
   },
 
   async coverage({ B }) {
@@ -404,16 +384,9 @@ const cases = {
     // Loading does not read again the pictures that were read for the index a moment before; with a kept index it reads them.
     const load=async x=>{reads=0;const {screens}=await require(SRC+'/sources.js').screens({files:x.screens,texts:[],from:-Infinity,to:Infinity,kept:null,sha256:hash,progress(){}});return [reads,JSON.stringify(screens.frames.map(({file,...f})=>f))];};
     const fresh=await load(first),kept=await load(again);
-    const info=JSON.parse(JSON.stringify(first.veeFiles[0].info)); info.periods[0].audio.frames=-1;
-    reads=0; const changed=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:info}]])});
-    // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again.
-    const older=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete older.format;
-    const old=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:older}]])});
-    // One without the counts of what is not read is read again too.
-    const uncounted=JSON.parse(JSON.stringify(first.veeFiles[0].info)); delete uncounted.periods[3].unread;
-    const recount=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:uncounted}]])});
-    return {pictures:[fresh[0],kept[0],fresh[1]===kept[1]],reused:[again.vee.reused_index,reused],changed:[changed.vee.reused_index,reads>0],old:[old.vee.reused_index,old.vee.screens],
-      recount:[recount.vee.reused_index,recount.vee.unread.unrecognized===first.vee.unread.unrecognized],
+    // An index kept by an earlier version (no format mark) lacks the tagged screens and is read again, and so is that of a file of another size.
+    const info=first.veeFiles[0].info,other=async change=>{const x=await V.indexEntries([await entry(P)],null,{hash,known:new Map([[first.veeFiles[0].path,{vee:{...info,...change}}]])});return [x.vee.reused_index,x.vee.screens];};
+    return {pictures:[fresh[0],kept[0],fresh[1]===kept[1]],reused:[again.vee.reused_index,reused],old:await other({format:undefined}),size:await other({size:info.size+1}),
       same:JSON.stringify(again.vee.alignment)===JSON.stringify(first.vee.alignment)&&JSON.stringify(again.audio.A1.map(f=>f.sha256))===JSON.stringify(first.audio.A1.map(f=>f.sha256))};
   },
 

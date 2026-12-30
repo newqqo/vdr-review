@@ -301,11 +301,9 @@ def test_kept_index_is_reused_and_records_still_hash_on_decode(made):
       const first=await V.indexEntries(listed(DIR),null,{hash});
       const known=new Map(first.dm100Files.map(f=>[f.path,{sha256:f.sha256,dm100:f.info}]));
       reads=0; const again=await V.indexEntries(listed(DIR),null,{hash,known});
-      return {reused:again.reused,reads,same:JSON.stringify(again.dm100.alignment)===JSON.stringify(first.dm100.alignment),
-        bad:[await fail(V.indexEntries(listed(DIR),null,{hash,known:new Map([...known].map(([p,v])=>[p,{...v,dm100:{...v.dm100,samples:-1}}]))})).then(x=>x)]};});""",
-             DIR=made["folder"])
-    # Only the settings file is read again; a tampered kept entry is read in full instead.
-    assert r["reused"] == 20 and r["reads"] == 1 and r["same"] and r["bad"] == [None]
+      return {reused:again.reused,reads,same:JSON.stringify(again.dm100.alignment)===JSON.stringify(first.dm100.alignment)};});""", DIR=made["folder"])
+    # Only the settings file is read again.
+    assert r == {"reused": 20, "reads": 1, "same": True}
 
 
 def test_store_decodes_each_file_after_the_previous_files_last_frame(made, tmp_path):

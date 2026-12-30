@@ -597,8 +597,9 @@ def test_a_video_that_is_stopped_leaves_nothing_open_and_its_sound_goes_before_t
     assert r == {stage: ["exportCancelled", 0, nothing, None, True] for stage in ("reading", "decoding", "sound", "soundEnd", "picture")}
 
 
-def test_an_index_is_used_also_when_the_browser_has_no_room_left():
-    assert case("noRoom") == {"first": 20, "second": 0, "full": 0}
+def test_an_index_is_used_also_when_the_browser_has_no_room_left_but_not_with_a_digit_changed():
+    # The list of hashes of an hour (HLD-B) and that of the blocks (FURUNO) are read each time.
+    assert case("noRoom") == {"jrc": [20, 0, 0, 20], "hldb": [5, 1, 1, 5], "itu": [2, 0, 0, 2], "furuno": [9, 1, 1, 9]}
 
 
 def test_a_kept_index_is_written_again_only_with_something_new_in_it():

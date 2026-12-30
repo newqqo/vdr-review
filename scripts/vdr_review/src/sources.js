@@ -11,7 +11,6 @@ const VDRFuruno = node ? require('./furuno.js') : root.VDRFuruno;
 const VDRHldb = node ? require('./hldb.js') : root.VDRHldb;
 const VDRDm100 = node ? require('./dm100.js') : root.VDRDm100;
 const VDRVee = node ? require('./vee.js') : root.VDRVee;
-const VDRLocal = node ? require('./local.js') : root.VDRLocal;
 
 /** Logs in source order. A pending read can hold a parsed record list and a previous section. */
 function navigationFiles(sources, { sha256, blocks, uiError }) {
@@ -122,7 +121,7 @@ async function screens({ files, texts, from, to, kept, sha256, openPool, progres
     progress(0, list.length);
     results = await VDR.mapLimit(list, VDR.READ_CONCURRENCY, async f => {
       const size = f.size ?? f.file?.size, modified = f.file?.lastModified, hit = kept && Object.hasOwn(kept, f.path) ? kept[f.path] : null;
-      if (!f.vee && VDRLocal.validScreenEntry(hit) && hit.size === size && hit.modified === modified) {
+      if (!f.vee && hit && hit.size === size && hit.modified === modified) {
         screens.reused++;
         return { r: hit.frame, hash: hit.sha256, size, modified };
       }

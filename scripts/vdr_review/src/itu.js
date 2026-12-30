@@ -139,14 +139,6 @@ function layoutChannel(files, rate) {
   return runs(files, rate, 'stamp', MAX_SPREAD_S).map(r => ({ first_utc: new Date(r[0].stamp).toISOString(), files: r.length, ...centre(r, rate, 'stamp') }));
 }
 
-function validKnown(v) {
-  const x = v?.itu;
-  if (!x || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
-  if (x.not_wave === true) return true;
-  return Number.isSafeInteger(x.blocks) && x.blocks >= 0 && Number.isSafeInteger(x.good) && x.good >= 0 && x.good <= x.blocks && Number.isInteger(x.data_at) && x.data_at > 0
-    && (x.lost === undefined || Array.isArray(x.lost) && x.lost.every((r, i) => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= (i ? x.lost[i - 1][1] : 0) && r[1] > r[0] && r[1] <= x.blocks));
-}
-
 async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit }) {
   const roots = new Set(), audioFiles = [], logs = [], skipped = [], configs = [];
   const pcm = {};
@@ -161,8 +153,8 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
   if (roots.size > 1) throw coreError('vdr.multipleRoots');
   let reused = 0;
   const read = await mapLimit(audioFiles, READ_CONCURRENCY, async (r) => {
-    const k = options.known && typeof options.known.get === 'function' ? options.known.get(r.e.path) : null;
-    if (validKnown(k)) { reused++; return { sha256: k.sha256, ...k.itu }; }
+    const k = options.known?.get?.(r.e.path);
+    if (k?.itu) { reused++; return { sha256: k.sha256, ...k.itu }; }
     if (!r.e.file?.arrayBuffer) throw coreError('itu.read', { path: r.e.path });
     const buffer = await r.e.file.arrayBuffer(), sha256 = options.hash ? await options.hash(buffer) : null;
     let w;

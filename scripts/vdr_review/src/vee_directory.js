@@ -529,7 +529,7 @@ async function inventory(files, verifiedBytes) {
   return out;
 }
 
-const api = { SECTOR, MAX_PERIOD, directory, sections, readTrailer, inventory, nameChannels };
+const api = { SECTOR, directory, sections, readTrailer, inventory, nameChannels };
 root.VDRVeeDirectory = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

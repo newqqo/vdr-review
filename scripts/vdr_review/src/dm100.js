@@ -142,15 +142,6 @@ function parseConfig(bytes) {
   return { serials: serials.sort((a, b) => a.number - b.number), audio: audio.sort((a, b) => a.input - b.input) };
 }
 
-function validKnown(v, type) {
-  const d = v?.dm100;
-  if (!d || d.type !== type || !/^[0-9a-f]{64}$/.test(v.sha256 || '')) return false;
-  if (type !== 'audio' || d.empty === true) return true;
-  if (!Number.isInteger(d.rate) || !Number.isSafeInteger(d.samples) || d.samples <= 0) return false;
-  if (d.codec === 'speex') return Number.isSafeInteger(d.frames) && d.frames > 0 && Number.isInteger(d.frame_bytes) && d.frame_bytes > 0 && typeof d.mode === 'string';
-  return d.codec === 'mp2' && Number.isSafeInteger(d.last_frame) && d.last_frame >= 0
-    && Number.isInteger(d.frame_size) && d.frame_size > 0 && Number.isInteger(d.trailing) && d.trailing >= 0;
-}
 // Speex：只收實例那種「整檔同一模式、剛好整數框、沒有頻內訊號或多餘位元」的檔；其他一律當作不認得，
 // 以免把別種資料當成 Speex 解出雜音（任意位元在固定模式下都是合法的 Speex 音框，所以要靠整檔一致來排除）。
 function speexInfo(bytes, path) {
@@ -176,8 +167,8 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
   let reused = 0;
   const M = mp2();
   const read = await mapLimit(records, READ_CONCURRENCY, async (r) => {
-    const k = options.known && typeof options.known.get === 'function' ? options.known.get(r.e.path) : null;
-    if (validKnown(k, r.type)) { reused++; return { sha256: k.sha256, ...k.dm100, reused: true }; }
+    const k = options.known?.get?.(r.e.path);
+    if (k?.dm100?.type === r.type) { reused++; return { sha256: k.sha256, ...k.dm100, reused: true }; }
     if (!r.e.file?.arrayBuffer) throw coreError('dm100.read', { path: r.e.path });
     const buffer = await r.e.file.arrayBuffer(), bytes = new Uint8Array(buffer), info = { type: r.type };
     if (r.type === 'audio' && !bytes.length) info.empty = true;

@@ -461,69 +461,6 @@ function layoutChannel(files, rate) {
   return runs(files, rate, 'stamp', MAX_SPREAD_S, true).map(r => ({ first_period_utc: new Date(r[0].period).toISOString(), periods: r.length, ...centre(r, rate, 'stamp') }));
 }
 
-const HEX64 = /^[0-9a-f]{64}$/;
-// 保留的索引：只在每個欄位都合理時沿用（建索引的結果，不含任何內容）。
-function validKnown(v, size) {
-  const x = v?.vee;
-  if (!x || x.format !== INDEX_FORMAT || x.size !== size || !Array.isArray(x.periods) || !Array.isArray(x.markers)) return false;
-  const span = (a, z) => Number.isSafeInteger(a) && Number.isSafeInteger(z) && a >= 0 && z > a && z <= size;
-  const count = (v) => Number.isSafeInteger(v) && v >= 0 && v <= size;
-  const hasDigest = s => typeof s.sha256 === 'string' && HEX64.test(s.sha256);
-  if (!Object.hasOwn(x, 'trailer') || x.markers.length !== 2 || !x.markers.every(count)) return false;
-  if (x.trailer !== null) {
-    const { files, info } = x.trailer || {}, first = x.periods[0]?.at, last = x.periods[x.periods.length - 1]?.layout?.end;
-    if (!info || !['index_entries', 'disagreements', 'crc_checked', 'crc_failed', 'errors'].every(k => count(info[k])) ||
-        info.crc_failed > info.crc_checked || info.disagreements > info.index_entries ||
-        !files || Array.isArray(files) || typeof files !== 'object' || !Object.entries(files).every(([kind, s]) =>
-          ['recorder', 'explorer'].includes(kind) && s && span(s.at, s.end) && (s.at >= last || s.end <= first) && s.at % Dir.SECTOR === 0 &&
-          s.end <= size - Dir.SECTOR && s.end - s.at <= MAX_SECTION && s.end - s.at > Dir.SECTOR && hasDigest(s))) return false;
-    const { recorder, explorer } = files;
-    if (recorder && explorer && recorder.at < explorer.end && explorer.at < recorder.end) return false;
-  }
-  return x.periods.every((p, i) => {
-    const hi = x.periods[i + 1]?.at ?? size;
-    if (!p || !span(p.at, hi) || p.at + PERIOD_HEAD > hi || !count(p.badSections) ||
-        !(p.t === null || Number.isFinite(p.t) && p.t >= 946684800000 && p.t < 4102444801000)) return false;
-    const { layout, unread: u, audio: a, nmea: n } = p;
-    if (!u || !['padding', 'known', 'unknown', 'places', 'outside'].every(k => count(u[k]))) return false;
-    if (layout != null && (!span(p.at, layout.end) || layout.end > hi || layout.end - p.at > Dir.MAX_PERIOD ||
-        (layout.end - p.at) % Dir.SECTOR || !count(layout.crcChecked) || layout.crcChecked < 1 || layout.crcChecked > 8 ||
-        !count(layout.crcFailed) || layout.crcFailed >= layout.crcChecked)) return false;
-    const head = layout ? Dir.SECTOR : PERIOD_HEAD, end = layout?.end ?? hi, slices = [];
-    const part = (s, limit) => {
-      if (!s || !span(s.at, s.end) || s.at < p.at + head || s.end > end || s.end - s.at > limit || !hasDigest(s)) return false;
-      slices.push(s);
-      return true;
-    };
-    for (const kind of ['network', 'diagnostic']) {
-      const s = p[kind];
-      if (layout && !Object.hasOwn(p, kind)) return false;
-      if (s != null && (!layout || !part(s, MAX_SECTION) || !count(s.records) ||
-          (kind === 'network' ? !count(s.skipped) || 40 + 6 * (s.records + s.skipped) > s.end - s.at
-            : 20 + 5 * s.records > s.end - s.at))) return false;
-    }
-    if (n != null && (!part(n, MAX_SECTION + NMEA_HEAD) || typeof n.broken !== 'boolean' ||
-        !count(n.records) || !count(n.inversions) || n.inversions > n.records || NMEA_HEAD + n.records * 4 > n.end - n.at)) return false;
-    if (a != null && (!part(a, MAX_SECTION + AUDIO_HEAD) || typeof a.broken !== 'boolean' ||
-        !count(a.records) || !a.records || a.frames !== FRAMES_PER_CHANNEL * a.records ||
-        !count(a.firstDs) || a.firstDs > 149 || !Array.isArray(a.ids) || !a.ids.length || a.ids.length > 6 ||
-        new Set(a.ids).size !== a.ids.length || !a.ids.every(id => count(id) && id <= 15) ||
-        ![a.frameSize, a.rate, a.spf].every(v => Number.isSafeInteger(v) && v > 0 && v <= 48000) ||
-        AUDIO_HEAD + a.records * RECORD_HEAD + a.frames * a.frameSize * a.ids.length > a.end - a.at)) return false;
-    for (const kind of ['screens', 'texts']) {
-      if (!Array.isArray(p[kind])) return false;
-      for (const s of p[kind]) if (!part(s, SCREEN_HEAD + MAX_META + (kind === 'texts' ? MAX_TEXT : MAX_IMAGE)) ||
-          !count(s.ds) || s.ds > 149 || !count(s.unit) || s.unit > 15 || !count(s.len) || !count(s.meta) ||
-          s.meta > MAX_META || s.meta >= s.len || s.end !== s.at + SCREEN_HEAD + s.len) return false;
-    }
-    slices.sort((a, b) => a.at - b.at);
-    if (slices.some((s, j) => j && s.at < slices[j - 1].end)) return false;
-    // Missing entries must not silently disappear from a kept directory.
-    return !layout || head + slices.reduce((bytes, s) => bytes + s.end - s.at, 0) +
-      u.known + u.padding + u.unknown + u.outside === hi - p.at;
-  });
-}
-
 // The verification pass visits nearby headers and sections from a few
 // periods concurrently. Avoid a separate disk round trip for each tiny
 // slice. Group whole periods into non-overlapping windows. A worker holds
@@ -687,8 +624,8 @@ async function indexEntries(entries, onProgress, options = {}, { mapLimit }) {
   if (vees.length > 1) throw coreError('vdr.multipleRoots');
   const e = vees[0], skipped = entries.filter(x => x !== e).map(x => x.path);
   if (!e.file?.slice) throw coreError('vee.read', { path: e.path });
-  const size = e.size ?? e.file.size, k = options.known && typeof options.known.get === 'function' ? options.known.get(e.path) : null;
-  const reused = validKnown(k, size);
+  const size = e.size ?? e.file.size, k = options.known?.get?.(e.path);
+  const reused = k?.vee?.format === INDEX_FORMAT && k.vee.size === size;
   // What the pictures say about themselves goes on to loading, which then need not read them again. It is no part of the kept index.
   const parsed = new Map(), index = reused ? k.vee : await readIndex(e, onProgress, options, mapLimit, parsed);
   // 時段時間不合理（離全檔中位數超過 MAX_DAYS_FROM_MEDIAN 天，或缺）的整段不用。

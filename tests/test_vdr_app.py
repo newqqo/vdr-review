@@ -935,17 +935,13 @@ console.log(JSON.stringify({clean:run(false,true,true),kept:run(true,true,true),
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
-def test_kept_screen_entries_are_checked_before_reuse_and_own_position_is_chosen_near_the_window():
-    code = "const {validScreenEntry}=" + LOCAL + ",{ownTrack}=require(" + json.dumps(VESSELS) + ");" + """
-const good={size:100,modified:1,sha256:'a'.repeat(64),frame:{recv:5,time:null,unit:'D1',source:'',location:'',charts:[],image:{offset:44,length:50}}};
-const bad=[null,{...good,sha256:'x'},{...good,modified:NaN},{...good,frame:{...good.frame,image:{offset:44,length:80}}},
- {...good,frame:{...good.frame,recv:'5'}},{...good,frame:{...good.frame,charts:null}},{...good,frame:null}];
+def test_own_position_is_chosen_near_the_window():
+    code = "const {ownTrack}=require(" + json.dumps(VESSELS) + ");" + """
 function choose(vdo,gps,limits){
  const {ownGap,ownAge,ownReports}=ownTrack({vdo,gps,changes:[],from:3600000,to:4200000});
  return limits?[ownGap,ownAge]:ownReports===gps?'gps':'ais';}
 const at=(from,n,step=1000)=>Array.from({length:n},(_,i)=>({t:from+i*step})),gps=at(3000000,2000);
-console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenEntry),
- hourBefore:choose(at(0,30,10000),gps),near:choose(at(3300000,30,10000),gps),noGps:choose(at(0,30),[]),
+console.log(JSON.stringify({hourBefore:choose(at(0,30,10000),gps),near:choose(at(3300000,30,10000),gps),noGps:choose(at(0,30),[]),
  all:choose(at(3000000,181,10000),gps),most:choose(at(3600000,57,10000),gps),less:choose(at(3600000,50,10000),gps),
  holes:choose(at(3000000,600,2000).filter(r=>r.t%300000>=30000),gps),off:choose(at(3000000,600,2000).filter(r=>r.t<3700000||r.t>3800000),gps),
  alone:choose(at(3600000,4,180000),at(4300000,300)),outside:choose(at(3300000,4,60000),at(4300000,300)),
@@ -954,7 +950,6 @@ console.log(JSON.stringify({good:validScreenEntry(good),bad:bad.map(validScreenE
  lateGps:choose(at(3000000,181,10000),at(4000000,300)),slowGps:choose(at(3000000,11,180000),at(3000000,60,30000)),onlyGps:choose(at(0,30),at(3000000,60,30000))}));
 """
     result = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
-    assert result["good"] is True and result["bad"] == [False] * 7
     # VDO only an hour before the window, or for five minutes of it, must not replace GPS that covers it.
     assert result["hourBefore"] == "gps" and result["near"] == "gps" and result["noGps"] == "ais"
     # The positions of the own AIS stay in use while they cover nearly as much of the window as GPS; at anchor they come every three minutes.
