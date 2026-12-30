@@ -13,9 +13,6 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
 
 
 def run_export(duration, rate=8000, enhanced=True, silent=False, locale="zh-TW"):
-    app = (SRC / "export_wav.js").read_text(encoding="utf-8")
-    start = app.index("  let exportBusy = false;")
-    end = app.index("  async function bundleEntries(", start)
     script = r"""
 const crypto=require('node:crypto');
 const DSP=require(SRC+'/dsp.js'), VDRMedia=require(SRC+'/media.js');
@@ -29,11 +26,10 @@ const VDRProject=require(SRC+'/project.js'),I18N=require(SRC+'/i18n_app.js'),tr=
 I18N.setLocale(LOCALE);
 const buttons={}, $=id=>buttons[id]||(buttons[id]={disabled:false});
 let pauses=0,destroyed=0,read=[];
-const clearArchive=()=>{},au={pause(){pauses++}},text=()=>{},decoderLimit=4,decodeChannel=()=>{throw Error('Unexpected decoder')};
-const uiError=key=>new Error(key),NAME='SYNTHETIC',BUILD_INFO='synthetic-test',tz=()=>0,ofs=()=>0,ofsBasis=()=>'';
+const au={pause(){pauses++}},decodeChannel=()=>{throw Error('Unexpected decoder')};
 const S={identity:'a'.repeat(64),cls:{audio:{A1:[]}},cover:[sourceStart,sourceStart+duration*1000]};
 let history=[];const exportHistory=()=>history,setExportHistory=list=>{history=list;};
-const subtitles=()=>'WORDS',saveExtra=()=>{},fmtDT=t=>new Date(t).toISOString().slice(0,23).replace('T',' ').replace('.000','');
+const subtitles=()=>'WORDS';
 const manifest=()=>({recording_id:S.identity});
 const VDRStream={createStore(){return {
  channels:{A1:{rate,sources:[],decoder:[],qa:{gaps:[],overlaps:[],bad:[],indexedOnly:false,pending_records:0}}},
@@ -41,7 +37,8 @@ const VDRStream={createStore(){return {
  exportCoverage(){return {gaps:[],overlaps:[],covered_samples:total,zero_filled_samples:0,verified_blocks:[]}},
  stats(){return {cacheBytes:0}},destroy(){destroyed++}
 }}};
-APP_EXPORT
+const audioEntries=require(SRC+'/../bench/exporter.cjs')(require('node:fs').readFileSync(SRC+'/export_wav.js','utf8'),
+ {DSP,VDRMedia,VDRProject,VDRStream,S,$,tr,au,decodeChannel,exportHistory,setExportHistory,manifest,subtitles});
 // Independent replay reads the serialized recipe rather than recalculating gain
 // or calling clipPCM. This catches lost segments and local-vs-output offsets.
 function replay(processing){
@@ -91,8 +88,7 @@ function replay(processing){
     script = (script.replace("SRC", json.dumps(SRC.as_posix()))
               .replace("DURATION", str(duration)).replace("RATE", str(rate))
               .replace("ENHANCED", "true" if enhanced else "false")
-              .replace("SILENT", "true" if silent else "false").replace("LOCALE", json.dumps(locale))
-              .replace("APP_EXPORT", app[start:end]))
+              .replace("SILENT", "true" if silent else "false").replace("LOCALE", json.dumps(locale)))
     proc = subprocess.run([NODE, "-e", script], check=True, capture_output=True,
                           text=True, encoding="utf-8", timeout=60)
     return json.loads(proc.stdout)

@@ -1,74 +1,12 @@
-// 型別檢查用的全域宣告（check_types.js）。只宣告不在檢查範圍內、但受檢檔案會用到的全域名稱；不影響建置。
-// Globals for check_types.js: names that checked files use but that come from files outside the check
-// (other modules, the Leaflet bundle, the build header). Not part of the build.
-
-// Bundled modules whose own code is not type-checked yet: what they hand out is.
+// 型別檢查用的全域宣告（check_types.js）：受檢檔案會用到、但不是來自 src/ 模組的全域名稱，與共用的型別；不影響建置。
+// Globals for check_types.js that come from no module of src/ (the Leaflet bundle, the build header), and shared types.
+// The modules are declared by check_types.js itself. Not part of the build.
 declare const L: any;
-declare const DSP: typeof import('../src/dsp.js');
-declare const VDRI18n: typeof import('../src/i18n.js');
-declare const VDRFuruno: typeof import('../src/furuno.js');
-declare const VDRHldb: typeof import('../src/hldb.js');
-declare const VDRDm100: typeof import('../src/dm100.js');
-declare const VDRVee: typeof import('../src/vee.js');
-declare const VDRItu: typeof import('../src/itu.js');
-declare const VDRCaseFile: typeof import('../src/case_file.js');
-declare const VDRMerge: typeof import('../src/merge.js');
-declare const VDRPackage: typeof import('../src/package.js');
-declare const VDRProject: typeof import('../src/project.js');
-declare const VDRStream: typeof import('../src/stream.js');
-declare const VDRPlayer: typeof import('../src/player.js');
-declare const VDRMedia: typeof import('../src/media.js');
-declare const VDRReport: typeof import('../src/report.js');
-declare const ReviewState: typeof import('../src/review_state.js');
-declare const VDRUpdate: typeof import('../src/update.js');
-declare const VDRLocal: typeof import('../src/local.js');
-declare const VDRCharts: typeof import('../src/charts.js');
-declare const AISCSV: typeof import('../src/gatehouse.js');
-declare const VDRWorkers: typeof import('../src/workers.js');
-declare const VDRJobs: typeof import('../src/jobs.js');
-declare const VDRSources: typeof import('../src/sources.js');
-declare const VDRMp3: typeof import('../src/mp3.js');
-declare const Editor: typeof import('../src/editor.js');
 // Written by build.py in front of the modules.
 declare const BUILD_INFO: { version: string, commit: string, built_at: string, [key: string]: any };
 declare const MANUAL: Record<string, string>;
 /** Outlines, filled in by VDRWorkers.source(). */
 declare const WORKER_SRC: string, HLV_WORKER_SRC: string, INTEGRITY_WORKER_SRC: string;
-
-// Checked modules that also load in Node (module.exports there), so TypeScript sees them as CommonJS, not as globals.
-// VDR also hands out what nmea.js, ais.js, conning.js and jrc.js offer. Those four are not declared: a direct use is then found by the check.
-declare const VDR: typeof import('../src/vdr.js');
-declare const VDRViewUtil: typeof import('../src/view_util.js');
-declare const VDRListen: typeof import('../src/listen.js');
-declare const VDRHeard: typeof import('../src/heard.js');
-declare const VDRLines: typeof import('../src/lines.js');
-declare const VDRSpeakers: typeof import('../src/speakers.js');
-declare const VDRPiece: typeof import('../src/piece.js');
-declare const VDRTyped: typeof import('../src/typed.js');
-declare const VDRWaves: typeof import('../src/waves.js');
-declare const VDRStretch: typeof import('../src/stretch.js');
-declare const VDRSrt: typeof import('../src/srt.js');
-declare const VDRTextFiles: typeof import('../src/export_text.js');
-declare const VDRHandIn: typeof import('../src/handin.js');
-declare const VDRTargets: typeof import('../src/view_targets.js');
-declare const VDRValues: typeof import('../src/view_values.js');
-declare const VDRAreas: typeof import('../src/areas.js');
-declare const VDRNight: typeof import('../src/night.js');
-declare const VDRInputs: typeof import('../src/inputs.js');
-declare const VDRVesselsView: typeof import('../src/view_vessels.js');
-declare const VDRStreamsView: typeof import('../src/view_streams.js');
-declare const VDRCoverage: typeof import('../src/view_coverage.js');
-declare const VDRClock: typeof import('../src/view_clock.js');
-declare const VDRNotes: typeof import('../src/view_notes.js');
-declare const VDRSeek: typeof import('../src/view_seek.js');
-declare const VDRTrend: typeof import('../src/view_trend.js');
-declare const VDRMeasure: typeof import('../src/measure.js');
-declare const VDRGauges: typeof import('../src/view_gauges.js');
-declare const VDRConningView: typeof import('../src/view_conning.js');
-declare const VDRShipView: typeof import('../src/view_ship.js');
-declare const VDRMoves: typeof import('../src/view_moves.js');
-declare const VDRMp4: typeof import('../src/mp4.js');
-declare const VDRStart: typeof import('../src/start.js');
 
 // RegExp.escape is new (2025); callers test for it first.
 interface RegExpConstructor { escape?: (text: string) => string }

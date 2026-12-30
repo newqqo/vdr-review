@@ -13,7 +13,7 @@
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
 const coreError = (key, params) => I18N.error('core.' + key, params);
 
-const BLOCK_RE = /^block\.(\d{1,6})\.(\d{1,15})(\.gz)?$/i;
+const BLOCK_RE = /^block\.(?<track>\d{1,6})\.(?<id>\d{1,15})(\.gz)?$/i;
 const META = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'vdrcheckfile.dat', 'viewerconfig.dat'];
 const CHECKED = ['track.txt', 'trackinfo.txt', 'vdrchecklist.dat', 'viewerconfig.dat'];
 const LIST_META = ['track.txt', 'trackinfo.txt', 'viewerconfig.dat'];
@@ -29,7 +29,7 @@ const nameOf = (path) => {
 };
 const folderOf = (path) => String(path).split(/[\\/]/).slice(0, -1).join('/');
 // 分檔版的內容檔：與區塊 tar 內同名的內容，各自一檔，檔名再接「.軌.編號」。
-const SPLIT_RE = /^(audio\d{1,2}|serial|configure|radar\d{1,2}|sporadic|alarmblock)\.(\d{1,6})\.(\d{1,15})$/i;
+const SPLIT_RE = /^(?<member>audio\d{1,2}|serial|configure|radar\d{1,2}|sporadic|alarmblock)\.(?<track>\d{1,6})\.(?<id>\d{1,15})$/i;
 function isFurunoPath(path) { const n = nameOf(path); return BLOCK_RE.test(n) || SPLIT_RE.test(n) || META.includes(n.toLowerCase()); }
 const isBlockPath = (path) => { const n = nameOf(path); return BLOCK_RE.test(n) || SPLIT_RE.test(n); };
 const hex = (bytes) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
@@ -353,14 +353,14 @@ function parseTrack(text, path) {
   if (!rows.size) throw coreError('furuno.trackLine', { path, line: 1 });
   return rows;
 }
-function parseCheckList(bytes, path) {
-  if (!bytes.length || bytes.length % 64) throw coreError('furuno.checkListFormat', { path });
+function parseCheckList(bytes, pattern) {
+  const bad = () => coreError('furuno.checkListFormat', { path: 'VdrCheckList.dat' });
+  if (!bytes.length || bytes.length % 64) throw bad();
   const out = new Map();
   for (let o = 0; o < bytes.length; o += 64) {
-    const name = latin1(bytes.subarray(o, o + 48)).replace(/\0+$/, '');
-    if ((!BLOCK_RE.test(name) && !LIST_META.includes(name.toLowerCase())) || out.has(name.toLowerCase()))
-      throw coreError('furuno.checkListFormat', { path });
-    out.set(name.toLowerCase(), hex(bytes.subarray(o + 48, o + 64)));
+    const name = latin1(bytes.subarray(o, o + 48)).replace(/\0+$/, ''), key = name.toLowerCase();
+    if ((!pattern.test(name) && !LIST_META.includes(key)) || out.has(key)) throw bad();
+    out.set(key, hex(bytes.subarray(o + 48, o + 64)));
   }
   return out;
 }
@@ -382,7 +382,7 @@ async function extractionChecks(metaBytes, blocks, rows, hash) {
   }
   if (!bytes) return result;
   if (!cf) result.format = 'list-only';
-  const list = parseCheckList(bytes, 'VdrCheckList.dat');
+  const list = parseCheckList(bytes, BLOCK_RE);
   const includesMetadata = cf ? cf.length === 48 : LIST_META.some(name => list.has(name));
   for (const name of LIST_META) {
     if (list.has(name) !== includesMetadata) throw coreError('furuno.checkListFormat', { path: name });
@@ -761,30 +761,60 @@ async function readCheckedBlock({ file, path, blockId, start, sha256 }, digest) 
 }
 const JOBS = { indexBlock, indexSplitFile, readCheckedBlock };
 
-async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit, orderedReads }) {
-  const split = entries.some(e => SPLIT_RE.test(nameOf(e.path)));
-  if (split && entries.some(e => BLOCK_RE.test(nameOf(e.path)))) throw coreError('furuno.mixedLayout');
-  if (split) return indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit });
-  const blocks = [], folders = new Set(), meta = {}, skipped = [];
+// ---- 區塊版與分檔版的索引共用的部分 ----
+// 內容檔（檔名符合 pattern）都要在同一個資料夾；中繼檔只認那個資料夾裡的，每種一份。其他檔案不讀，列在 skipped。
+async function gather(entries, pattern) {
+  const found = [], folders = new Set(), meta = {}, skipped = [], metaBytes = {};
   for (const e of entries) {
-    const m = BLOCK_RE.exec(nameOf(e.path));
-    if (m) { folders.add(folderOf(e.path)); blocks.push({ e, track: +m[1], id: +m[2], name: nameOf(e.path), path: e.path }); }
+    const name = nameOf(e.path), m = pattern.exec(name)?.groups;
+    if (m) { folders.add(folderOf(e.path)); found.push({ e, member: m.member?.toLowerCase(), track: +m.track, id: +m.id, name, path: e.path, size: e.size ?? e.file?.size }); }
   }
   if (folders.size > 1) throw coreError('vdr.multipleRoots');
   const folder = [...folders][0];
   for (const e of entries) {
-    if (BLOCK_RE.test(nameOf(e.path))) continue;
-    const n = nameOf(e.path).toLowerCase();
+    const name = nameOf(e.path), n = name.toLowerCase();
+    if (pattern.test(name)) continue;
     if (META.includes(n) && folderOf(e.path) === folder) {
       if (meta[n]) throw coreError('furuno.checkListFormat', { path: e.path });
       meta[n] = e;
     } else skipped.push(e.path);
   }
-  const bytesOf = e => fileBytes(e.file, e.path);
   if (!meta['track.txt']) throw coreError('furuno.track', { path: folder || '.' });
-  const metaBytes = {};
-  for (const n of Object.keys(meta)) metaBytes[n] = await bytesOf(meta[n]);
-  const rows = parseTrack(latin1(metaBytes['track.txt']), meta['track.txt'].path);
+  for (const n of Object.keys(meta)) metaBytes[n] = await fileBytes(meta[n].file, meta[n].path);
+  return { found, folder, place: nameOf(folder), skipped, metaBytes, rows: parseTrack(latin1(metaBytes['track.txt']), meta['track.txt'].path) };
+}
+// 各聲道的錄音：換軌、編號或時間不連續、或該區塊沒有這個內容時另起一段（layoutRuns）。record 做成一筆紀錄，prev 是同一段的前一個區塊。
+function layAudio(infos, config, record) {
+  const audio = {}, alignment = {};
+  for (const member of new Set(config.map(c => c.member))) {
+    const sides = config.filter(c => c.member === member), rate = sides[0].rate;
+    alignment[member] = [];
+    let run = [];
+    const flush = () => {
+      for (const { blocks, starts, shift_s, spread_s } of layoutRuns(run, rate, member)) {
+        alignment[member].push({ first_block: blocks[0].id, last_block: blocks[blocks.length - 1].id, blocks: blocks.length, shift_s, cut_spread_s: spread_s });
+        blocks.forEach((b, k) => { for (const c of sides) (audio[c.id] ||= []).push(record(starts[k], b.granules[member], rate, b, c, blocks[k - 1])); });
+      }
+      run = [];
+    };
+    for (const b of infos) {
+      const prev = run[run.length - 1];
+      if (b.granules[member] == null) { flush(); continue; }
+      if (prev && !(b.track === prev.track && b.id === prev.id + 1 && b.time === prev.time + BLOCK_MS)) flush();
+      run.push(b);
+    }
+    flush();
+  }
+  for (const arr of Object.values(audio)) arr.sort((a, b) => a.start - b.start);
+  infos.sort((a, b) => a.time - b.time);   // a later track may hold earlier blocks
+  return { audio, alignment };
+}
+
+async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENCY, mapLimit, orderedReads }) {
+  const split = entries.some(e => SPLIT_RE.test(nameOf(e.path)));
+  if (split && entries.some(e => BLOCK_RE.test(nameOf(e.path)))) throw coreError('furuno.mixedLayout');
+  if (split) return indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit });
+  const { found: blocks, place, skipped, metaBytes, rows } = await gather(entries, BLOCK_RE);
   const blockIds = new Set();
   for (const b of blocks) {
     if (rows.get(b.id)?.track !== b.track || blockIds.has(b.id)) throw coreError('furuno.notInTrack', { path: b.path });
@@ -808,7 +838,7 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
     // The first block establishes the configuration used to validate every
     // retained index entry. Only subsequent reads can overlap. Each result is
     // small, so with workers a few finished ones may wait behind a slower one.
-    for (const some of [blocks.slice(0, 1), blocks.slice(1)]) yield* orderedReads(some, prepare, b => b.e.size ?? b.e.file?.size, options.run ? READ_CONCURRENCY : 4);
+    for (const some of [blocks.slice(0, 1), blocks.slice(1)]) yield* orderedReads(some, prepare, b => b.size, options.run ? READ_CONCURRENCY : 4);
   }
   for await (const { item: b, result } of preparedBlocks()) {
     const row = rows.get(b.id), { sha256 } = result;
@@ -824,46 +854,20 @@ async function indexEntries(entries, onProgress, options = {}, { READ_CONCURRENC
       info = { id: b.id, track: b.track, time: row.time, granules, serial, members,
         checkListSha256: check.listHash, ...inputsBySection.get(inputKey), audioMd5, ...(audio == null ? {} : { audio }) };
     }
-    const size = b.e.size ?? b.e.file?.size;
-    b.ref = { path: b.path, file: b.e.file, size, sha256, id: b.id };
+    b.ref = { path: b.path, file: b.e.file, size: b.size, sha256, id: b.id };
     infos.push(Object.assign(b, { time: row.time, granules: info.granules, serial: info.serial, info }));
     onProgress?.(infos.length, blocks.length);
   }
   if (!infos.length) throw coreError('furuno.noBlocks');
-  const audio = {}, alignment = {};
-  for (const member of new Set(config.map(c => c.member))) {
-    const sides = config.filter(c => c.member === member), rate = sides[0].rate;
-    alignment[member] = [];
-    let run = [];
-    const flush = () => {
-      for (const { blocks, starts, shift_s, spread_s } of layoutRuns(run, rate, member)) {
-        alignment[member].push({ first_block: blocks[0].id, last_block: blocks[blocks.length - 1].id, blocks: blocks.length, shift_s, cut_spread_s: spread_s });
-        blocks.forEach((b, k) => {
-          for (const c of sides) {
-            (audio[c.id] ||= []).push({ start: starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'vorbis',
-              name: b.name, folder: nameOf(folder), path: b.path, rel: b.name, file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}),
-              member, side: c.side, block: b.ref, prevBlock: k ? blocks[k - 1].ref : null, furunoBlock: b.info });
-          }
-        });
-      }
-      run = [];
-    };
-    for (const b of infos) {
-      const prev = run[run.length - 1];
-      if (b.granules[member] == null) { flush(); continue; }
-      if (prev && !(b.track === prev.track && b.id === prev.id + 1 && b.time === prev.time + BLOCK_MS)) flush();
-      run.push(b);
-    }
-    flush();
-  }
-  infos.sort((a, b) => a.time - b.time);   // a later track may hold earlier blocks
-  const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: nameOf(folder), path: b.path, rel: b.name,
-    file: b.e.file, size: b.ref.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
+  const { audio, alignment } = layAudio(infos, config, (start, samples, rate, b, { member, side }, prev) => ({ start, duration: samples / rate, samples, rate, codec: 'vorbis',
+    name: b.name, folder: place, path: b.path, rel: b.name, file: b.e.file, size: b.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}),
+    member, side, block: b.ref, prevBlock: prev ? prev.ref : null, furunoBlock: b.info }));
+  const logs = infos.filter(b => b.serial).map(b => ({ start: b.time, duration: 15, name: b.name, folder: place, path: b.path, rel: b.name,
+    file: b.e.file, size: b.size, ...(b.ref.sha256 ? { sha256: b.ref.sha256 } : {}), format: 'furuno', blockId: b.id, block: b.ref, furunoBlock: b.info }));
   const blockInputs = infos.map(b => ({ start: b.time, info: b.info }));
   const memberBlocks = {};
   for (const b of infos) for (const n of b.info.members) memberBlocks[n] = (memberBlocks[n] || 0) + 1;
   const channelInfo = Object.fromEntries(config.map(c => [c.id, { kind: c.kind, number: c.number, input: c.input, position: c.position, member: c.member, side: c.side }]));
-  for (const arr of Object.values(audio)) arr.sort((a, b) => a.start - b.start);
   // 每個區塊（不論有沒有 NMEA）：載入時讀雷達畫面與數位輸入用。
   const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.serial, block: b.ref }));
   return { audio, logs, unsupportedLogs: [], skipped, reused, channelInfo, furunoBlocks,
@@ -902,16 +906,6 @@ function checkMd5(bytes, expected) {
   const t = textModeView(bytes);
   if (md5(t.bytes) === expected) return { check: t.bytes.length === bytes.length ? 'whole' : 'text', covered: t.covered };
   return t.bytes.length !== bytes.length && md5(bytes) === expected ? { check: 'whole', covered: bytes.length } : null;
-}
-function parseSplitCheckList(bytes, path) {
-  if (!bytes.length || bytes.length % 64) throw coreError('furuno.checkListFormat', { path });
-  const out = new Map();
-  for (let o = 0; o < bytes.length; o += 64) {
-    const name = latin1(bytes.subarray(o, o + 48)).replace(/\0+$/, ''), key = name.toLowerCase();
-    if ((!SPLIT_RE.test(name) && !LIST_META.includes(key)) || out.has(key)) throw coreError('furuno.checkListFormat', { path });
-    out.set(key, hex(bytes.subarray(o + 48, o + 64)));
-  }
-  return out;
 }
 // 回傳每個啟用的聲道一筆：{id:'V1'|'M1', kind, number, inputs, input, position, category, member:'audio<n>', side:null, rate, cid, mixed}。
 // 兩支麥克風混成一軌時以第一支的編號命名（M1/M2 → M1），說明裡列出兩支。
@@ -969,26 +963,7 @@ function validSplitKnown(k, f, row, listHash) {
     && Array.isArray(i.digital) && i.digital.every(d => d && Number.isInteger(d.id) && ['name', 'category', 'on', 'off'].every(key => typeof d[key] === 'string')) && validAnalog(i.analog);
 }
 async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapLimit }) {
-  const files = [], folders = new Set(), meta = {}, skipped = [];
-  for (const e of entries) {
-    const m = SPLIT_RE.exec(nameOf(e.path));
-    if (m) { folders.add(folderOf(e.path)); files.push({ e, member: m[1].toLowerCase(), track: +m[2], id: +m[3], name: nameOf(e.path), path: e.path, size: e.size ?? e.file?.size }); }
-  }
-  if (folders.size > 1) throw coreError('vdr.multipleRoots');
-  const folder = [...folders][0];
-  for (const e of entries) {
-    if (SPLIT_RE.test(nameOf(e.path))) continue;
-    const n = nameOf(e.path).toLowerCase();
-    if (META.includes(n) && folderOf(e.path) === folder) {
-      if (meta[n]) throw coreError('furuno.checkListFormat', { path: e.path });
-      meta[n] = e;
-    } else skipped.push(e.path);
-  }
-  const bytesOf = e => fileBytes(e.file, e.path);
-  if (!meta['track.txt']) throw coreError('furuno.track', { path: folder || '.' });
-  const metaBytes = {};
-  for (const n of Object.keys(meta)) metaBytes[n] = await bytesOf(meta[n]);
-  const rows = parseTrack(latin1(metaBytes['track.txt']), meta['track.txt'].path);
+  const { found: files, folder, place, skipped, metaBytes, rows } = await gather(entries, SPLIT_RE);
   // 每個區塊編號只能有一個軌號，每個內容只能一檔。
   const blocks = new Map(), notInTrack = new Set();
   for (const f of files) {
@@ -1015,7 +990,7 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
   }
   if (listBytes) {
     if (!cf) check.format = 'list-only';
-    check.list = parseSplitCheckList(listBytes, 'VdrCheckList.dat');
+    check.list = parseCheckList(listBytes, SPLIT_RE);
     if (options.hash) check.listHash = await options.hash(listBytes.slice().buffer);
     for (const f of files) if (!check.list.has(f.name.toLowerCase())) throw coreError('furuno.checkListMissing', { path: f.path });
   }
@@ -1069,40 +1044,15 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
   const infos = byBlock.map(b => ({ id: b.id, track: b.track, time: rows.get(b.id).time, members: b.members,
     granules: Object.fromEntries(config.map(c => [c.member, b.members.get(c.member)?.size / 2 || null])),
     path: (b.members.get('serial') || [...b.members.values()][0]).path }));
-  const audio = {}, alignment = {};
-  for (const member of new Set(config.map(c => c.member))) {
-    const sides = config.filter(c => c.member === member), rate = sides[0].rate;
-    alignment[member] = [];
-    let run = [];
-    const flush = () => {
-      for (const { blocks, starts, shift_s, spread_s } of layoutRuns(run, rate, member)) {
-        alignment[member].push({ first_block: blocks[0].id, last_block: blocks[blocks.length - 1].id, blocks: blocks.length, shift_s, cut_spread_s: spread_s });
-        blocks.forEach((b, k) => {
-          const f = b.members.get(member);
-          for (const c of sides) {
-            (audio[c.id] ||= []).push({ start: starts[k], duration: b.granules[member] / rate, samples: b.granules[member], rate, codec: 'pcm',
-              name: f.name, folder: nameOf(folder), path: f.path, rel: f.name, file: f.e.file, size: f.size, ...(f.sha256 ? { sha256: f.sha256 } : {}),
-              member, side: null, blockId: b.id, split: true });
-          }
-        });
-      }
-      run = [];
-    };
-    for (const b of infos) {
-      const prev = run[run.length - 1];
-      if (b.granules[member] == null) { flush(); continue; }
-      if (prev && !(b.track === prev.track && b.id === prev.id + 1 && b.time === prev.time + BLOCK_MS)) flush();
-      run.push(b);
-    }
-    flush();
-  }
-  for (const arr of Object.values(audio)) arr.sort((a, b) => a.start - b.start);
-  infos.sort((a, b) => a.time - b.time);
+  const { audio, alignment } = layAudio(infos, config, (start, samples, rate, b, { member }) => { const f = b.members.get(member);
+    return { start, duration: samples / rate, samples, rate, codec: 'pcm',
+      name: f.name, folder: place, path: f.path, rel: f.name, file: f.e.file, size: f.size, ...(f.sha256 ? { sha256: f.sha256 } : {}),
+      member, side: null, blockId: b.id, split: true }; });
   // An empty sound file is a gap in its channel.
   const unread = infos.flatMap(b => [...new Set(config.map(c => c.member))].map(m => b.members.get(m)).filter(f => f?.size === 0)
     .map(f => ({ path: f.path, start: b.time, until: b.time + BLOCK_MS, error: coreError('vdr.fileEmpty', { path: f.path }) })));
   const logs = infos.filter(b => b.members.has('serial')).map(b => { const f = b.members.get('serial');
-    return { start: b.time, duration: 15, name: f.name, folder: nameOf(folder), path: f.path, rel: f.name, file: f.e.file, size: f.size,
+    return { start: b.time, duration: 15, name: f.name, folder: place, path: f.path, rel: f.name, file: f.e.file, size: f.size,
       ...(f.sha256 ? { sha256: f.sha256 } : {}), format: 'furuno', blockId: b.id, split: true }; });
   const furunoBlocks = infos.map(b => ({ start: b.time, path: b.path, blockId: b.id, serial: b.members.has('serial'), split: true,
     members: [...b.members.values()].filter(f => f.member !== 'configure' && !/^audio\d+$/.test(f.member)).map(ref) }));
@@ -1144,12 +1094,8 @@ async function indexSplit(entries, onProgress, options, { READ_CONCURRENCY, mapL
 async function readSplitBlock(block, digest) {
   const out = { records: [], unread: null, serialSkipped: 0, serialSkippedBySource: {}, radar: [], charts: [], digital: null, analog: [], alarms: [], alarmSkipped: 0, errors: [], sources: [] };
   for (const r of block.members) {
-    let buffer;
-    try { buffer = await r.file.arrayBuffer(); } catch (e) { throw coreError('furuno.read', { path: r.path }); }
-    const hash = await digest(buffer);
-    if (!r.sha256 || hash.toLowerCase() !== r.sha256.toLowerCase()) throw coreError('stream.hashMismatch', { path: r.path });
-    const bytes = new Uint8Array(buffer);
-    out.sources.push({ file: r.path, bytes: bytes.length, sha256: hash, member: r.member, block_id: block.blockId });
+    const bytes = await splitBytes(r, digest);
+    out.sources.push({ file: r.path, bytes: bytes.length, sha256: r.sha256, member: r.member, block_id: block.blockId });
     if (r.member === 'serial') {
       readSerial(out, bytes, block, r.path, true);
     } else if (r.member === 'alarmblock') {
@@ -1157,7 +1103,7 @@ async function readSplitBlock(block, digest) {
     } else if (r.member === 'sporadic') {
       try { const s = parseSporadic(bytes, r.path, block.start); out.digital = s.digital; out.analog = s.analog; } catch (e) { out.errors.push({ kind: 'sporadic', error: e }); }
     } else if (/^radar\d+$/.test(r.member)) {
-      try { out.radar.push({ member: r.member, ...parseSplitRadar(bytes, r.path, block.start), path: r.path, sha256: hash, ref: r }); }
+      try { out.radar.push({ member: r.member, ...parseSplitRadar(bytes, r.path, block.start), path: r.path, sha256: r.sha256, ref: r }); }
       catch (e) { out.errors.push({ kind: 'radar', error: e }); }
     }
   }
