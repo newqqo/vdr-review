@@ -163,6 +163,8 @@
       n++;
     }
     for (const k of Object.keys(tracks)) tracks[k].sort((a, b) => a[0] - b[0]);
+    // A piece of a text keeps the whole text in memory, here tens of megabytes: the names are put together anew.
+    for (const k of Object.keys(names)) names[k] = [...names[k]].join('');
     return { tracks, names, rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
   }
 

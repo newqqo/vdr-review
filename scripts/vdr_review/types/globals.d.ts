@@ -62,7 +62,7 @@ interface VDRFolderState {
   contents?: string | null;
   keptAs?: string;
   indexKey?: string | null;
-  indexReuse?: { files: number, computedAt: number } | null;
+  indexReuse?: { files: number, computedAt: number, identity: string | null } | null;
   indexScreens?: VDRScreenIndex | null;
 
   csv: ReturnType<typeof AISCSV.merge> | null;

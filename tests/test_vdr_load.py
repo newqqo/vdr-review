@@ -601,6 +601,17 @@ def test_an_index_is_used_also_when_the_browser_has_no_room_left():
     assert case("noRoom") == {"first": 20, "second": 0, "full": 0}
 
 
+def test_a_kept_index_is_written_again_only_with_something_new_in_it():
+    first, again, later, both, more = case("keptIndex")
+    assert [r["message"] for r in (first, again, later, both, more)] == ["完成"] * 5
+    assert (first["before"], first["writes"]) == ([], [[8, 0], [8, 2]])    # the files, then the two pictures of the period
+    assert (again["before"], again["writes"]) == ([[8, 2]], [])             # only the date of its use
+    assert (later["before"], later["writes"]) == ([[8, 2]], [[8, 4]]) and later["reused"] == 0
+    assert (both["before"], both["writes"]) == ([[8, 4]], []) and both["frames"] == both["reused"] == 4
+    assert (more["before"], more["writes"]) == ([[7, 4]], [[8, 4]])         # a file that had not been read before
+    assert all(r["lists"] == 1 and r["charts"] == ["SY400001"] for r in (first, again, later, both))
+
+
 def test_chart_records_are_read_as_many_at_a_time_as_the_pictures():
     r = case("chartRecords")
     assert r["message"] == "完成" and r["peak"] == r["limit"] > 1
@@ -616,3 +627,14 @@ def test_what_only_the_loading_needed_is_let_go_and_the_main_screen_goes_on():
         assert r["lists"] == [None, None]
         # A second AIS file from the map, another language, and what could not be read of a period.
         assert r["ships"] == ["200000102"] and not r["english"] and r["said"].startswith("✓ 1 file") and r["unread"] == 0
+
+
+def test_the_text_of_an_ais_table_is_let_go():
+    r = case("letGoTable")
+    assert r["names"] == {"200000101": "MADE UP VESSEL ONE"} and r["rows"] == 1 and r["megabytes"] < 2, "8 MB of other lines stood under it"
+
+
+def test_the_readings_and_texts_of_furuno_blocks_are_let_go():
+    r = case("letGoFuruno")
+    assert r["message"] == "完成" and r["lists"] == [0, 0] and r["shown"]
+    assert r["sentences"] == ["$HEHDT,90.0,T*16", "$WIMWV,045.0,R,10.0,N,A*13"] and r["megabytes"] < 2, "8 MB of other lines stood beside it"

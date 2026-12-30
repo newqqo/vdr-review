@@ -436,6 +436,9 @@ function parseSerialText(text, blockStart, path, split = false) {
     if (t == null || t < blockStart - 60000 || t > blockStart + BLOCK_MS + 60000) throw coreError('furuno.serialTime', { path, line: i + 1 });
     out.push({ t, port: portOf(m[1]), s: m[9] });
   });
+  // A piece of a text keeps the whole text in memory. These get one without the beginnings of the lines, which are longer than most sentences.
+  const own = out.map(r => r.s).join(''); let at = 0;
+  for (const r of out) r.s = own.slice(at, at += r.s.length);
   return { records: out, skipped, skippedBySource };
 }
 
