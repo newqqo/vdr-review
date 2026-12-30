@@ -92,6 +92,16 @@ const cases = {
     const plotted = Function('ownReports', 'ownAge', 'start', 'end', 'return ' + text.slice(a, text.indexOf(';', a)));
     return [[2, 6], [12, 15], [15, 20], [30, 40], [55, 60], [71, 75], [73, 80]].map(([from, to]) => plotted([{ t: 0 }, { t: 11000, lost: 14000 }, { t: 60000 }], 12500, from * 1000, to * 1000));
   },
+  /** The pictures a video takes at 1, 2 and 3 s, while after the first the page sorts its own list by the other clock. */
+  async frames() {
+    const text = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../scripts/vdr_review/src/export_video.js'), 'utf8'), part = (from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+    const frames = [1, 2, 3].map(n => ({ n, time: n * 1000, recv: (4 - n) * 1000 })), asked = [], { lastAtOrBefore } = require('../scripts/vdr_review/src/view_util.js');
+    const painter = Function('radar', 'lastAtOrBefore', 'VDRI18n', 'createImageBitmap', 'const editor = () => null, ownReports = [], ownAge = 0, queryMs = t => t * 1000;' + part('const WIDTH', '/** What was chosen when')
+      + part('function painter(', '  async function run()') + 'return painter;')({ units: [{ img: { parentElement: {} }, frames }], clock: { value: 'time' }, blob: f => asked.push(f.n) }, lastAtOrBefore, { withMessageLocale() {} }, async () => ({ close() {} }));
+    const { at } = painter({}, [], 0, 3, 0, {});
+    await at(1); frames.sort((a, b) => a.recv - b.recv); await at(2); await at(3);
+    return asked;
+  },
   async silent() { return (await read(write({ video: pictures([0, 1]), audio: null }))).tracks.length; },
 };
 Promise.resolve(cases[process.argv[2]]()).then(r => { process.stdout.write(JSON.stringify(r)); }, e => { console.error(e); process.exit(1); });

@@ -210,6 +210,18 @@ console.log(JSON.stringify({cancel,aborts,closed,writeError,closeError}));
     assert result["aborts"] == 2 and result["closed"] == 0
 
 
+def test_a_case_replaced_just_before_the_file_is_closed_is_not_written():
+    result = run_js("""
+(async()=>{const done=[];let current=true;const digest=crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest=async(...a)=>{const r=await digest(...a);current=false;return r;};
+const handle={createWritable:async()=>({write:async()=>done.push('write'),close:async()=>done.push('close'),abort:async()=>done.push('abort')})};
+const {saved,superseded}=await P.saveProject({data:fixture(),handle,isCurrent:()=>current,writing:()=>done.push('mark')});
+console.log(JSON.stringify({done,saved,superseded}));
+})().catch(e=>{console.error(e);process.exit(1)});
+""")
+    assert result == {"done": ["write", "abort"], "saved": False, "superseded": True}
+
+
 def test_download_fallback_is_explicitly_not_same_file_save():
     result = run_js("""
 (async()=>{let clicked=0;delete global.showSaveFilePicker;

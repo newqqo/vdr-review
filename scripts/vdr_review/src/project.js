@@ -71,12 +71,12 @@ async function saveProject(options) {
         return superseded() ? interrupted : { saved: false, changed: true, handle, ...found };
       }
       if (!superseded()) await writer.write(blob);
+      // Known before it is written: a disk may report an error after all of it arrived.
+      const mark = await fileMark(text);
       if (superseded()) {
         if (typeof writer.abort === 'function') await writer.abort();
         return interrupted;
       }
-      // Known before it is written: a disk may report an error after all of it arrived.
-      const mark = await fileMark(text);
       options.writing?.(mark);
       await writer.close();
       return { saved: true, handle, mode: 'file', mark };

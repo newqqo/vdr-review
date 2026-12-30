@@ -152,7 +152,8 @@ function create(deps) {
 
   /** Draws the page for a time, only when something on it changed. @param {CanvasRenderingContext2D} ctx @param {string[]} heard @param {number} from @param {number} to @param {number} zero @param {Shown} shown */
   function painter(ctx, heard, from, to, zero, shown) {
-    const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
+    // Pictures of its own: on the page they are put in another order when their clock is changed meanwhile.
+    const units = radar.units.filter((/** @type {any} */ u) => !u.img.parentElement.hidden).map((/** @type {any} */ u) => ({ unit: u, frames: u.frames.slice(), frame: undefined, bitmap: /** @type {ImageBitmap | null} */ (null) }));
     const state = editor()?.state() || {}, field = radar.clock.value;
     const lines = heard.flatMap(ch => (state[ch] || []).filter((/** @type {any} */ c) => c.text?.trim() && ReviewState.inPiece(c, from, to).heard)
       .map((/** @type {any} */ c) => ({ from: c.start, to: Math.max(c.end, c.start), who: c.spk || (heard.length > 1 ? ch : ''), text: c.text.replace(/\s+/g, ' ').trim() + VDRReport.marks(c, true), rows: /** @type {string[] | null} */ (null) }))).sort((a, b) => a.from - b.from);
@@ -228,7 +229,7 @@ function create(deps) {
       const t = zero + x, ms = Math.round(t * 1000);
       let changed = false;
       for (const u of units) {
-        const frame = u.unit.frames[lastAtOrBefore(u.unit.frames, ms, field)] || null;
+        const frame = u.frames[lastAtOrBefore(u.frames, ms, field)] || null;
         if (frame === u.frame) continue;
         u.bitmap?.close(); u.bitmap = null; u.frame = frame; changed = true;
         if (frame) try { u.bitmap = await createImageBitmap(await radar.blob(frame)); } catch { /* the caption says that it cannot be read */ }
@@ -248,7 +249,7 @@ function create(deps) {
       font(26); write(fmtDT(ms).slice(0, 10) + '　' + VDRReport.zoneName(tz() / 3600), after, HEAD / 2 + 3, COLOR.soft);
       ctx.textAlign = 'right'; fit(NAME, WIDTH - PAD, HEAD / 2 + 2, 900, 28, COLOR.text); ctx.textAlign = 'left';
       units.forEach((/** @type {any} */ u, /** @type {number} */ i) => {
-        const p = places[i], room = p.h - CAPTION, picture = u.bitmap, named = u.unit.frames.find((/** @type {any} */ f) => !f.placeholder) || u.unit.frames[0], f = u.frame;
+        const p = places[i], room = p.h - CAPTION, picture = u.bitmap, named = u.frames.find((/** @type {any} */ f) => !f.placeholder) || u.frames[0], f = u.frame;
         const scale = picture ? Math.min((p.w - 10) / picture.width, room / picture.height) : 0, w = picture ? picture.width * scale : p.w - 10, h = picture ? picture.height * scale : room;
         const left = area.x + p.x + (p.w - 10 - w) / 2, top = area.y + p.y;
         if (picture) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(picture, left, top, w, h); } else { ctx.fillStyle = COLOR.panel; ctx.fillRect(left, top, w, h); }
