@@ -95,8 +95,14 @@
   /** The same move of several engines, rudders or inputs is one place; it names them only when some did not move. @param {Hit[][]} lists @param {(v: number) => number} [score] @param {(a: Hit, b: Hit) => boolean} [same] @returns {Hit[]} */
   function together(lists, score = Math.abs, same = () => true) {
     const out = /** @type {Hit[]} */ ([]);
+    let first = 0;
     for (const hit of lists.flat().sort((a, b) => a.t - b.t)) {
-      const place = out.find(h => hit.t - h.t <= TOGETHER && !h.who.includes(hit.who[0]) && same(h, hit));
+      // Joining a move can extend its end but never changes its start.
+      // Discard earlier starts from the search, keeping the first match at 30 s.
+      while (first < out.length && hit.t - out[first].t > TOGETHER) first++;
+      let i = first;
+      while (i < out.length && (out[i].who.includes(hit.who[0]) || !same(out[i], hit))) i++;
+      const place = out[i];
       if (!place) { out.push({ ...hit, who: [...hit.who] }); continue; }
       place.who.push(hit.who[0]); place.to = Math.max(place.to, hit.to); place.already ||= hit.already;
       if (score(hit.peak) > score(place.peak)) { place.peak = hit.peak; place.at = hit.at; place.text = hit.text; }

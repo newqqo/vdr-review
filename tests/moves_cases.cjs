@@ -31,6 +31,22 @@ function view(records, seconds, nav = navOf([])) {
 }
 
 const cases = {
+  // Count time comparisons as well as the matches exactly at and just beyond the 30 s boundary.
+  grouped() {
+    let reads = 0;
+    const time = ms => ({ valueOf() { reads++; return ms; } });
+    const inputs = [0, 1].map(k => ({ label: () => String(k), limit: 10000,
+      points: Array.from({ length: 300 }, (_, i) => {
+        const t = i * 90000 + k * (30000 + i % 2);
+        return [[time(t), 5 + k], [time(t + 1000), 0]];
+      }).flat() }));
+    const hits = M.meeting({ series: inputs }, 'over', 3, 0, 27000000);
+    const show = h => [+h.t, h.to - h.t, h.peak, h.who.map(w => w())];
+    // Both moves of one rudder are still in range. The other joins the first one.
+    const rudders = [[[0, 6], [1000, -1], [10000, 7], [11000, -1]], [[20000, 9], [21000, -1]]];
+    const lane = { series: rudders.map((points, k) => ({ ...inputs[k], points })) };
+    return { count: hits.length, reads, first: hits.slice(0, 3).map(show), both: M.meeting(lane, 'stbd', 3, 0, 22000).map(show) };
+  },
   // One place per order with its answer; an unanswered order and an answer alone are told apart.
   telegraph() {
     return find([etl(10, 'O', '04'), etl(12, 'A', '04'), etl(100, 'O', '14'), etl(103, 'A', '14'), etl(160, 'O', '00'), etl(161, 'A', '00'),
