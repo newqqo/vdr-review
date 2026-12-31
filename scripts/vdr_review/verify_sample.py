@@ -842,6 +842,12 @@ def check_second_window(page, t0: int) -> dict:
     page.locator("#playbtn").click()
     again.wait_for_function(cursor, arg=page.evaluate("__vdrReview.player.currentTime"))
     assert page.locator("#playstatus").get_attribute("data-i18n") != "playback.fault"
+    # The curves go on there while the main window lies under another program, which the browser calls hidden.
+    page.evaluate("() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })")
+    earlier = again.evaluate("() => document.getElementById('cv').toDataURL()")
+    seek(page, t0 + 80_000)
+    again.wait_for_function("earlier => document.getElementById('cv').toDataURL() !== earlier", arg=earlier)
+    page.evaluate("() => { delete document.hidden; }")
     with again.expect_event("close"):
         press()
     assert back_in_place(page.evaluate(AREAS_JS))

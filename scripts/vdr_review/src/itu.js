@@ -16,6 +16,7 @@
 const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n_core.js') : root.VDRI18n;
 const coreError = (key, params) => I18N.error('core.' + key, params);
 const g7221 = () => root.VDRG7221 || (typeof module !== 'undefined' && module.exports ? require('./g7221.js') : null);
+const nmea = () => root.VDRNmea || (typeof module !== 'undefined' && module.exports ? require('./nmea.js') : null);
 
 const FOLDER_RE = /^(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/;
 const AUDIO_RE = /^(\d{1,2})\.itu$/i, NMEA_RE = /^m(\d{2})\.txt$/i, PCM_RE = /^(\d{1,2})\.wav$/i, CONFIG_RE = /^sys\.ini$/i;
@@ -33,8 +34,8 @@ function stampOf(path) {
   const p = parts(path), name = p[p.length - 1], folder = p[p.length - 2] || '', m = FOLDER_RE.exec(folder);
   if (name.startsWith('._')) return null;
   if (!m) return CONFIG_RE.test(name) ? { type: 'config', root: p.slice(0, -1).join('/') } : null;
-  const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  if (!Number.isFinite(t) || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return null;
+  const t = nmea().strictUtc(+m[1], +m[2], +m[3], +m[4], +m[5]);
+  if (t == null) return null;
   const rootPath = p.slice(0, -2).join('/');
   let x;
   if ((x = AUDIO_RE.exec(name))) return { type: 'audio', t, channel: +x[1], root: rootPath, folder };
@@ -101,8 +102,8 @@ function parseLog(bytes, start, path = '') {
     if (!line) continue;
     const m = LINE_RE.exec(line);
     if (!m || !Number.isFinite(port)) { skipped++; continue; }
-    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-    if (!Number.isFinite(t)) { skipped++; continue; }
+    const t = nmea().strictUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6]);
+    if (t == null) { skipped++; continue; }
     out.push({ t, port: 'c' + port, s: m[7] });
   }
   out.skipped = skipped;
