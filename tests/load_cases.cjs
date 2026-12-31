@@ -1132,8 +1132,12 @@ const cases = {
   async noRoom() {
     const out = {};
     for (const [maker, files] of Object.entries({ jrc: minutes(20, ms => [aac('A1', ms)]), hldb: hourFolder(T, 2), itu: minutes(2, ms => [itu(ms)]), furuno: furuno(2) })) {
-      const local = remembered(), dir = folder(files); let reads = 0; for (const f of files) f.delay = () => { reads++; };
-      const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = p.$('loadbtn').disabled ? null : reads; if (load) { await p.load(); await wait(60); } else await wait(450); return n; };   // the period is read as well, while it is being looked at
+      const local = remembered();
+      // Every page has files of its own: the one before may still be reading sound ahead.
+      const visit = async (backend, load) => {
+        let reads = 0; const dir = folder(files.map(f => Object.assign(new MemFile(f.webkitRelativePath, f.bytes), { delay: () => { reads++; } })));
+        const p = open({ local: backend }); await p.choose(dir); const n = p.$('loadbtn').disabled ? null : reads; if (load) await p.load(); return n;
+      };
       const full = { ...local, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } };
       out[maker] = [await visit(local, true), await visit(local, false), await visit(full, false)];
       const [record] = await local.all('indexes'), file = Object.values(record.files)[0]; file.sha256 = file.sha256.replace(/^./, digit => digit === '0' ? '1' : '0'); await local.put('indexes', record);

@@ -236,6 +236,12 @@ const cases = {
     return { two: await look(sec => sec >= 200 && sec < 260 || sec >= 500 ? 270 : 90), little: await look(() => 172) };
   },
 
+  // Playing goes on while this window lies under another program: curves in the second window are seen all the time.
+  covered() {
+    const paint = seen => { const p = plot(400); document.hidden = true; p.nodes.cv.ownerDocument = seen ? {} : document; p.draw(() => ({})); return p.painted.length; };
+    return { here: paint(false), second: paint(true) };
+  },
+
   // The plot with its curves over three hours, then over one minute on either side of the position.
   range() {
     const node = more => ({ style: { setProperty() {} }, listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, closest: () => null, ...more });

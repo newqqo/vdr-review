@@ -223,6 +223,11 @@ def test_plot_shares_its_axis_cursor_and_readout_with_the_curves():
     assert app.index("VDRConningView.create({ ...view, nav })") < app.index("VDRPlotView.create(")
 
 
+def test_the_curves_in_the_second_window_go_on_while_this_one_is_covered():
+    # Under another program this window counts as hidden and nothing is painted in it.
+    assert case("covered") == {"here": 0, "second": 1}
+
+
 def test_a_heading_near_north_is_one_curve_and_not_a_line_from_edge_to_edge():
     r = case("north")
     assert r["list"] == [[-1.5, 0, 1.5, None, -1], [-20, -10, 0, 10, 20, 30], [0, 100, 200, 300, 40], [10, 20], []]

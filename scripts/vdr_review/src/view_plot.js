@@ -161,7 +161,8 @@ function create(deps) {
     }
   }
   function draw(cur) {
-    if (panel?.open === false || !cv.getClientRects().length || document.hidden) return;   // a closed panel is not measured either
+    // A closed panel is not measured either. In the second window the curves are seen while this one lies under another program.
+    if (panel?.open === false || !cv.getClientRects().length || document.hidden && cv.ownerDocument === document) return;
     const H = samples(), markers = noteMarkers();
     if (H !== distFor) { distFor = H; dist = distanceScale(H); }
     readTrend();

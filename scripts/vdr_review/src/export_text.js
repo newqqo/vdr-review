@@ -77,9 +77,11 @@ function create({ lines, channels, name, duration, offset, elapsed, date, gaps, 
           qa: qa + (c.timing_review ? tr(c.timing_review.reason === 'srt_join' ? 'qaTimingJoin' : c.timing_review.reason === 'srt_zero_duration' ? 'qaTimingSrt' : 'qaTiming') : '') });
       });
     }
+    /** From one hour on: a spreadsheet takes 65:03.50 for a time of day and shows 05:03.5. @param {number} s */
+    const played = s => { const t = elapsed(s); return parseInt(t, 10) > 59 ? "'" + t : t; };
     /** @param {number} from @param {number} to */
     const part = (from, to) => rows.slice(from, to).map(c => {
-      const cells = [c.ch, c.number, elapsed(c.start), elapsed(c.end), date(c.start), shift ? date(c.start, shift) : '', typed(c.spk), typed(c.text), c.status, c.overlap, c.qa, typed(c.orig)];
+      const cells = [c.ch, c.number, played(c.start), played(c.end), date(c.start), shift ? date(c.start, shift) : '', typed(c.spk), typed(c.text), c.status, c.overlap, c.qa, typed(c.orig)];
       return '\r\n' + row(values ? cells.concat(values.atOffset ? values.atOffset(c.start, shift) : values.at(c.start)) : cells);
     }).join('');
     // At once for a small case, and for a host that has the ship's values only as they are corrected now.

@@ -566,6 +566,8 @@ def test_csv_has_full_dates_and_escapes_spreadsheet_formulas_without_altering_ma
 })();
 """)
     assert "2026-01-02 08:00:00.000 UTC+8" in result["csv"]
+    # The place in the recording as well: from one hour on a spreadsheet would leave the hour out.
+    assert '"\'1440:00.00","\'1440:02.00","2026-01-02 08:00:00.000 UTC+8"' in result["csv"]
     assert "未載入此時段，未檢查" in result["csv"]
     assert '"\'=HYPERLINK(""x"")"' in result["csv"]
     for text in ("'005", "'1-2", "'10:30", "270", "005 度", "3.5"):
