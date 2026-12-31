@@ -147,6 +147,7 @@
     const targets = VDRTargets.create({ ...view, au, ais, ownValue, own, ownReports: [], ownAge: JOIN_MS, ownHdgAt, dims: (/** @type {'o' | 't'} */ who) => sizeOf(who === 'o' ? ownM : osel.value), names, aisSources, osel, chooseOther: choose, fleet });
     /** @param {string} m '' for none */
     function setOwn(m) {
+      if (m) $('findShip').value = asked = '';   // what was typed was for her: none of the others would be listed
       const { [m]: mine, ...others } = heard;   // the own ship is not one of the others
       ownM = m; own = mine || []; aisSources.gatehouse = others; osel.value = '';
       mapView.ownChanged(own); mapView.drawOtherStatic();

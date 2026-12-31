@@ -86,6 +86,8 @@
   /** The columns now, and for the whole period. */
   const COLUMNS = { now: ['name', 'hull', 'side', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
     period: ['name', 'hull', 'at', 'side', 'mmsi', 'range', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
+  /** The columns of words; the numbers stand at the right, under their headings. */
+  const WORDS = new Set(['type', 'callsign', 'destination']);
   /** Without a recording, until one of the ships is the own one. */
   const SHIPS = ['name', 'mmsi', 'sog', 'cog', 'age', 'type', 'callsign', 'imo'];
   /**
@@ -201,7 +203,7 @@
       const input = (/** @type {'cpa' | 'tcpa'} */ k, /** @type {number} */ step) => '<input type="number" id="limit_' + k + '" min="' + step + '" max="99" step="' + step + '" value="' + limits[k] + '" aria-label="' + esc(tr('targets.limit.' + k)) + '">';
       const choice = (/** @type {'now' | 'period'} */ m) => '<button type="button" data-mode="' + m + '" aria-pressed="' + (m === mode) + '">' + esc(tr('targets.' + m)) + '</button>';
       box.innerHTML = '<div class="targets-bar">' + (noOwn() ? '' : '<span class="seg">' + choice('now') + choice('period') + '</span>') + (mode === 'period' || noOwn() ? '' : '<span class="sw close"></span><label>CPA ≤ ' + input('cpa', 0.1) + ' NM</label><label>TCPA ≤ ' + input('tcpa', 1) + ' ' + esc(tr('targets.minutes')) + '</label>') + '<span class="note" id="targetNote" role="status"></span></div>'
-        + '<div class="targets-scroll"><table class="targets" role="table"><thead role="rowgroup"><tr role="row">' + columns().map(k => '<th scope="col" role="columnheader" data-k="' + k + '"><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody role="rowgroup"></tbody></table></div>';
+        + '<div class="targets-scroll"><table class="targets' + (fleet ? ' ships' : '') + '" role="table"><thead role="rowgroup"><tr role="row">' + columns().map(k => '<th scope="col" role="columnheader" data-k="' + k + '"' + (WORDS.has(k) ? ' class="words"' : '') + '><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody role="rowgroup"></tbody></table></div>';
       for (const b of box.querySelectorAll('[data-mode]')) b.onclick = () => {
         mode = b.dataset.mode; build(); draw(tNow());
         box.querySelector('[data-mode="' + mode + '"]').focus({ preventScroll: true });
@@ -241,7 +243,7 @@
         const write = !line || i >= first && i < end;
         if (!line) {
           line = document.createElement('tr'); line.dataset.mmsi = r.mmsi; line.setAttribute('role', 'row');
-          line.innerHTML = shown.map(k => '<td role="cell">' + (k === 'name' ? '<button type="button" class="linkbtn"></button>' : '') + '</td>').join('');
+          line.innerHTML = shown.map(k => '<td role="cell"' + (WORDS.has(k) ? ' class="words"' : '') + '>' + (k === 'name' ? '<button type="button" class="linkbtn"></button>' : '') + '</td>').join('');
           line.onclick = () => { chooseOther(r.mmsi); if (mode === 'period') seekReport(+line.dataset.at); draw(tNow()); };
           lines.set(r.mmsi, line);
         }
@@ -280,6 +282,7 @@
     function ownChanged(track, reports) {
       own = track; ownReports = reports; sound = null; built = false; passes = { key: '', tracks: null, rows: [], done: 0, all: 0 };
       if (!own.length) mode = 'now';
+      box.closest?.('.tool-scroll')?.scrollTo?.(0, 0);   // a new list, from its first row and with the names in sight
     }
     /** Other ships are wanted in the table. */
     const again = () => { last = ''; tick(tNow()); };

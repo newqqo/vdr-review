@@ -74,9 +74,9 @@ def open_ships(page, files: list[str]) -> dict:
     assert "2030-01-01 08:00:00" in whole and "2030-01-01 08:20:00" in whole, whole
     summary = page.locator("#dirsum").inner_text()
     assert "3 艘船" in summary and "略過" not in summary, summary
-    page.locator("#span").select_option("10")
     page.locator("#evt").fill("08:10")
     page.locator("#evt").press("Tab")
+    page.locator("#span").select_option("10")
     page.locator("#loadbtn").click()
     page.wait_for_function("!!window.__vdrReview")
     return {"summary": summary, "whole": whole}
@@ -94,7 +94,13 @@ def check_screen(page) -> dict:
     assert names == ["SYNTHETIC ALPHA", "SYNTHETIC BRAVO", "SYNTHETIC CHARLIE"], names
     page.locator("#findShip").fill("synb")
     assert [r["id"] for r in table(page)] == [BRAVO]
-    page.locator("#findShip").fill("")
+    choose(page, BRAVO)
+    assert page.locator("#findShip").input_value() == "" and [r["id"] for r in table(page)] == [ALPHA, CHARLIE], "What was typed for her does not hide the others"
+    aside = page.evaluate("""() => {const pane=document.querySelector('#targetDetails .tool-scroll'),cell=document.querySelector('#targetList tbody td');pane.scrollLeft=9999;
+      return {moved:pane.scrollLeft,name:cell.getBoundingClientRect().left-pane.getBoundingClientRect().left};}""")
+    assert aside["moved"] > 0 and 0 <= aside["name"] <= 12, aside       # the names stay in sight
+    page.locator("#changeOwn").click()
+    assert page.evaluate("document.querySelector('#targetDetails .tool-scroll').scrollLeft") == 0 and len(table(page)) == 3
     choose(page, ALPHA)
     own = page.locator("#fleetOwn").inner_text()
     assert all(part in own for part in ("SYNTHETIC ALPHA", ALPHA, "SOG 8.0 kn", "COG 0°", "HDG 0°")), own
