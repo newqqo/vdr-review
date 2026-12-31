@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,19 @@ def test_every_view_module_is_built_before_app_and_checked_for_types():
         assert not re.search(r"\b(?:OFS|OFS_BASIS|TZ)\b", (SRC / name).read_text(encoding="utf-8")), name
     app = (SRC / "app.js").read_text(encoding="utf-8")
     assert app.index("const view = {") < app.index("VDRVesselsView.create(") < app.index("VDRMapView.create(")
+
+
+def test_every_module_has_a_row_in_both_module_tables_of_the_architecture():
+    # Whoever takes over the tool finds its parts there; five modules had been left out before this was checked.
+    text = (SRC.parent / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    modules = sorted(path.name for path in SRC.glob("*.js"))
+    parts = text.split("\n# Architecture (English)\n")
+    assert len(parts) == 2
+    for part in parts:
+        cells = [row.split("|")[2] for row in part.splitlines() if row.startswith("| ") and row.count("|") >= 4]
+        named = [name for cell in cells for name in re.findall(r"`([\w*]+\.js)`", cell)]
+        assert [m for m in modules if not any(fnmatch(m, name) for name in named)] == []
+        assert [name for name in named if not any(fnmatch(m, name) for m in modules)] == []
 
 
 def test_no_mark_on_the_map_is_a_stop_for_tab():

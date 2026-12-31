@@ -26,6 +26,7 @@ English version below.
 | | `conning.js` | 操船資料與警報：舵角、俥鐘、轉速等數值，俥鐘與警報每次改變的事件（`conningSeries`），時段內的事件，以及每種警報的發生與解除（`alarmTable`）。 |
 | | `jrc.js` | JRC 的檔案：G.726 分鐘檔與 AAC 紀錄、兩種 Log、螢幕畫面、VDR 的事件紀錄、資料檢查與設定檔。 |
 | | `furuno.js`、`hldb.js`、`dm100.js`、`vee.js`、`itu.js` | 各廠牌、各匯出格式的檔案結構、錄音紀錄、畫面與設定。格式不符就停止或計數略過，不猜測。 |
+| | `vee_directory.js` | Danelec LongTerm 匯出檔每個時段的區段目錄、檔尾另存的索引與 CRC 核對，以及錄音自帶設定裡的聲道、操舵句子與接點名稱。只由 `vee.js` 使用。 |
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
 | | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV：另列的船名、呼號與長寬併入航跡，岸台與航標分開，重複的報位去掉；使用者自選的海圖 Shapefile ZIP。 |
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
@@ -48,6 +49,7 @@ English version below.
 | | `sources.js` | 依來源順序讀取及核對航行紀錄、.vee 診斷與畫面設定，建立雷達與 ECDIS 畫面清單。回傳可重用的索引項目，由 `app.js` 決定何時存進瀏覽器。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
+| | `night.js` | 夜間配色：把頁面自己的樣式逐色換成暗色，不另外維護第二套樣式。唯一放在 `<head>` 的模組，畫面出現前就執行。雷達、ECDIS 畫面與匯出檔不變。 |
 | | `editor.js` | 逐字稿編輯面板。`trackContent` 判斷內容變更，`writeRecovery` 寫入瀏覽器暫存或安排重試。只有內容改變或載入案件時才通知其他面板。單純存檔仍更新狀態與檔案識別。 |
 | | `lines.js` | 句子的編輯：分割、合併、依標點或聲音拆句、抽出、補覆誦、疊話、修剪，覆誦與原句的關係，以及復原時改了什麼。只改句子；按鈕、選取、訊息與存檔在 `editor.js`。純函式，可在 Node 測試。 |
 | | `waves.js` | 逐字稿上方的句子條、各聲道的波形與有聲段：畫圖、同一頁的時間範圍、點選與拖曳起訖。句子與播放怎麼變由 `editor.js` 決定。可在 Node 載入。 |
@@ -65,12 +67,14 @@ English version below.
 | | `view_trend.js` | 操船曲線：舵角與舵令、俥鐘、推進指令與轉速、螺距、側推器、轉向率、水深，以及同一時間軸的逐字稿。可在 Node 測試。 |
 | | `view_moves.js` | 「操船」分頁的「找」：俥鐘各檔位、推進指令的倒俥與停俥、大舵角、軸反轉，以及操作與聲音密集的時段。和曲線讀同一份資料，不匯出。可在 Node 測試。 |
 | | `view_radar.js` | 雷達與 ECDIS 畫面、放大檢視、選看哪幾個畫面。`createCache` 保留近期圖片，切換位置或隱藏畫面時取消不需要的 HLD-B 讀取。 |
+| | `view_targets.js` | 「AIS 目標」：播放位置當下各船的距離、方位、CPA、TCPA 與船舶資料，或整段裡各船離本船最近的一刻；點一列設為對方船。計算可在 Node 測試。 |
 | | `view_gauges.js` | 操船面板的圖示：船形（相對風、橫移）、舵角條、俥鐘階梯。由 `view_conning.js` 使用。 |
 | | `inputs.js` | 類比輸入與感測器接點（FURUNO 電壓、HLD-B 的 `$VRXDR`）：依錄音自帶的設定命名、換算；句子裡自帶名稱的開關照原名列出；沒有標準句子時補上操船資料的舵角、舵令、轉速。可在 Node 測試。 |
 | | `view_digital.js`、`view_conning.js`、`view_raw.js` | 輸入訊號（接點與類比輸入）、操船資料、原始句子三張表。操船資料的列與數值（`rowsOf`）不需要頁面，可在 Node 測試。 |
 | | `view_alarms.js` | 「事件」頁籤的「依警報」：每種警報一列與其 CSV；由 `view_events.js` 建立，統計在 `conning.js` 的 `alarmTable`。 |
 | | `view_events.js` | 警報與事件、JCY-1900 事件紀錄與資料檢查、事件序列與其 CSV。 |
 | | `view_ship.js` | 播放列下方的當下船況；聽寫 CSV 每句附的船況欄。數值（`stateOf`）不需要頁面，可在 Node 測試。 |
+| | `view_sound.js` | 播放列的「聲音」：音量、靜音、加強音，以及和目前聲道一起聽的其他聲道（可分左右耳）。只影響播放，不影響匯出。 |
 | | `view_streams.js` | 資料流清單、時鐘核對、VDR 版本、本聲道資料狀況。 |
 | | `view_clock.js` | 錄音的時鐘：校正秒數與依據、錄音裡的位置與時間互相換算（`at`、`place`）、校正面板與「跳轉」欄。校正只移動聲音，句子、警報與畫面的時間不動。可在 Node 載入。 |
 | | `view_notes.js` | 事件筆記：讀出每行的時間、標在曲線與事件序列上的記號、讀不出或不在時段內的行，以及「記下此刻」的一行輸入。可在 Node 載入。 |
@@ -78,6 +82,7 @@ English version below.
 | | `view_coverage.js` | 「資料檢核」的圖：各聲道、儀器數值、AIS 與畫面在哪些時段有資料；比平常間隔長得多才算缺口。可在 Node 載入。 |
 | | `export_range.js` | 「匯出」裡選的起訖與聲道，音檔、逐字稿和影片共用。 |
 | | `export_text.js` | 逐字稿的文字檔：核聽表 CSV（每句一列，附當時的船況）與字幕 SRT。句子由 `editor.js` 提供。可在 Node 載入。 |
+| | `view_values.js` | 數值 CSV：每隔幾秒取一次當時已收到的船位、航速、舵角、俥鐘與轉速等，不內插。可在 Node 載入。 |
 | | `handin.js` | 交出成果：可列印核聽表、複製到 Word／Excel、核聽成果（ZIP）、交接檢查、表格 CSV、字幕與一句的錄音，以及說明做好了哪個檔。表與字幕的內容由 `report.js` 與 `export_text.js` 寫，聲音由 `export_wav.js` 做；由 `editor.js` 建立。可在 Node 載入。 |
 | | `export_wav.js` | 匯出聲道 WAV、轉錄時間對照與來源清單。轉錄用 WAV 另由 `stretch.js` 選出要保留的樣本，只打包 WAV 與區間對照。 |
 | | `export_video.js`、`mp4.js` | 把一段時間畫成影片：畫面、AIS 船位圖、船況、勾選聲道的逐字稿與聲音，用瀏覽器的 WebCodecs 編碼；`mp4.js` 收下編碼好的資料（每秒一個 Blob，不留在頁面的記憶體）並排出 MP4 檔案結構，可在 Node 測試。 |
@@ -176,6 +181,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `conning.js` | Conning values and alarms: rudder, telegraph, engine speed and the others, an event for every change of a telegraph or an alarm (`conningSeries`), the events of a period, and when each alarm was raised and cleared (`alarmTable`). |
 | | `jrc.js` | The files of JRC: minute files in G.726 and records in AAC, both kinds of log, screens, the recorder's own events, data checks and settings. |
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
+| | `vee_directory.js` | The directory of sections of each period in a Danelec LongTerm export, the index kept at its end and the check of the CRCs; and the channels, steering sentences and contact names in the recording's own settings. Used by `vee.js` only. |
 | | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV, where names, call signs and sizes from rows of their own join the tracks, stations are kept apart and repeated reports are dropped; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics (the channels in one FURUNO block or `.vee` section share its reading and check; every export reads again); worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
@@ -194,6 +200,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `sources.js` | Verifies and reads logs in source order, .vee diagnostics and display settings. Builds radar and ECDIS inventories and returns reusable entries for `app.js` to save in the browser. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
+| | `night.js` | Night colors: the page's own styles are rewritten color by color, so there is no second set to keep. The only module in the `<head>`; it runs before the first paint. Radar and ECDIS pictures and exports stay as they are. |
 | | `editor.js` | The transcript editor. `trackContent` identifies edits and `writeRecovery` updates the browser copy or schedules a retry. Other panels get a notification on a content change or a case load. A save alone still updates the status and file identity. |
 | | `lines.js` | What an edit does to the lines: splitting, joining, by punctuation or by sound, words taken out, readbacks, two people at once, silence cut off, the link from a readback to its line, and what a step back changed. The buttons, the selection, the messages and saving are in `editor.js`. Pure functions, testable in Node. |
 | | `waves.js` | The strip of lines above the transcript, the waveform of every channel and the parts with sound: drawing, the page of time they share, clicks, and dragging a start or end. What happens to the lines and the player is up to `editor.js`. Loads in Node. |
@@ -204,6 +211,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `piece.js` | Plays one line, a part picked above the waveforms or what was just heard. A line across cuts can play the original intervals supplied by `srt.js` in order. It stops at the end or repeats the sequence. The sequence position stays out of the case. Testable in Node. |
 | | `view_util.js`, `view_vessels.js` | Shared helpers (times and lengths as text, time lookup, paging, download; for instrument values, which reports are of one instrument (`grouped`), whether there is a value at a moment (`standing`), and from when it is old (`FRESH`, `HOLD`)); AIS source rules, target list, hull model, and where the other vessel was at a moment, which the curves and "AIS targets" share. `ownTrack` selects own AIS or GPS by coverage in the review window. The map can interpolate positions. The ship strip and transcript use only reports already received. Both modules load in Node. |
 | | `view_map.js`, `view_plot.js`, `view_radar.js` | Map, time plot, radar and ECDIS screens. `createCache` keeps recent images and cancels obsolete HLD-B reads when seeking or hiding a screen. |
+| | `view_targets.js` | "AIS targets": range, bearing, CPA, TCPA and data of each ship at the playhead, or for the whole period when each was closest. A row makes that ship the other vessel. The calculations load in Node. |
 | | `measure.js` | The ruler: distance and true bearing between two points on the map; on an enlarged radar or ECDIS screen a known distance sets the scale first. The calculations load in Node. |
 | | `map_picture.js` | Draws the map again for a saved picture: charts and tracks, the words of the grid, aids and base stations, ships, names and scale, and last the basemap underneath. What is in the picture, its legend and its name are up to `view_map.js`. Testable in Node. |
 | | `view_trend.js` | Conning curves under the time plot: rudder and order, telegraph, propulsion order with engine and shaft speed, pitch, thrusters, rate of turn, depth, and the transcript on the same axis. Loads in Node. |
@@ -213,12 +221,14 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `view_gauges.js` | Pictures in the Conning panel, used by `view_conning.js`: ship with relative wind and sideways speed, rudder bars, telegraph ladders. |
 | | `view_alarms.js` | "By alarm" in the Events tab: one row for each alarm, and its CSV. Created by `view_events.js`; the counting is `alarmTable` in `conning.js`. |
 | | `view_events.js`, `view_ship.js`, `view_streams.js` | Alarms, JRC logs and checks, the event sequence and its CSV; the ship-state strip and transcript CSV columns; the stream list and data status. |
+| | `view_sound.js` | "Sound" on the play bar: volume, mute, enhanced sound, and other channels heard with the current one, each in one ear or both. Playback only; exports are not affected. |
 | | `view_clock.js` | The clock of the recording: its correction and the stated basis, places in the recording as times and back (`at`, `place`), the correction panel and the field to go to a time. The correction moves the sound only, never the times of sentences, alarms or pictures. Loads in Node. |
 | | `view_notes.js` | Event notes: the time of each line, their marks on the curves and in the list of events, the lines that cannot be read or lie outside the period, and the one-line field of "Mark". Loads in Node. |
 | | `view_seek.js` | The seek bar and the overview under it: ticks, typed lines, missing sound, the time of the accident, and the marks of events and of changes of the inputs. Loads in Node. |
 | | `view_coverage.js` | The chart in "Data check": when each sound channel, kind of value, AIS and screen was recorded. A silence is a gap only when it is long for that source. Loads in Node. |
 | | `export_range.js` | The times and channels chosen in "Export", shared by the audio, the transcript and the video. |
 | | `export_text.js` | The transcript as text files: the review CSV, a row for each line with the ship's values at that moment, and the subtitles (SRT) of a channel. The lines come from `editor.js`. Loads in Node. |
+| | `view_values.js` | The values as CSV: position, speed, rudder, telegraph, engine speed and others every few seconds, each the last report by then, never interpolated. Loads in Node. |
 | | `handin.js` | What is handed in: the printable transcript, the table for Word and Excel, the results package (ZIP), the handover check, the review CSV, the subtitles and the sound of one line, and the messages that name the file made. `report.js` and `export_text.js` write what stands in the files, `export_wav.js` makes the sound; created by `editor.js`. Loads in Node. |
 | | `export_wav.js` | Exports a channel WAV with its time alignment and source manifest. For a transcription WAV, `stretch.js` selects the samples to keep. The ZIP contains only each WAV and its sample map. |
 | | `export_video.js`, `mp4.js` | Draws a stretch of time as a video: screens, an AIS plot, the ship's state, the transcript and sound of the channels ticked, encoded by the browser's WebCodecs. `mp4.js` takes in what is encoded (one Blob a second, outside the memory of the page) and lays out the MP4 file; it is testable in Node. |
