@@ -38,9 +38,14 @@ function create(deps) {
     const configs = new Map(), emptyInputs = [];
     function namesAt(ms) {
       const config = !contacts && fu.digital_configs.length ? VDRFuruno.digitalConfigAt(fu, ms) : emptyInputs;
-      if (!configs.has(config)) configs.set(config, new Map([...config, ...(sent?.digital || [])].map(d => [d.id, d])));
+      if (!configs.has(config)) {
+        // Inputs to which the settings give one name are told apart by their numbers.
+        const said = d => d.category + '\n' + d.name, names = config.map(said), alike = new Set(names.filter((name, i) => names.indexOf(name) !== i));
+        configs.set(config, new Map([...config.map(d => alike.has(said(d)) ? { ...d, alike: true } : d), ...(sent?.digital || [])].map(d => [d.id, d])));
+      }
       return configs.get(config);
     }
+    const numbered = (d, name) => name + (d.alike ? ' (' + tr('digital.input', { id: d.id }) + ')' : '');
     for (const [id, seq] of timeline) seq.forEach((r, k) => { if (!r.quiet) allRows.push({
       id, time: r.time, from: k ? seq[k - 1].state : null, to: r.state, uncertain: !!r.uncertain, late: !!r.late
     }); });
@@ -52,10 +57,10 @@ function create(deps) {
     };
     const inputText = (id, ms) => {
       const d = namesAt(ms).get(id);
-      return d ? [d.category, d.name].filter(Boolean).join('｜') : tr('digital.input', { id });
+      return d ? numbered(d, [d.category, d.name].filter(Boolean).join('｜')) : tr('digital.input', { id });
     };
     // Many recordings give an input the same text as category and as name: the panel writes it once.
-    const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? d.name : inputText(id, ms); };
+    const inputLabel = (id, ms) => { const d = namesAt(ms).get(id); return d && d.category === d.name ? numbered(d, d.name) : inputText(id, ms); };
     digitalText = r => [inputText(r.id, r.time), '', stateText(r.id, r.from, r.time) + ' → ', stateText(r.id, r.to, r.time, r.uncertain) + (r.late ? ' (' + tr('digital.orEarlier') + ')' : '')];
     const sinceCell = ms => ms >= reviewStart() && ms < reviewEnd()
       ? '<button type="button" class="etime" data-t="' + ms + '">' + esc(fmtClock(wholeSecond(ms / 1000)).slice(0, 8)) + '</button>' : esc(fmtDT(ms).slice(0, 19));

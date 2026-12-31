@@ -165,6 +165,14 @@ def test_the_panel_shows_state_value_and_what_is_not_known():
     assert r["rows"] == [["NFU PORT", "", "RELEASED → ", "PUSHED"]] and (r["origin"], r["source"]) == ("contact", "XDR 0101")
 
 
+def test_inputs_with_one_name_are_told_apart_by_their_numbers():
+    r = case("sameName")
+    names = ["LEVEL (數位輸入 3)", "LEVEL (數位輸入 10)", "TANK｜LEVEL", "DOOR"]
+    assert [line.split("|")[0] for line in r["now"].splitlines()] == names
+    # The events and their file write category and name, and have the numbers too.
+    assert r["rows"] == ["LEVEL｜LEVEL (數位輸入 3)", "LEVEL｜LEVEL (數位輸入 10)", "TANK｜LEVEL", "DOOR｜DOOR"] * 2
+
+
 def test_furuno_states_still_hold_until_the_next_record():
     r = case("furuno")
     assert r["early"] == {"now": "FIRE｜ZONE 1|Closed|00000001|2|\n", "analog": "RUDDER ANGLE|−12.5°|−2.50 V|\n"}

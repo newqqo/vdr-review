@@ -238,6 +238,15 @@ const cases = {
     const shown = panels({ cls: { furuno }, extras: { digital: [state(1, 1), state(20, 0)], errors: [] }, inputs: { analog: I.voltages(voltages, furuno.analog_configs) } }).digital();
     return { all: shown.all(), early: shown.at(5), late: shown.at(500), origin: shown.view.origin({ id: 1 }), source: shown.view.source({ id: 1 }) };
   },
+
+  // Whoever fitted the recorder gave three inputs one name, and two of them one group as well.
+  sameName() {
+    I18N.setLocale('zh-TW');
+    const input = (id, category, name) => ({ id, name, category, on: 'Alarm', off: 'Normal' }), state = (id, time, value) => ({ id, state: value, time: time * 1000, blockStart: 0, order: 0, snapshot: false });
+    const digital = [input(3, 'LEVEL', 'LEVEL'), input(10, 'LEVEL', 'LEVEL'), input(11, 'TANK', 'LEVEL'), input(12, 'DOOR', 'DOOR')], furuno = { digital_configs: [{ start: 0, digital }], analog_configs: [] };
+    const shown = panels({ cls: { furuno }, extras: { digital: [3, 10, 11, 12].flatMap(id => [state(id, 1, 0), state(id, 20 + id, 1)]), errors: [] }, inputs: { analog: [] } }).digital();
+    return { now: shown.at(5).now, rows: shown.view.rows().map(shown.view.text()).map(cells => cells[0]) };
+  },
 };
 
 const name = process.argv[2];
