@@ -503,6 +503,33 @@ def test_a_button_that_follows_the_sound_reads_what_was_not_played_yet():
     assert r["says"][0] == "讀取這句的聲音…" and "未修剪" in r["says"][1]  # the invented noise is too low to be speech
 
 
+def test_what_the_main_screen_needs_is_read_before_it_is_asked_for():
+    r = case("ahead")
+    direct, early, cut = r["direct"], r["early"], r["cut"]
+    assert direct["said"] == "完成" and cut["said"] == "完成" and cut["shown"] != direct["shown"]
+    before, said = early["said"]
+    look = 1                                                       # the press looks once whether the files are still there, and reads nothing again
+    assert said == "完成" and before == direct["reads"] and early["reads"] == before + look and early["shown"] == direct["shown"]
+    # Another period: read ahead as well when the page hears of it, and otherwise when "Load" is pressed.
+    first, again, said = r["later"]["said"]
+    assert said == "完成" and again > first and r["later"]["reads"] == again + look and r["later"]["shown"] == cut["shown"]
+    assert r["unseen"]["said"][1] == "完成" and r["unseen"]["reads"] > r["unseen"]["said"][0] and r["unseen"]["shown"] == cut["shown"]
+    assert r["words"]["said"][1] == "Done" and r["words"]["reads"] > r["words"]["said"][0]      # some of it is in the words of the interface
+    quiet, first, then = r["lost"]["said"]
+    assert not any(quiet) and first.startswith("載入失敗") and then == "完成" and r["lost"]["shown"] == direct["shown"]
+    # The disk was away for a moment only while it was read ahead: nothing is missing. Away when "Load" is pressed: the first page says so and stays.
+    assert r["moment"] == {"said": "完成", "frames": 12, "errors": 0}
+    first, opened, then = r["pulled"]["said"]
+    assert first.startswith("載入失敗") and not opened and then == "完成" and r["pulled"]["shown"] == direct["shown"]
+    away, *there = r["soundFirst"]
+    assert "讀不到檔案 EXPORT/serial.1.000005001" in away and there == ["完成", 5]
+    away, opened = r["emptyFirst"]
+    assert away.startswith("載入失敗") and not opened
+    begun, more = r["calledOff"]
+    assert 30 <= begun < 100 and more <= 8, "the pictures of a period that is no longer wanted were read on"
+    assert r["other"]["later"] < r["other"]["all"] and r["other"]["said"] == "完成" and r["other"]["of"] == ["EXPORT"]
+
+
 def test_a_recording_being_loaded_cannot_be_exchanged_for_another_one():
     r = case("whileLoading")
     for run in r.values():
@@ -628,6 +655,10 @@ def test_what_only_the_loading_needed_is_let_go_and_the_main_screen_goes_on():
         assert r["lists"] == [None, None]
         # A second AIS file from the map, another language, and what could not be read of a period.
         assert r["ships"] == ["200000102"] and not r["english"] and r["said"].startswith("✓ 1 file") and r["unread"] == 0
+
+
+def test_the_table_of_the_pictures_is_let_go():
+    assert case("letGoPictures") == {"message": "完成", "pictures": 3, "gone": True}
 
 
 def test_the_text_of_an_ais_table_is_let_go():

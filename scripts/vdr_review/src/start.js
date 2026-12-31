@@ -20,15 +20,16 @@
    * @param {Pick<VDRViewContext, '$' | 'tr' | 'esc' | 'html' | 'text' | 'errorText' | 'fileError' | 'firstFiles' | 'fmtDT' | 'chLabel' | 'tz'> & {
    *   parseDT: (s: string) => number | null, setTz: (seconds: number) => void, zoneChanged: (hours: number) => void, redrawTexts: () => void,
    *   codecName: (codec: string) => string, blockJobs: () => { run: any, close: () => void }, warmAudio: (audio: any) => void,
-   *   S: VDRFolderState, knownAs: (cls: VDRRecordingFiles) => Promise<VDRKnownRecording> }} deps
+   *   S: VDRFolderState, knownAs: (cls: VDRRecordingFiles) => Promise<VDRKnownRecording>, periodSet: () => void }} deps
    *   S: what loading and the other parts read of the recording chosen is written here, and dropped with every new choice: `cls` (its files by kind),
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
    *   setTz: the time zone of the page, in seconds; zoneChanged: it was set, so the AIS files follow it; redrawTexts: every text shown is written
    *   anew; blockJobs: the workers that index the files of FURUNO and HLD-B; warmAudio: a recording was found, its decoders may start;
-   *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept. `lock`, which is given back, belongs after every
+   *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept; periodSet: the period that would be loaded
+   *   (`period`) may be another one now. `lock`, which is given back, belongs after every
    *   redrawing of the page: what is written anew while a recording is loading would be open again
    */
-  function create({ $, tr, esc, html, text, errorText, fileError, firstFiles, fmtDT, chLabel, tz, S, parseDT, setTz, zoneChanged, redrawTexts, codecName, blockJobs, warmAudio, knownAs }) {
+  function create({ $, tr, esc, html, text, errorText, fileError, firstFiles, fmtDT, chLabel, tz, S, parseDT, setTz, zoneChanged, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet }) {
     const errHTML = (/** @type {string} */ m) => '<span class="err">' + esc(m) + '</span>';
     /** What only this page has to know. `selection` counts the choices of a folder, so that a slower earlier one never writes over the latest, and
      *  `picker` does the same for the questions the browser asks; `all`: the whole recording was asked for. @type {any} */
@@ -277,14 +278,14 @@
       for (const [id, t] of /** @type {[string, number][]} */ ([['wstart', first], ['wend', last]])) if (!typedEarly.has(id)) fillTime(id, fmtDT(t)); else if (document.activeElement !== $(id)) giveDate(id);
       setWindowFromEvent();
       if (restore) restoreWindow(restore);
-      P.canLoad = ok; $('loadbtn').disabled = !ok || P.held; box.removeAttribute('aria-busy');
+      P.canLoad = ok; $('loadbtn').disabled = !ok || P.held; box.removeAttribute('aria-busy'); periodSet();
       if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).catch(() => {}).then(renderRecent); else renderKept().catch(() => {});
     }
     /** What was read of the recording chosen before no longer applies, nor what was typed for it. */
     function dropRecording() {
       if (P.canLoad) { typedEarly.clear(); $('cname').value = $('evt').value = ''; }
       S.cls = S.cover = S.identity = S.contents = S.jrcConfig = null; P.keptHere = undefined; P.canLoad = P.all = false; $('loadbtn').disabled = true;
-      showKept();
+      showKept(); periodSet();
     }
     // Read the same files again without the kept index, keeping the window the user has now.
     $('dirsum').addEventListener('click', (e) => {
@@ -532,7 +533,8 @@
       return to - from > 180 * 86400000 ? 'periodTooLong' : null;
     }
     // P.all: all of the recording was asked for with an accident time, which then only says where to begin.
-    function setWindowFromEvent() {
+    function setWindowFromEvent() { showPeriod(); periodSet(); }
+    function showPeriod() {
       P.eventError = null;
       const typed = !!$('evt').value.trim(), around = typed && !P.all;
       // 前後分鐘只在時段依事故時間決定時才用到；其他時候停用，避免誤以為只載入一段。
@@ -597,6 +599,13 @@
       return String(value).trim() && zone >= -12 && zone <= 14 && Number.isInteger(zone * 4) ? zone : null;
     }
 
+    /** The period that would be loaded now, null when there is none. @returns {[number, number] | null} */
+    function period() {
+      if (!P.canLoad || S.loading || P.eventError) return null;
+      const [from, to] = typedPeriod();
+      return refusal(from, to) ? null : [from, to];
+    }
+
     // ---------- 3. 交出去載入 ----------
     /** While the AIS files chosen beside the recording are being read nothing can be loaded. @param {boolean} on */
     function hold(on) { P.held = on; $('loadbtn').disabled = on || !P.canLoad; }
@@ -650,7 +659,7 @@
     $('loadcancel').onclick = () => location.reload();
     /** The recording is open, and this page is not shown again: its lists, which grow with the whole recording, are let go. */
     function loaded() { P.entries = P.sources = S.indexScreens = null; }
-    return { begin, remember, failed, loaded, hold, lock, renderRecent };
+    return { period, begin, remember, failed, loaded, hold, lock, renderRecent };
   }
 
   const api = { create, silentSpans };

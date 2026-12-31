@@ -249,7 +249,7 @@ def test_folder_change_during_yield_cannot_publish_the_old_index_key_or_error():
     code = js + """
 const assert=require('node:assert/strict');
 const S={},P={selection:0},box={setAttribute(){},removeAttribute(){},style:{}},$=()=>box,typedEarly=new Set(),reading=()=>false;
-const text=()=>{},html=()=>{},showKept=()=>{},BUILD_INFO={version:'test'},VDRProject={sha256(){}},warmAudio=()=>{},blockJobs=()=>({close(){}});
+const text=()=>{},html=()=>{},showKept=()=>{},periodSet=()=>{},BUILD_INFO={version:'test'},VDRProject={sha256(){}},warmAudio=()=>{},blockJobs=()=>({close(){}});
 const waiting=Promise.withResolvers(),read=Promise.withResolvers(),begun=Promise.withResolvers();
 const seen=[],VDRLocal={folderKey:async files=>files[0]==='slow'?waiting.promise:files[0],
   available:()=>true,getIndex:async key=>{seen.push(key);return null}};
@@ -738,7 +738,7 @@ def test_load_window_summary_names_the_full_recording_and_gates_the_event_span()
     code = """
 const ReviewState=require(""" + json.dumps((ROOT / "scripts/vdr_review/src/review_state.js").as_posix()) + """);
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false});
-const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000],cls:{audio:{A1:[{start:t0,duration:5400}]}}};const TZ=8*3600,tz=()=>TZ,P={};
+const t0=Date.UTC(2026,0,1,8,0,0),S={cover:[t0,t0+90*60000],cls:{audio:{A1:[{start:t0,duration:5400}]}}};const TZ=8*3600,tz=()=>TZ,P={},periodSet=()=>{};
 const fmtDT=t=>new Date(t+TZ*1000).toISOString().slice(0,19).replace('T',' ');
 const parseDT=s=>{const t=Date.parse(s.replace(' ','T')+'Z');return Number.isFinite(t)?t-TZ*1000:null;};
 const tr=(k,p)=>k+'('+Object.values(p||{}).join(',')+')',esc=String,errHTML=String,errorText=e=>e.message;

@@ -96,7 +96,7 @@ English version below.
 
 1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引，內容的 SHA-256 和寫入時相同才用；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
 2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
-3. **載入**（`app.js` 第 4 段）由 `start.begin()` 交出起訖、事故時間與案件名稱。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
+3. **載入**（`app.js` 第 4 段）：錄音一可以載入，`readAhead` 就在背景讀表單上的時段（`readPeriod`，不碰頁面、不儲存），時段改了就停下重讀。按下按鈕時由 `start.begin()` 交出起訖、事故時間與案件名稱；`begun` 認出先讀的正是這個時段就接手，否則現在才讀。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
 
 ### 轉錄時間與逐句核聽
@@ -244,7 +244,10 @@ Views are created in the same order as before the split, so event listeners are 
    recognize the format, index audio, logs and screens, and hash every file. Several files are read at once in one way only: `mapLimit` (all results at the end) and `orderedReads` (one after another in order, at most 16 MiB), which `vdr.js` hands to each format; of files that cannot be read both name the first in the list. `local.js` returns the kept index for an
    unchanged folder, provided that its SHA-256 is still the one it was written with. The recording identity is computed from the inventory and content hashes.
 2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
-3. **Load** (`app.js`, step 4). `start.begin()` hands over the start, end, time of the accident and case name.
+3. **Load** (`app.js`, step 4). As soon as a recording can be loaded, `readAhead` reads the period in the form in the background
+   (`readPeriod`, which neither touches the page nor stores anything) and starts anew when it is changed. When the button is pressed,
+   `start.begin()` hands over the start, end, time of the accident and case name; what was read ahead is taken over if `begun`
+   finds it to be this very period, otherwise it is read now.
    `sources.js` reads the NMEA records and screen inventory around the review window. `app.js` passes the records
    to `navSeries`, `decodeAis`, `conningSeries` and `sourceIndex`, then builds the audio index with
    `VDRStream.createStoreAsync`. When a recording is needed, `decodeChannel` in `jobs.js` dispatches it

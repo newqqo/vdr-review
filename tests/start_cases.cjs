@@ -26,7 +26,7 @@ function page(sound, folder = null) {
   const start = Start.create({ $, tr, esc: String, text: (id, key, p) => { $(id).textContent = tr(key, p); }, html: (id, render) => { $(id).textContent = render().replace(/<br>/g, '\n').replace(/<[^>]*>/g, ''); },
     errorText: e => I.errorText(e), fileError: (file, e) => (file ? file + ': ' : '') + I.errorText(e), firstFiles: files => files.map(f => f.path).join(), fmtDT: shown, chLabel: ch => ch, tz: () => zone, S,
     parseDT: s => ReviewState.parseDateTime(s, zone), setTz: s => { zone = s; }, zoneChanged: hours => calls.push(['zone', hours]), redrawTexts: () => calls.push(['redraw']), codecName: String,
-    blockJobs: () => ({ run() {}, close() {} }), warmAudio: audio => calls.push(['warm', ...Object.keys(audio)]), knownAs: async () => ({ identity: 'i', recording: 'r' }) });
+    blockJobs: () => ({ run() {}, close() {} }), warmAudio: audio => calls.push(['warm', ...Object.keys(audio)]), knownAs: async () => ({ identity: 'i', recording: 'r' }), periodSet() {} });
   return { $, S, start, calls, zone: () => zone / 3600, fire,
     pick: () => $('fdir').onchange({ target: { files: [{ name: 'a', webkitRelativePath: 'E/a', size: 1, lastModified: 1 }] } }),
     open: () => fire('recentFolders', 'click', { closest: q => q === '[data-recent]' ? { dataset: { recent: '0' } } : null }),

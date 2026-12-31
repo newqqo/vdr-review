@@ -171,7 +171,7 @@ class MemFile {
   constructor(rel, bytes) { this.webkitRelativePath = rel; this.name = rel.split('/').pop(); this.bytes = bytes; this.size = bytes.length; this.lastModified = T; }
   async arrayBuffer() {
     await this.delay?.();
-    if (this.lost?.()) throw Object.assign(new Error('The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.'), { name: 'NotReadableError' });
+    if (this.size && this.lost?.()) throw Object.assign(new Error('The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.'), { name: 'NotReadableError' });
     return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.length);
   }
   slice(from, to) { const part = new MemFile(this.webkitRelativePath, this.bytes.subarray(from, to)); part.delay = this.delay; part.lost = this.lost; return part; }
@@ -948,6 +948,48 @@ const cases = {
     log.delay = () => { if (++reads > 1) log.bytes = Uint8Array.from(bytes, (b, i) => i === 10 ? b ^ 1 : b); };
     return { message: await p.load(), html: p.$('loadmsg').innerHTML };
   },
+  // What the main screen needs is read while the period is still on the form. Pressing "Load" takes it over when it is of this very period, and nothing is read twice.
+  async ahead() {
+    const make = (name = 'EXPORT') => minutes(8, (ms, k) => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'HEHDT,' + (90 + k) + '.0,T'])]).map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', name), f.bytes));
+    const shown = p => JSON.stringify([p.S.logSources, p.S.conning, p.S.raw, p.S.streams, p.S.inputs, p.S.aisTexts, p.S.fixChanges]);
+    const run = async (files, then) => {
+      let reads = 0; for (const f of files) if (/\.log$/.test(f.name)) f.delay = () => { reads++; };
+      const p = open(); await p.pick(files);
+      const calm = async () => { for (let n = -1; n !== reads;) { n = reads; await wait(450); } return reads; };
+      return { p, said: await then(p, calm, () => reads), reads, shown: shown(p) };
+    };
+    const only = ({ said, reads, shown: s }) => ({ said, reads, shown: s }), part = ['08:02:00', '08:05:00'];
+    const until = async (count, enough) => { for (let n = 0; n < 1000 && count() < enough; n++) await wait(5); return count(); };   // without reading ahead it never comes to that
+    const direct = only(await run(make(), p => p.load())), early = await run(make(), async (p, calm) => [await calm(), await p.load()]);
+    const cut = only(await run(make(), p => p.load(...part))), later = only(await run(make(), async (p, calm) => { const before = await calm(); type(p, 'wstart', '2030-01-01 ' + part[0]); type(p, 'wend', '2030-01-01 ' + part[1]); return [before, await calm(), await p.load()]; }));
+    const unseen = only(await run(make(), async (p, calm) => [await calm(), await p.load(...part)]));   // changed without a word to the page
+    const words = only(await run(make(), async (p, calm) => { const before = await calm(); p.page.VDRI18n.setLocale('en'); return [before, await p.load()]; }));
+    // A file that cannot be read is told when "Load" is pressed, not before; once it is back, the next press reads it.
+    const files = make(); let gone = true; files.at(-1).lost = () => gone;
+    const lost = only(await run(files, async (p, calm) => { await calm(); const quiet = [p.$('loadmsg').textContent, p.$('loadbtn').disabled], first = await p.load(); gone = false; return [quiet, first, await p.load()]; }));
+    // The disk is away for a moment while it is read, and back before "Load" is pressed: no picture is missing.
+    const shots = minutes(12, (ms, k) => [aac('A1', ms), stampedLog(ms, ['HEHDT,' + (90 + k) + '.0,T']), ecdis(ms)]); let away = false, shot = 0;
+    for (const f of shots) { f.lost = () => away; if (/visual/.test(f.webkitRelativePath)) f.delay = async () => { if (++shot === 5) { away = true; setTimeout(() => { away = false; }, 25); } }; }
+    const q = open(); await q.pick(shots); await until(() => shot, 5); await wait(100);
+    const moment = { said: await q.load(), frames: q.S.screens.frames.length, errors: q.S.screens.errors.length };
+    // It is away when "Load" is pressed, though everything was read before.
+    const all = make(); let out = false; for (const f of all) f.lost = () => out;
+    const pulled = only(await run(all, async (p, calm) => { await calm(); out = true; const first = await p.load(), opened = !!p.$('loadpane').hidden; out = false; return [first, opened, await p.load()]; }));
+    // Each format has its files in its own way: FURUNO with one file per item, the first block with sound only.
+    const items = furuno(6, (k, members) => { if (!k) delete members.serial; }), b = open(); let none = false; for (const f of items) f.lost = () => none;
+    await b.pick(items); await wait(900); none = true; const noDisk = await b.load(); none = false; const c = open(); await c.pick(items); await wait(900);
+    const soundFirst = [noDisk, await c.load(), c.S.logSources.length];
+    // The first file by name is empty: there is nothing in it that could not be read.
+    const silent = furuno(6, (k, members) => { members.alarmblock = ''; }).sort((x, y) => x.name < y.name ? -1 : 1), d = open(); let unplugged = false; for (const f of silent) f.lost = () => unplugged;
+    await d.pick(silent); await wait(900); unplugged = true; const emptyFirst = [await d.load(), !!d.$('loadpane').hidden];
+    // The period is changed while pictures are read for it: none is read after those under way.
+    const many = minutes(100, ms => [aac('A1', ms), stampedLog(ms, ['HEHDT,90.0,T']), ecdis(ms)]); let looked = 0; for (const f of many) if (/visual/.test(f.webkitRelativePath)) f.delay = async () => { looked++; await wait(5); };
+    const e = open(); await e.pick(many); const begun = await until(() => looked, 30); type(e, 'wstart', ''); await wait(500); const calledOff = [begun, looked - begun];
+    // Another recording is chosen while this one is being read: it is read no further.
+    const slow = make('OLD'); let seen = 0; for (const f of slow) if (/\.log$/.test(f.name)) f.delay = async () => { seen++; await wait(400); };
+    const p = open(); await p.pick(slow); await until(() => seen, 1); await p.pick(make()); const at = seen; await wait(900);
+    return { direct, early: only(early), cut, later, unseen, words, lost, moment, pulled, soundFirst, emptyFirst, calledOff, other: { later: seen - at, all: slow.length / 2, said: await p.load(), of: [...new Set(p.S.logSources.map(x => x.file.split('/')[0]))] } };
+  },
   // While a recording is loading, the buttons of the summary do nothing and stay off, also when the page is written anew in another language.
   async whileLoading() {
     const part = (name, heading) => minutes(6, ms => [g726('A1', ms), g726log(ms, ['GPZDA,000000.00,01,01,2030,00,00', 'HEHDT,' + heading + '.0,T'])]).map(f => new MemFile(f.webkitRelativePath.replace('EXPORT', 'EXPORT/' + name), f.bytes));
@@ -967,7 +1009,7 @@ const cases = {
       while (box.hasAttribute('aria-busy')) await wait(2);
       go();
       const said = await done, of = paths => [...new Set(paths.map(x => x.split('/')[0]))];
-      return { before, loading, redrawn, said, sound: of(Object.values(p.S.cls.audio).flat().map(f => f.path)), sentences: of(p.S.logSources.map(x => x.file)), after: off(), window: late.value };
+      return { before, loading, redrawn, said, sound: of(Object.values(p.S.cls.audio).flat().map(f => f.path)), sentences: of((p.S.logSources || []).map(x => x.file)), after: off(), window: late.value };
     };
     return { loaded: await run(false), failed: await run(true), listed: await run(false, true) };
   },
@@ -1091,7 +1133,7 @@ const cases = {
     const out = {};
     for (const [maker, files] of Object.entries({ jrc: minutes(20, ms => [aac('A1', ms)]), hldb: hourFolder(T, 2), itu: minutes(2, ms => [itu(ms)]), furuno: furuno(2) })) {
       const local = remembered(), dir = folder(files); let reads = 0; for (const f of files) f.delay = () => { reads++; };
-      const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = p.$('loadbtn').disabled ? null : reads; if (load) { await p.load(); await wait(60); } return n; };
+      const visit = async (backend, load) => { reads = 0; const p = open({ local: backend }); await p.choose(dir); const n = p.$('loadbtn').disabled ? null : reads; if (load) { await p.load(); await wait(60); } else await wait(450); return n; };   // the period is read as well, while it is being looked at
       const full = { ...local, put: async () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } };
       out[maker] = [await visit(local, true), await visit(local, false), await visit(full, false)];
       const [record] = await local.all('indexes'), file = Object.values(record.files)[0]; file.sha256 = file.sha256.replace(/^./, digit => digit === '0' ? '1' : '0'); await local.put('indexes', record);
@@ -1142,6 +1184,17 @@ cases.letGo = async () => {
     } finally { VDR.sourceIndex = index; }
   };
   return [await visit(), await visit()];
+};
+/** The table of the pictures as they were read, once it is stored. */
+cases.letGoPictures = async () => {
+  require('node:v8').setFlagsFromString('--expose-gc');
+  const gc = require('node:vm').runInNewContext('gc'), p = open({ local: remembered() }), { VDRSources } = p.page, read = VDRSources.screens; let table = null;
+  VDRSources.screens = async what => { const x = await read(what); table = new WeakRef(x.read); return x; };
+  try {
+    await p.choose(folder(minutes(3, ms => [aac('A1', ms), stampedLog(ms, ['HEHDT,90.0,T']), ecdis(ms)]))); const message = await p.load();
+    for (let i = 0; i < 100 && table.deref(); i++) { await wait(5); gc(); }
+    return { message, pictures: p.S.screens.frames.length, gone: !table.deref() };
+  } finally { VDRSources.screens = read; }
 };
 /** What `read` gives, and the megabytes that it keeps in memory. `again` reads a short text: a page keeps the text it matched last. */
 function kept(read, again) {
