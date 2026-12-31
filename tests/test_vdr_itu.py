@@ -97,7 +97,7 @@ def test_nmea_lines_take_their_own_time_and_skip_other_data(made):
       for (const l of x.logs.slice(0,4)) {const y=I.parseLog(new Uint8Array(await l.file.arrayBuffer()),l.start,l.path);
         out[l.path.split('/').pop()]={n:y.length,skipped:y.skipped,first:[y[0].t-l.start,y[0].port,y[0].s.slice(0,6),V.checksumOk(y[0].s)],last:y[y.length-1].t-l.start};}
       // A damaged time is not one of another moment: 10:75 is not 11:15, nor the 32nd the 1st.
-      const lines=['23-10-00-05','23-10-75-05','23-10-00-61','32-10-00-05'].map(at=>'"2026-10-'+at+' $GPRMC,,V').join('\n'),y=I.parseLog(new TextEncoder().encode(lines),0,'m05.txt');
+      const lines=['23-10-00-05','23-10-75-05','23-10-00-61','32-10-00-05'].map(at=>'"2026-10-'+at+' $GPRMC,,V').join('\\n'),y=I.parseLog(new TextEncoder().encode(lines),0,'m05.txt');
       out.damaged=[y.map(r=>new Date(r.t).toISOString()),y.skipped];
       return out;});""", DIR=made["folder"])
     assert r["m05.txt"] == {"n": 180, "skipped": 1, "first": [0, "c5", "$GPRMC", True], "last": 59000}
