@@ -40,8 +40,8 @@
   /** @param {Tree} node @param {string} was @param {string} now @returns {Tree} */
   const renamed = (node, was, now) => typeof node === 'string' ? node === was ? now : node : { ...node, kids: node.kids.map(kid => renamed(kid, was, now)) };
 
-  /** A tree from storage or a file, tidied; null when it is not one this version can show. @param {any} value @returns {Tree | null} */
-  function check(value) {
+  /** A tree from storage or a file, tidied; null when it is not one this version can show. @param {any} value @param {string} [fixed] the panel it must have, '' for none @returns {Tree | null} */
+  function check(value, fixed = FIXED) {
     const seen = new Set();
     /** @param {any} node @returns {Tree | null} */
     function read(node) {
@@ -62,7 +62,7 @@
       return split(node.dir, shares(node.sizes), ...kids);
     }
     let tree = read(value);
-    if (!tree || !seen.has(FIXED)) return null;
+    if (!tree || fixed && !seen.has(fixed)) return null;
     for (const [was, now] of Object.entries(FORMER)) if (seen.has(was)) tree = seen.has(now) ? remove(tree, was) : renamed(tree, was, now);
     return tree;
   }

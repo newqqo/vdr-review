@@ -1285,7 +1285,7 @@ MANY_TARGETS = r"""async () => {
   let now = 100;
   const view = VDRTargets.create({
     $: id => id === 'aisSource' ? source : host.querySelector('#' + id), tr: key => key, esc: text => text, fmtClock: String, fmtDT: String, S: { csv: null }, tz: () => 0,
-    queryMs: t => t * 1000, tNow: () => now, reviewStart: () => 0, reviewEnd: () => 200000, seekReport() {}, au: { paused: true }, ais: { statics, details }, nav: { points: {} }, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })),
+    queryMs: t => t * 1000, tNow: () => now, reviewStart: () => 0, reviewEnd: () => 200000, seekReport() {}, au: { paused: true }, ais: { statics, details }, ownValue: () => null, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })),
     ownAge: 60000, ownHdgAt: () => 0, dims: () => ({ A: 60, B: 20, C: 8, D: 8 }), names, aisSources: { vdr, gatehouse: {} }, osel: other, chooseOther() {},
   });
   const pane = host.querySelector('.tool-scroll'), rows = () => [...host.querySelectorAll('tbody tr')], frame = () => new Promise(requestAnimationFrame);

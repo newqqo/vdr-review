@@ -46,6 +46,7 @@
 - 選它的上層也可以。裡面有多份錄音時，工具會列出來讓你挑一份。
 - 壓縮檔請先解壓縮；光碟和隨身碟請先複製到電腦硬碟。
 - 可另外加入 GateHouse 的 AIS 航跡（CSV 或 ZIP）和海圖圖層（SHP 版 ZIP，WGS84 經緯度），見[加入其他資料](scripts/vdr_review/GUIDE.md#加入其他資料)。
+- 沒有 VDR 錄音、只有 GateHouse 的檔案時，也能播放船舶航跡，見[沒有 VDR，只看 AIS](scripts/vdr_review/GUIDE.md#沒有-vdr只看-ais)。
 - 各格式怎麼讀，見[格式說明](scripts/vdr_review/FORMATS.md)；驗證到什麼程度，見[使用限制](#使用限制)。
 - 表上沒有你的機型時，請開 issue 描述它的匯出，見[回報問題](#回報問題)。
 

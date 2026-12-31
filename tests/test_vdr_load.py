@@ -275,7 +275,7 @@ def test_a_corrected_chart_file_takes_the_place_of_the_earlier_one():
 
 def test_names_from_files_reach_the_map_as_text():
     r = case("mapTexts")
-    assert r["said"] == "完成" and r["missed"] == [], "a text for the map that this case does not go through"
+    assert r["said"] == "完成" and r["alone"] == "" and r["missed"] == [], "a text for the map that this case does not go through"
     assert r["places"] >= 24 and r["raw"] == []
     # The layer list, the label beside the chosen vessel and the notes at the pointer.
     assert r["named"] == ["addOverlay", "bindTooltip", "setTooltipContent"]
@@ -419,10 +419,10 @@ def test_the_first_page_follows_the_order_of_the_work():
     html = (Path(__file__).parent.parent / "scripts/vdr_review/src/app.html").read_text(encoding="utf-8")
     page = html[html.index('<section id="loadpane"'):html.index("</section>")]
     at = lambda name: page.index(f'id="{name}"')
-    # Folder, accident time, start. What few people need is folded away in between or comes after the button.
+    # Folder or AIS files alone, accident time, start. What few people need is folded away in between or comes after the button.
     assert at("fdirBtn") < at("evt") < at("loadbtn") < at("extraData") < at("basemap")
     in_sight = re.sub(r"<details.*?</details>", "", page[:at("loadbtn")], flags=re.S)
-    assert re.findall(r'<(?:button|input|select)\b[^>]*? id="(\w+)"', in_sight) == ["fdirBtn", "fdir", "evtdate", "evt", "span", "allRecording"]
+    assert re.findall(r'<(?:button|input|select)\b[^>]*? id="(\w+)"', in_sight) == ["fdirBtn", "fdir", "aisAloneBtn", "aisAlone", "evtdate", "evt", "span", "allRecording"]
     folded = page[page.index("ui.customWindow"):at("loadbtn")]
     assert all(f'id="{name}"' in folded for name in ("wstart", "wend", "tz", "cname")) and "<details open" not in page
 

@@ -8,7 +8,11 @@
 // All but the transcript can be sent to a second window (second.js); the others then take their room.
 const VDRLayout = (() => {
   'use strict';
-  const KEY = 'vdrreview:layout', MINE = 'mine', DEFAULT = Object.keys(VDRAreas.BUILT)[0];
+  const MINE = 'mine';
+  /** What the main screen of a recording has. Without one (ships.js) there are fewer panels in one layout, which is kept under a key of its own.
+   * `built`: the layouts, the first is the default; `fixed`: the panel that is always there, beside an enlarged one too; `menus`: the areas can be given other panels. */
+  const WHOLE = { key: 'vdrreview:layout', built: VDRAreas.BUILT, fixed: VDRAreas.FIXED, panels: VDRAreas.PANELS, menus: true };
+  const firstOf = (/** @type {typeof WHOLE} */ has) => Object.keys(has.built)[0];
   /** What the equipment sent, and how the files were read: for whoever checks the recording itself. */
   const RARE = ['digital', 'raw', 'stream'];
   const GAP = 12, SIDES = /** @type {const} */ (['left', 'top', 'width', 'height']);
@@ -17,19 +21,19 @@ const VDRLayout = (() => {
   const size = (/** @type {string} */ id, /** @type {boolean} */ row) => (LEAST[id] || LEAST.any)[row ? 0 : 1];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   /** `trees`: layouts the user has changed, by name; `mine`: the layout saved as "my layout"; `full`: the enlarged panel; `more`: the rare tabs are shown; `second`: what the second window opens with; `shares`: the sizes there, by "columns x rows". */
-  const usual = () => ({ name: DEFAULT, lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', more: false, composer: 0, second: ['map', 'radar', 'conning'], shares: /** @type {Record<string, { x: number[], y: number[] }>} */ ({}) });
+  const usualOf = (/** @type {typeof WHOLE} */ has) => ({ name: firstOf(has), lock: false, mine: /** @type {any} */ (null), trees: /** @type {Record<string, any>} */ ({}), active: '', full: '', more: false, composer: 0, second: ['map', 'radar', 'conning'], shares: /** @type {Record<string, { x: number[], y: number[] }>} */ ({}) });
 
-  /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools */
-  function preferences(tools) {
+  /** The stored choice; a damaged or unknown part counts as not set. @param {string[]} tools @param {typeof WHOLE} has */
+  function preferences(tools, has) {
     let stored;
-    try { stored = JSON.parse(localStorage.getItem(KEY)); } catch { /* private or damaged storage */ }
-    const state = usual();
+    try { stored = JSON.parse(localStorage.getItem(has.key)); } catch { /* private or damaged storage */ }
+    const state = usualOf(has);
     if (!stored || typeof stored !== 'object') return state;
     state.lock = stored.lock === true; state.more = stored.more === true;
     state.mine = VDRAreas.check(stored.mine);
-    const names = [...Object.keys(VDRAreas.BUILT), ...(state.mine ? [MINE] : [])];
+    const names = [...Object.keys(has.built), ...(state.mine ? [MINE] : [])];
     for (const name of names) {
-      const tree = VDRAreas.check(stored.trees?.[name]);
+      const tree = VDRAreas.check(stored.trees?.[name], has.fixed);
       if (tree) state.trees[name] = tree;
     }
     if (names.includes(stored.name)) state.name = stored.name;
@@ -48,9 +52,10 @@ const VDRLayout = (() => {
 
   /**
    * @param {(id: string) => any} $ @param {() => void} onArrange after a new arrangement
-   * @param {() => void} redraw draws the waveforms again
+   * @param {() => void} redraw draws the waveforms again @param {typeof WHOLE} [has]
    */
-  function init($, onArrange, redraw) {
+  function init($, onArrange, redraw, has = WHOLE) {
+    const DEFAULT = firstOf(has), usual = () => usualOf(has);
     const work = $('workbench'), dock = $('toolDock'), board = $('areaTools'), compose = $('edcompose'), menu = $('layoutMenu'), undo = $('layoutUndo');
     const tools = /** @type {Record<string, HTMLDetailsElement>} */ ({ radar: $('radarDetails'), wave: $('waveDetails'), event: $('eventDetails'),
       conning: $('conningDetails'), targets: $('targetDetails'), navigation: $('navigationDetails'), digital: $('digitalDetails'), raw: $('rawDetails'),
@@ -64,7 +69,7 @@ const VDRLayout = (() => {
     }
     ['layoutMenu', 'sessionDetails', 'viewOptions', 'speakerOptions', 'seekLegend', 'soundBox', 'radarAbout'].map($).filter(Boolean).forEach(addPopover);
     const narrow = matchMedia('(max-width:900px)');
-    let state = preferences(ids), before = /** @type {any} */ (null);
+    let state = preferences(ids, has), before = /** @type {any} */ (null);
     // Blurring the typing box finishes a cue. Pure layout clicks must not
     // split a sentence or disturb a native text selection. Keep normal tab order.
     const writing = () => document.activeElement === compose || document.activeElement?.matches?.('#edlist .tx');
@@ -86,25 +91,25 @@ const VDRLayout = (() => {
     };
     function save() {
       offerReset();
-      try { localStorage.setItem(KEY, JSON.stringify(state)); }
+      try { localStorage.setItem(has.key, JSON.stringify(state)); }
       catch { notice('noStore'); }
     }
     const label = (node, key, ...names) => { for (const name of names) { node.setAttribute('data-i18n-' + name, key); node.setAttribute(name, VDRI18n.t(key)); } };
     const spread = (node, box) => { for (const side of SIDES) node.style[side] = box ? `calc(${box[side][0]}% + ${box[side][1]}px)` : ''; };
 
     // ---- What is where ----
-    const base = (/** @type {string} */ name) => name === MINE ? state.mine : VDRAreas.BUILT[name];
+    const base = (/** @type {string} */ name) => name === MINE ? state.mine : has.built[name];
     const tree = () => state.trees[state.name] || base(state.name);
     const owns = (/** @type {string} */ id) => VDRAreas.leaves(tree()).includes(id);
     const locked = () => state.lock && !narrow.matches;
     /** A tool without an area is a tab. The recording may have nothing for a tool: it is then hidden. */
-    const away = VDRSecond.has;
-    const tabbed = (/** @type {string} */ id) => !tools[id].hidden && !owns(id) && !away(id);
+    const away = VDRSecond.has, there = (/** @type {string} */ id) => has.panels.includes(id);
+    const tabbed = (/** @type {string} */ id) => there(id) && !tools[id].hidden && !owns(id) && !away(id);
     const tabs = () => ids.filter(tabbed);
     /** The tabs of the row: without the rare ones until "More" is pressed or one is open. Alone they need no button. */
     const often = () => tabs().some(id => !RARE.includes(id));
     const inRow = (/** @type {string} */ id) => tabbed(id) && (state.more || state.active === id || !RARE.includes(id) || !often());
-    const live = (/** @type {string} */ id) => id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden && !away(id);
+    const live = (/** @type {string} */ id) => there(id) && (id === 'tools' ? tabs().length > 0 : !tools[id]?.hidden && !away(id));
     /** The enlarged panel. Only the transcript stays beside it, so typing goes on. */
     const full = () => !narrow.matches && state.full && live(state.full) ? state.full : '';
     /** The tabs: the icon, name and count of each tool's heading. */
@@ -135,7 +140,7 @@ const VDRLayout = (() => {
         const other = VDRAreas.leaves(now).find(id => id !== VDRAreas.FIXED);
         now = other ? VDRAreas.put(now, other, large) : VDRAreas.halve(now, VDRAreas.FIXED, 'row', large);
       }
-      const shown = id => large ? id === large || id === VDRAreas.FIXED : live(id), still = open ? {} : { tools: strip };
+      const shown = id => large ? id === large || id === has.fixed : live(id), still = open ? {} : { tools: strip };
       if (work.clientWidth && work.clientHeight) now = VDRAreas.fit(now, shown, GAP, [work.clientWidth, work.clientHeight], size, still);
       placed = VDRAreas.place(now, shown, GAP, still);
       if (typeof tree() === 'string') placed.bars = [];     // the transcript alone, and a panel opened beside it: nothing of the layout to divide
@@ -303,14 +308,14 @@ const VDRLayout = (() => {
       spots.forEach(area => {
         const at = buttons.get(area.id) || areaButtons(area.id), on = large === area.id, key = on ? 'layout.shrink' : 'layout.enlarge';
         const { left, top, width } = area.box;
-        at.menu.hidden = !!large;
+        at.menu.hidden = !!large || !has.menus;
         at.grow.hidden = area.still || (spots.length < 2 && !on);
         if (at.grow.dataset.i18nTitle !== key) {
           at.grow.innerHTML = on ? SHRINK : GROW; label(at.grow, key, 'aria-label', 'title');
           at.grow.setAttribute('aria-pressed', String(on));
         }
         [at.grow, at.menu].forEach((el, n) => {
-          el.style.left = `calc(${left[0] + width[0]}% + ${left[1] + width[1] - (n || large ? 34 : 64)}px)`; el.style.top = `calc(${top[0]}% + ${top[1] + 5}px)`;
+          el.style.left = `calc(${left[0] + width[0]}% + ${left[1] + width[1] - (n || large || !has.menus ? 34 : 64)}px)`; el.style.top = `calc(${top[0]}% + ${top[1] + 5}px)`;
         });
       });
       buttons.forEach(at => { if (!spots.some(area => area.id === at.id)) { at.menu.open = false; at.menu.hidden = at.grow.hidden = true; } });
@@ -556,7 +561,7 @@ const VDRLayout = (() => {
       const back = name !== DEFAULT && shown() === was;
       if (back) { before = null; state.name = DEFAULT; openFirst(); arrange(); }
       notice(back ? 'restoredFirst' : name === MINE ? 'restoredMine' : 'restored');
-      try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(KEY); else save(); } catch { notice('noStore'); }
+      try { if (JSON.stringify(state) === JSON.stringify(usual())) localStorage.removeItem(has.key); else save(); } catch { notice('noStore'); }
       if (keyed && $('resetLayout').hidden) menu.querySelector('summary')?.focus();   // the button is gone
     };
     restore();

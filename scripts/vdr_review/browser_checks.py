@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 GROUPS = {
     "formats": (("verify_furuno.py",), ("verify_hldb.py",), ("verify_dm100.py",), ("verify_vee.py",), ("verify_itu.py",)),
-    "interface": (("smoke_browser.py",), ("verify_i18n.py",), ("verify_update.py",)),
+    "interface": (("smoke_browser.py",), ("verify_i18n.py",), ("verify_ships.py",), ("verify_update.py",)),
     "workbench": (("verify_workbench.py",), ("verify_workbench.py", "--layout-only"), ("verify_workbench.py", "--cue-click-only")),
     "layout": (("verify_layout.py",), ("verify_multitrack.py",)),
     "long": (("verify_longform.py", "--fractional-offset", "--whole-export"),),

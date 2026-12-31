@@ -576,7 +576,7 @@ def test_workspace_separators_are_keyboard_operable_and_outside_case_data():
         assert part in divider, part
     for key in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter"):
         assert key in divider, key
-    assert "'vdrreview:layout'" in layout and "localStorage.removeItem(KEY)" in layout
+    assert "'vdrreview:layout'" in layout and "localStorage.removeItem(has.key)" in layout
     # The layouts' names, the lock and the file are buttons in one menu; nothing of it reaches the case.
     for identity in ("layoutSave", "layoutLock", "layoutExport", "layoutImport", "layoutSecond"):
         assert markup.nodes[identity]["tag"] == "button" and markup.nodes[identity]["details"] == ["layoutMenu"]

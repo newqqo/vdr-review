@@ -44,11 +44,11 @@ function tab(own, tracks, { to = 600, sog = 10, statics = {}, size = null, headi
   const place = () => ({ top: 0, bottom: 900, height: 900 }), body = { firstChild: null, rows: lines, insertBefore(line) { if (moves && lines.includes(line)) lines.splice(lines.indexOf(line), 1); if (!lines.includes(line)) lines.push(line); }, contains: () => false, closest: () => ({ getBoundingClientRect: place }), getBoundingClientRect: place };
   const make = () => ({ ...blank(), set innerHTML(html) { this.cells = [...html.matchAll(/<td/g)].map(() => ({ ...blank(), firstChild: blank() })); } });
   const box = { ownerDocument: { activeElement: null }, querySelector: s => s === 'tbody' ? body : table, querySelectorAll: s => s === '[data-mode]' ? [period] : [] }, els = { targetList: box, targetDetails: { open: true } }; period.dataset.mode = 'period';
-  const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), VDR: { navSampleAt: () => sog == null ? null : { value: sog } }, DSP: D }, aisSources = { vdr: {}, gatehouse: {}, [source]: tracks };
+  const root = { VDRVesselsView: W, VDRViewUtil: require(SRC + '/view_util.js'), DSP: D }, aisSources = { vdr: {}, gatehouse: {}, [source]: tracks };
   // `now` and `later`: the clock of the page, which stands still, and what is put off.
   Function('self', 'document', 'localStorage', 'performance', 'setTimeout', require('node:fs').readFileSync(SRC + '/view_targets.js', 'utf8'))(root, { createElement: make }, { getItem: () => null }, { now }, later);
   const targets = root.VDRTargets.create({ $: id => els[id] ||= { value: 'vdr-first' }, tr: (k, p) => k + (p ? ' ' + Object.values(p).join('/') : ''), esc: String, fmtClock: s => String(s).padEnd(8), fmtDT: ms => 'at ' + ms / 1000, S: {}, tz: () => 0, queryMs: t => Math.round(t * 1e6) / 1000, tNow: () => 0,
-    reviewStart: start, reviewEnd: () => start() + to * 1000, au, ais: { statics }, nav: {}, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: heading, dims: () => size, names, aisSources, osel: { value: '' } });
+    reviewStart: start, reviewEnd: () => start() + to * 1000, au, ais: { statics }, ownValue: () => sog, own, ownReports: own.map(([t, lat, lon]) => ({ t, lat, lon })), ownAge: 10000, ownHdgAt: heading, dims: () => size, names, aisSources, osel: { value: '' } });
   return { ...targets, lines, period, html: () => box.innerHTML, note: () => els.targetNote?.textContent, sources: aisSources, fold: open => { els.targetDetails.open = open; els.targetDetails.ontoggle(); } };
 }
 /** Repeatable numbers between two limits. @param {number} seed */
@@ -72,6 +72,17 @@ const cases = {
     start = 60000; one.v.refreshCandidates(); const corrected = read - first; const moved = click('3');
     S.csv = { tracks: { 5: at(400) }, names: {} }; one.v.refreshCandidates(); const file = read - first;
     return { lists: clicks.map(c => c.kept), same: [...clicks, moved, click('5')].every(c => c.same), read: [after, corrected, file], added: one.list() };
+  },
+  /** A file from ashore says who two ships are. The recording knows the first one, and nothing of the second, who is chosen already when the file is added. */
+  about() {
+    const nodes = {}, $ = id => nodes[id] ||= { value: '', checked: false, options: [], set innerHTML(v) { this.options = [...v.matchAll(/<option value="(\d*)"/g)].map(m => ({ value: m[1] })); } }, S = {}, own = each(1, 600, s => spot(s, s * 5, 0));
+    $('aisSource').value = 'vdr-first'; const at = far => each(10, 600, s => spot(s, 0, far, 0, null, 0)), sizes = () => ['A', 'B', 'C', 'D'].map(k => $('t' + k).value).join();
+    const ais = { positions: { 2: at(500), 3: at(900) }, statics: { 2: { name: 'TWO', callsign: 'SYN2', ...LARGE } }, details: { 2: { type: 70 } } };
+    const v = W.create({ $, tr: key => key, esc: x => x, rawText() {}, fmtClock: String, S, T0: 0, DUR: 600, ais, ownM: '1', ownSt: LARGE, own, ownHdgAt: () => 0, reviewStart: () => 0, reviewEnd: () => 600000, timeAt: place => place, afterModel() {} });
+    v.choose('3'); v.otherChanged(); const before = [sizes(), v.names[3] ?? null], ship = (n, size) => ({ callsign: 'FILE' + n, imo: 9000000 + n, ...size });
+    S.csv = { tracks: {}, names: { 2: 'FILE TWO', 3: 'THREE' }, ships: { 2: ship(2, SMALL), 3: ship(3, SMALL) } };
+    v.importNames(); v.refreshCandidates(); v.otherChanged(true); const added = sizes(); $('tA').value = '70'; v.otherChanged(true);
+    return { before, added, typed: sizes(), names: [v.names[2], v.names[3]], first: [ais.statics[2], ais.details[2]], second: ais.statics[3] };
   },
   /** An hour at a berth beside another one: the own position wanders by a few metres, and hardly any step of it could have brought the ships nearer than they are known to have been. */
   berthed() {
@@ -166,7 +177,7 @@ const cases = {
     const G = require(SRC + '/gatehouse.js'), own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), seen = track => { const pass = W.nearestPass(W.closest(own, () => 10, 0, 600000), track); return pass && [Math.round(pass.t / 1000), Math.round(pass.range * 1852)]; };
     const file = track => G.merge([G.parseCsvText('timestamp_utc,mmsi,latitude,longitude,sog,cog,heading\n' + track.map(([t, ...r]) => [new Date(t).toISOString(), 200000109, ...r].join(',')).join('\n'))]).tracks[200000109];
     const both = [...each(30, 600, s => spot(s, 0, 150, 0, null, 0), 7), ...each(6, 600, s => spot(s, 9000 - s, 0, 2, 180, 180))].sort((a, b) => a[0] - b[0]);
-    const fast = each(10, 600, s => spot(s, s * 32 - 9600, 900, 62, 0, 0)), wrong = each(10, 600, s => spot(s, s === 200 ? -480 : 3000, 0, 2, 90, 90));
+    const fast = each(10, 600, s => spot(s, s * 32 - 9600, 900, 62, 0, 0)), wrong = each(10, 600, s => spot(s, s === 200 ? -480 : 3000, 0, 0, null, 90));
     // The table at one moment, of the same reports received by the VDR and in a file.
     const now = (source, sec) => { const t = tab(own, { 200000109: file(wrong) }, { sog: null, source }); t.tick(sec); return t.rows(sec).map(r => Math.round(r.range * 1852)); };
     return { both: [file(both).length - both.length, seen(file(both))], fast: [file(fast).length - fast.length, seen(file(fast))], wrong: [file(wrong).length - wrong.length, seen(file(wrong))], now: [now('vdr', 203), now('gatehouse', 203), now('gatehouse', 213)] };

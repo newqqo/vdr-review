@@ -1,0 +1,6 @@
+/* The screen without a recording (ships.js): the line above the table of the ships, their names, which stay when it is moved sideways, and the name beside the own one on the map. */
+.fleet-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:7px 10px 0;font-size:13.5px;overflow-wrap:anywhere}
+.fleet-bar .rawfilter{flex:1 1 150px;min-width:0;max-width:320px;margin:0}
+#fleetOwn{font-weight:600;color:#05645e;font-variant-numeric:tabular-nums}#fleetOwn:empty{display:none}
+:where(table.ships) tr{background:var(--paper)}table.ships :is(th,td):first-child{position:sticky;left:-10px;background:inherit}
+.leaflet-tooltip.own-label{padding:0 6px;font-size:12px;font-weight:600;color:#05645e;border-color:#007c80;box-shadow:none}

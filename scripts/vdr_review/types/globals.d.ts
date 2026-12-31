@@ -104,6 +104,20 @@ interface VDRFolderState {
 /** The main window requires all three ids, including the key chosen for saving progress. */
 type VDRLoadedFolder = VDRFolderState & VDRRecordingIds & { keptAs: string };
 
+/** Where a ship is at a moment. `row`: her last report by then, `age` ms ago; `between`: worked out between two reports, not reported. */
+interface VDRShipPlace { row: any[], age: number, faded: boolean, lat: number, lon: number, heading: number | null, between: boolean }
+/** What the map and the table of the ships are given when AIS files are played without a recording (ships.js): the ships move on between their reports, and the own ship is one of them. */
+interface VDRFleet {
+  shipAt: (track: any[][], ms: number) => VDRShipPlace | null;
+  /** A track in the pieces over which the place of the ship is known. */
+  pieces: (way: any[][]) => any[][][];
+  sizeOf: (mmsi: string) => { A: number, B: number, C: number, D: number } | null;
+  /** Whether a ship is to stand in the table. */
+  wanted: (mmsi: string) => boolean;
+  /** What a saved picture is called. */
+  name: () => string;
+}
+
 /**
  * What app.js passes to every view's create(): page helpers, the loaded window and the shared clock.
  * Values that change while reviewing (time zone, clock correction, the editor) are functions, read when used.

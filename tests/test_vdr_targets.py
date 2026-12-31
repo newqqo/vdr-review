@@ -297,6 +297,16 @@ def test_a_ship_chosen_is_added_to_the_list_and_nothing_else_is_worked_out_again
     assert r["added"] == ["5", "candidate 1 200", "candidate 5 399", "candidate 2 898"]
 
 
+def test_a_file_from_ashore_says_who_a_ship_is_where_the_recording_does_not():
+    r = case("about")
+    assert r["before"] == [",,,", None] and r["names"] == ["TWO", "THREE"]
+    # What the recording says itself comes first; the file adds the number that it does not know.
+    assert [r["first"][0][k] for k in ("callsign", "A")] == ["SYN2", 130] and r["first"][1]["type"] == 70 and r["first"][1]["imo"] == 9000002
+    assert r["second"] == {"callsign": "FILE3", "imo": 9000003, "A": 60, "B": 20, "C": 8, "D": 8}
+    # Her size is filled in although she was chosen before; one typed by hand stays.
+    assert r["added"] == "60,20,8,8" and r["typed"] == "70,20,8,8"
+
+
 def test_a_day_at_a_berth_takes_no_more_than_one_look_at_each_position():
     r = case("berthed")
     assert r["range"] == r["least"]

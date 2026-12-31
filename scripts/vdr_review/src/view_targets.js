@@ -86,17 +86,26 @@
   /** The columns now, and for the whole period. */
   const COLUMNS = { now: ['name', 'hull', 'side', 'mmsi', 'range', 'bearing', 'cpa', 'tcpa', 'sog', 'cog', 'type', 'callsign', 'destination', 'imo', 'age'],
     period: ['name', 'hull', 'at', 'side', 'mmsi', 'range', 'bearing', 'sog', 'cog', 'type', 'callsign'] };
+  /** The columns of words; the numbers stand at the right, under their headings. */
+  const WORDS = new Set(['type', 'callsign', 'destination']);
+  /** Without a recording, until one of the ships is the own one. */
+  const SHIPS = ['name', 'mmsi', 'sog', 'cog', 'age', 'type', 'callsign', 'imo'];
   /**
    * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open, and to the moment where it stops.
-   * @param {VDRViewContext & { au: any, ais: any, nav: any, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void }} deps
+   * @param {VDRViewContext & { au: any, ais: any, ownValue: (key: string, ms: number) => number | null, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void, fleet?: VDRFleet }} deps
+   *   ownValue: speed ('sog') or course ('cog') of the own ship; fleet: only without a recording, then chooseOther makes a ship the own one while there is none
    */
   function create(deps) {
-    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, nav, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther } = deps;
+    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, ownValue, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther, fleet } = deps;
+    let { own, ownReports } = deps;
     const { standing, wholeSecond } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
     let mode = /** @type {'now' | 'period'} */ ('now'), from = /** @type {any[]} */ ([]), all = /** @type {string[]} */ ([]), last = '', built = false;
     let settled = '', rest = 0;   // what the whole table was last drawn for; the timer that brings the rows out of sight up to date
-    const sort = { now: { key: 'hull', down: false }, period: { key: 'hull', down: false } };
+    const sort = { now: { key: 'hull', down: false }, period: { key: 'hull', down: false }, ships: { key: 'name', down: false } };
+    /** No ship is the own one yet: all of the period are listed by name, those not heard now too. */
+    const noOwn = () => !!fleet && !own.length;
+    const order = () => sort[noOwn() ? 'ships' : mode], columns = () => noOwn() ? SHIPS : fleet ? COLUMNS[mode].filter(k => k !== 'destination' && (k !== 'hull' || dims('o'))) : COLUMNS[mode];
     // The whole period is worked out once, when it is first looked at; until all vessels are `done` the table has those found so far.
     let passes = { key: '', tracks: /** @type {any} */ (null), rows: /** @type {any[]} */ ([]), done: 0, all: 0 };
     const lines = /** @type {Map<string, HTMLTableRowElement>} */ (new Map());
@@ -141,18 +150,20 @@
     /** @param {number} t @param {string} [source] the AIS record to use; the one chosen on the page @returns {any[]} */
     function rows(t, source = $('aisSource').value) {
       const ms = queryMs(t), near = standing(ownSound(), ms, ownAge);
-      const value = (/** @type {string} */ k) => root.VDR.navSampleAt(nav, k, ms)?.value ?? null;
+      const mine = { sog: ownValue('sog', ms), cog: ownValue('cog', ms) };
       const heading = ownHdgAt(ms / 1000);
-      const here = near && ahead({ lat: near.lat, lon: near.lon, sog: value('sog'), cog: value('cog') }, ms - near.t), hull = here && hullsNow(ms), out = [];
+      // Without a recording the ships are taken where the map has them.
+      const here = near && (fleet ? { .../** @type {VDRShipPlace} */ (fleet.shipAt(own, ms)), ...mine } : ahead({ lat: near.lat, lon: near.lon, ...mine }, ms - near.t)), hull = here && hullsNow(ms), out = [], every = noOwn();
       for (const mmsi of all) {
+        if (fleet && !fleet.wanted(mmsi)) continue;
         const track = V.aisTrack(aisSources, mmsi, source);
         // A wrong position would pass for a close approach.
-        const at = track && V.targetAt(V.onWays(track), ms);
-        if (!at) continue;
-        const [, lat, lon, sog, cog] = at.row, more = ais.details?.[mmsi] || {}, type = shipType(more.type);
-        const place = here ? { hull: hull(mmsi, track, at.row), ...approach(here, ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, range: null, bearing: null, cpa: null, tcpa: null };
+        const at = track && (fleet ? fleet.shipAt(track, ms) : V.targetAt(V.onWays(track), ms));
+        if (!at && !every) continue;
+        const [, lat, lon, sog = null, cog = null] = at?.row || [], more = ais.details?.[mmsi] || {}, type = shipType(more.type);
+        const place = here && at ? { hull: hull(mmsi, track, at.row), ...approach(here, fleet ? { lat: at.lat, lon: at.lon, sog, cog } : ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, range: null, bearing: null, cpa: null, tcpa: null };
         out.push({ mmsi, name: names[mmsi] || '', sog, cog, ...place, side: sideOf(place.bearing, heading), type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '',
-          destination: destinationAt(more.destinations, ms), imo: more.imo ? String(more.imo) : '', age: at.age / 1000, faded: at.faded });
+          destination: destinationAt(more.destinations, ms), imo: more.imo ? String(more.imo) : '', age: at ? at.age / 1000 : null, faded: !at || at.faded });
       }
       return out;
     }
@@ -162,7 +173,7 @@
     function periodRows() {
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
-        const nearest = V.closest(V.plausible(own), ms => root.VDR.navSampleAt(nav, 'sog', ms)?.value ?? null, reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
+        const nearest = V.closest(V.plausible(own), ms => ownValue('sog', ms), reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
         // What was heard in this period: a correction of the clock puts other tracks in the place of these, and the work goes on even when nobody looks at the table.
         const heard = { ...aisSources }, todo = all, now = passes = { key, tracks: S.csv?.tracks, rows: /** @type {any[]} */ ([]), done: 0, all: todo.length };
         const go = () => {
@@ -175,36 +186,36 @@
         };
         go();
       }
-      return passes.rows.map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
+      return passes.rows.filter(({ mmsi }) => !fleet || fleet.wanted(mmsi)).map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
         return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, edge, broken, bearing, side: sideOf(bearing, ownHdgAt(t / 1000)), sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
     const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : r.edge ? ' · ' + tr(r.edge > 0 ? 'targets.closing' : 'targets.opening') : ''),
       name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), side: r => r.side ? tr('targets.side.' + r.side.part, { angle: r.side.angle }) : '—', bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
-      sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => Math.round(r.age) + ' s' });
+      sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => r.age == null ? '—' : Math.round(r.age) + ' s' });
     /** What the closest moment of a vessel rests on: positions that end or begin there, tracks that are not continuous, and the report left out that would have been nearer. @param {any} r */
     const reason = r => (r.edge ? '\n' + tr(r.edge > 0 ? 'targets.closingHint' : 'targets.openingHint') : '') + (!r.broken ? '' : '\n' + tr('targets.tracks', { count: r.broken.count }) + (r.broken.left ? '\n' + tr('targets.leftOut', { range: miles(r.broken.left.range), time: fmtClock(wholeSecond(r.broken.left.t / 1000)).slice(0, 8) }) : ''));
     function build() {
       built = true; lines.clear(); last = ''; settled = ''; shownWidths = ''; textWidths.clear();
       if (pen) pen.font = '700 13px ' + getComputedStyle(box).fontFamily;
-      wide = COLUMNS[mode].map(k => widthOf(tr('targets.col.' + k)) + 14);   // and the arrow of the sorted column
+      wide = columns().map(k => widthOf(tr('targets.col.' + k)) + 14);   // and the arrow of the sorted column
       const input = (/** @type {'cpa' | 'tcpa'} */ k, /** @type {number} */ step) => '<input type="number" id="limit_' + k + '" min="' + step + '" max="99" step="' + step + '" value="' + limits[k] + '" aria-label="' + esc(tr('targets.limit.' + k)) + '">';
       const choice = (/** @type {'now' | 'period'} */ m) => '<button type="button" data-mode="' + m + '" aria-pressed="' + (m === mode) + '">' + esc(tr('targets.' + m)) + '</button>';
-      box.innerHTML = '<div class="targets-bar"><span class="seg">' + choice('now') + choice('period') + '</span>' + (mode === 'period' ? '' : '<span class="sw close"></span><label>CPA ≤ ' + input('cpa', 0.1) + ' NM</label><label>TCPA ≤ ' + input('tcpa', 1) + ' ' + esc(tr('targets.minutes')) + '</label>') + '<span class="note" id="targetNote" role="status"></span></div>'
-        + '<div class="targets-scroll"><table class="targets" role="table"><thead role="rowgroup"><tr role="row">' + COLUMNS[mode].map(k => '<th scope="col" role="columnheader" data-k="' + k + '"><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody role="rowgroup"></tbody></table></div>';
+      box.innerHTML = '<div class="targets-bar">' + (noOwn() ? '' : '<span class="seg">' + choice('now') + choice('period') + '</span>') + (mode === 'period' || noOwn() ? '' : '<span class="sw close"></span><label>CPA ≤ ' + input('cpa', 0.1) + ' NM</label><label>TCPA ≤ ' + input('tcpa', 1) + ' ' + esc(tr('targets.minutes')) + '</label>') + '<span class="note" id="targetNote" role="status"></span></div>'
+        + '<div class="targets-scroll"><table class="targets' + (fleet ? ' ships' : '') + '" role="table"><thead role="rowgroup"><tr role="row">' + columns().map(k => '<th scope="col" role="columnheader" data-k="' + k + '"' + (WORDS.has(k) ? ' class="words"' : '') + '><button type="button">' + esc(tr('targets.col.' + k)) + '</button></th>').join('') + '</tr></thead><tbody role="rowgroup"></tbody></table></div>';
       for (const b of box.querySelectorAll('[data-mode]')) b.onclick = () => {
         mode = b.dataset.mode; build(); draw(tNow());
         box.querySelector('[data-mode="' + mode + '"]').focus({ preventScroll: true });
       };
-      if (mode === 'now') for (const k of /** @type {('cpa' | 'tcpa')[]} */ (['cpa', 'tcpa'])) $('limit_' + k).onchange = (/** @type {any} */ e) => {
+      if (mode === 'now' && !noOwn()) for (const k of /** @type {('cpa' | 'tcpa')[]} */ (['cpa', 'tcpa'])) $('limit_' + k).onchange = (/** @type {any} */ e) => {
         const v = +e.target.value;
         if (v > 0 && v <= 99) limits[k] = v; else e.target.value = limits[k];
         try { localStorage.setItem(LIMIT_KEY, JSON.stringify(limits)); } catch { /* kept for this page only */ }
         draw(tNow());
       };
       for (const th of box.querySelectorAll('th')) th.firstChild.onclick = () => {
-        const key = th.dataset.k; sort[mode] = { key, down: sort[mode].key === key && !sort[mode].down }; draw(tNow());
+        const key = th.dataset.k, by = order(); Object.assign(by, { key, down: by.key === key && !by.down }); draw(tNow());
       };
     }
     /** The rows in sight, with a few on either side: first and last. @param {any} body @returns {[number, number]} */
@@ -214,7 +225,13 @@
     }
     /** Everything, or only the rows in sight. */
     function draw(/** @type {number} */ t, whole = true) {
-      const by = sort[mode], columns = COLUMNS[mode], list = sorted(mode === 'now' ? rows(t) : periodRows(), by.key, by.down), body = box.querySelector('tbody'), page = box.ownerDocument, focus = page.activeElement, seen = new Set(list.map(r => r.mmsi));
+      const by = order(), shown = columns(), list = sorted(mode === 'now' ? rows(t) : periodRows(), by.key, by.down), body = box.querySelector('tbody'), page = box.ownerDocument, focus = page.activeElement, seen = new Set(list.map(r => r.mmsi));
+      if (fleet) {
+        // Those not heard now stand last. Among all the ships of a harbour the one chosen stands first.
+        if (noOwn()) list.sort((a, b) => Number(a.age === null) - Number(b.age === null));
+        const top = list.findIndex(r => r.mmsi === osel.value);
+        if (top > 0) list.unshift(...list.splice(top, 1));
+      }
       for (const [mmsi, line] of lines) if (!seen.has(mmsi)) { line.remove(); lines.delete(mmsi); }
       const [first, end] = whole || !lines.size ? [0, Infinity] : inSight(body);
       if (!first && end >= list.length) { clearTimeout(rest); rest = 0; }
@@ -226,7 +243,7 @@
         const write = !line || i >= first && i < end;
         if (!line) {
           line = document.createElement('tr'); line.dataset.mmsi = r.mmsi; line.setAttribute('role', 'row');
-          line.innerHTML = columns.map(k => '<td role="cell">' + (k === 'name' ? '<button type="button" class="linkbtn"></button>' : '') + '</td>').join('');
+          line.innerHTML = shown.map(k => '<td role="cell"' + (WORDS.has(k) ? ' class="words"' : '') + '>' + (k === 'name' ? '<button type="button" class="linkbtn"></button>' : '') + '</td>').join('');
           line.onclick = () => { chooseOther(r.mmsi); if (mode === 'period') seekReport(+line.dataset.at); draw(tNow()); };
           lines.set(r.mmsi, line);
         }
@@ -234,23 +251,23 @@
         else body.insertBefore(line, place);
         if (!write) return;
         if (mode === 'period') { line.dataset.at = r.at; line.title = fmtDT(r.at) + reason(r); }
-        columns.forEach((k, c) => { const at = /** @type {any} */ (line).cells[c], text = cell[k](r), node = k === 'name' ? at.firstChild : at; if (node.textContent !== text) { node.textContent = text; wide[c] = Math.max(wide[c], widthOf(text)); } });
+        shown.forEach((k, c) => { const at = /** @type {any} */ (line).cells[c], text = cell[k](r), node = k === 'name' ? at.firstChild : at; if (node.textContent !== text) { node.textContent = text; wide[c] = Math.max(wide[c], widthOf(text)); } });
         const chosen = osel.value === r.mmsi, button = /** @type {any} */ (line).cells[0].firstChild;
         line.className = [mode === 'now' && close(r, limits) && 'close', r.faded && 'stale', chosen && 'chosen'].filter(Boolean).join(' ');
-        button.setAttribute('aria-pressed', String(chosen)); button.title = tr(mode === 'now' ? 'targets.choose' : 'targets.go') + reason(r);
+        button.setAttribute('aria-pressed', String(chosen)); button.title = tr(noOwn() ? 'targets.chooseOwn' : mode === 'now' ? 'targets.choose' : 'targets.go') + reason(r);
       });
       const widths = wide.map(w => w + 16 + 'px').join(' ');
       if (widths !== shownWidths) { shownWidths = widths; box.querySelector('table').style.setProperty('--cols', widths); }
       // Moving a row in the table takes the focus away from its button.
       if (focus && focus !== page.activeElement && body.contains(focus)) /** @type {HTMLElement} */ (focus).focus({ preventScroll: true });
-      const note = mode === 'period' && passes.done < passes.all ? tr('targets.progress', { done: passes.done, count: passes.all }) : !list.length ? tr(mode === 'now' ? 'targets.none' : 'targets.nonePeriod') : list[0].range == null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
+      const note = mode === 'period' && passes.done < passes.all ? tr('targets.progress', { done: passes.done, count: passes.all }) : !list.length && !fleet ? tr(mode === 'now' ? 'targets.none' : 'targets.nonePeriod') : noOwn() && list.length ? tr('targets.pickOwn') : list[0]?.range === null ? tr('targets.noOwn') : tr('targets.count', { count: list.length });
       if ($('targetNote').textContent !== note) $('targetNote').textContent = note;
     }
     function tick(/** @type {number} */ t) {
       if (from[0] !== aisSources.vdr || from[1] !== aisSources.gatehouse) {
         from = [aisSources.vdr, aisSources.gatehouse]; last = '';
         all = [...new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])];
-        panel.hidden = !all.length;
+        panel.hidden = !all.length && !fleet;
       }
       if (panel.hidden || !panel.open) return;
       if (!built) build();
@@ -261,7 +278,15 @@
     panel.ontoggle = () => { last = ''; tick(tNow()); };
     // After a language change.
     const refreshLanguage = (/** @type {number} */ t) => { built = false; tick(t); };
-    return { rows, tick, refreshLanguage };
+    /** Another ship is the own one, or none. Only without a recording. @param {any[][]} track @param {{ t: number, lat: number, lon: number }[]} reports the same */
+    function ownChanged(track, reports) {
+      own = track; ownReports = reports; sound = null; built = false; passes = { key: '', tracks: null, rows: [], done: 0, all: 0 };
+      if (!own.length) mode = 'now';
+      box.closest?.('.tool-scroll')?.scrollTo?.(0, 0);   // a new list, from its first row and with the names in sight
+    }
+    /** Other ships are wanted in the table. */
+    const again = () => { last = ''; tick(tNow()); };
+    return { rows, tick, refreshLanguage, ownChanged, again };
   }
 
   const api = { create, velocity, ahead, approach, close, sorted, shipType, destinationAt, LIMITS };

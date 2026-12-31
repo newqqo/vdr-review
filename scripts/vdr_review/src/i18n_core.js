@@ -180,7 +180,7 @@ const rows=[
  ['media.clock','事故時間請用「時:分」或「時:分:秒」，例如 18:43 或 18:43:20（00:00～23:59）','Enter the incident time as hh:mm or hh:mm:ss, for example 18:43 or 18:43:20 (00:00 to 23:59)','事故時刻は「時:分」または「時:分:秒」で入力してください（例：18:43、18:43:20。00:00～23:59）','事故时间请用“时:分”或“时:分:秒”，例如 18:43 或 18:43:20（00:00～23:59）'],
  ['media.dateTime','事故日期或時間無效','Invalid incident date or time','事故の日付または時刻が無効です','事故日期或时间无效'],
  ['media.window','前後各最多120分鐘；更長範圍請直接設定起訖','Up to 120 minutes on each side; set start and end directly for a longer range','前後それぞれ最大120分です。より長い範囲は開始・終了時刻を直接設定してください','前后各最多120分钟；更长范围请直接设置起止'],
- ['media.outside','事故時間不在這份錄音範圍內，請確認日期與時區','Incident time is outside this recording; check the date and time zone','事故時刻が録音範囲外です。日付とタイムゾーンを確認してください','事故时间不在这份录音范围内，请确认日期与时区'],
+ ['media.outside','事故時間不在資料的時間範圍內，請確認日期與時區','Incident time is outside the time covered; check the date and time zone','事故時刻がデータの時間範囲外です。日付とタイムゾーンを確認してください','事故时间不在数据的时间范围内，请确认日期与时区'],
  ['media.aacUnavailable','此瀏覽器無法離線解碼 AAC，請改用新版 Chrome 或 Edge','This browser cannot decode AAC offline; use current Chrome or Edge','このブラウザーでは AAC をオフラインでデコードできません。最新版の Chrome または Edge を使用してください','此浏览器无法离线解码 AAC，请改用新版 Chrome 或 Edge'],
  ['media.aacDecode','此瀏覽器無法解碼 AAC：{name}。請改用新版 Chrome／Edge；不需安裝 Python','This browser cannot decode AAC: {name}. Use current Chrome/Edge; Python is not required','このブラウザーでは AAC をデコードできません：{name}。最新版の Chrome／Edge を使用してください。Python は不要です','此浏览器无法解码 AAC：{name}。请改用新版 Chrome／Edge；无需安装 Python'],
  ['media.aacMismatch','AAC 解碼長度或聲道與記錄不符：{name}','AAC decoded length or channel does not match the record: {name}','AAC のデコード長またはチャンネルが記録と一致しません：{name}','AAC 解码长度或声道与记录不符：{name}'],

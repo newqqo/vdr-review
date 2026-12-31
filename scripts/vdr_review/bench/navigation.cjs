@@ -114,7 +114,7 @@ module.exports.csv=async function csv(n,{epoch,measure,series,stamp,outputs,coun
     const j=i-i%2,t=new Date(epoch+500*j).toISOString();
     return [t,'SYN'+(j%34),1+j/1e7,1+j/2e7,3,7,8,'"Synthetic, '+(i%34)+'"'].join(',');
   }).join('\r\n');
-  const table=({zones,...table})=>table; // `zones` tells how the times were read, the rest is what was read
+  const table=({zones,ships,stations,...table})=>table; // `zones` tells how the times were read, and these rows hold no particulars and no stations
   const data=await measure('gatehouse',()=>AISCSV.parseCsvText(input,8));
   counts.csvRows=data.rows;
   require('node:assert/strict').equal(data.rows,Math.ceil(n/2));

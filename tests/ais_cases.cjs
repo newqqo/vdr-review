@@ -169,11 +169,11 @@ const cases = {
   },
   // The selected ship's track: two ships with one number are two lines, a wrong position none, whoever received them.
   otherLines() {
-    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), a = view.indexOf('  function drawOtherStatic() {'), code = view.slice(a, view.indexOf('\n  }\n', a) + 5);
+    const view = require('node:fs').readFileSync(SRC + '/view_map.js', 'utf8'), D = require(SRC + '/dsp.js'), a = view.indexOf('  function drawOtherStatic() {'), code = view.match(/^  const linesOf = .*$/m)[0] + '\n' + view.slice(a, view.indexOf('\n  }\n', a) + 5);
     const near = Array.from({ length: 20 }, (_, i) => [i * 30000 + 7000, 1, 2, 0, null, 0]), far = Array.from({ length: 100 }, (_, i) => [i * 6000, 1.2 - i / 20000, 2, 1.8, 180, 180]), wrong = far.map((r, i) => i === 50 ? [r[0], 5, 5, 2, 180, 180] : r);
     const run = (source, track) => {
       const lines = [], el = { value: 'x', checked: false }, poly = { setLatLngs() {}, unbindTooltip() {}, bindTooltip() {} }, sources = { vdr: {}, gatehouse: {} }; sources[source].x = track;
-      Function('othPoly', 'othTracks', 'osel', '$', 'esc', 'names', 'tr', 'aisSources', 'otherTrack', 'L', 'DSP', 'VDRVesselsView', 'here', code + 'drawOtherStatic();')(poly, { clearLayers() {} }, el, () => el, String, {}, String, sources, () => track,
+      Function('othPoly', 'othTracks', 'osel', '$', 'esc', 'names', 'tr', 'aisSources', 'otherTrack', 'L', 'DSP', 'VDRVesselsView', 'here', 'fleet', code + 'drawOtherStatic();')(poly, { clearLayers() {} }, el, () => el, String, {}, String, sources, () => track,
         { polyline: line => ({ bindTooltip() { return this; }, addTo() { lines.push(line.flat().length); } }) }, D, W, r => [r[1], r[2]]);
       return lines;
     };
