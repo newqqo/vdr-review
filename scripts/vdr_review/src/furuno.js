@@ -262,11 +262,25 @@ function channelsOf(section) {
   }
   return out;
 }
+/**
+ * Gives each input the name it goes by, `id`: MIC 1 is M1, VHF 1 is V1. The settings can hold a name twice, when whoever fitted the VDR left the one it
+ * came with: the later input then takes the next number no input has. Its label still says what the settings do, and where it is.
+ * @param {any[]} out
+ */
+function named(out) {
+  const letter = x => x.kind[0], taken = new Set(out.flatMap(x => (x.inputs || [x.number]).map(n => letter(x) + n))), given = new Set();
+  for (const x of out) {
+    x.id = letter(x) + x.number;
+    if (given.has(x.id)) { let n = 1; while (taken.has(letter(x) + n)) n++; taken.add(x.id = letter(x) + n); }
+    given.add(x.id);
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
 // 回傳每個輸入一筆：{id:'M1'|'V1', kind, number, input, position, category, member:'audio<n>', side:0|1, rate, cid}
 function parseConfig(section, path) {
   const bad = (key = 'furuno.config', params = {}) => { throw coreError(key, { path, ...params }); };
   if (!section) bad();
-  const out = [], used = new Set();
+  const out = [];
   for (const { attrs, params } of channelsOf(section)) {
     const cid = +attrs.id;
     if (!Number.isInteger(cid) || cid < 1 || cid > 16) bad();
@@ -281,15 +295,12 @@ function parseConfig(section, path) {
     inputs.forEach((input, side) => {
       const n = /^(MIC|VHF)\s*0*(\d{1,2})$/i.exec(input);
       if (!n || +n[2] < 1) bad('furuno.channelName', { input });
-      const kind = n[1].toUpperCase(), id = (kind === 'VHF' ? 'V' : 'M') + +n[2];
-      if (used.has(id)) bad('furuno.channelName', { input });
-      used.add(id);
-      out.push({ id, kind, number: +n[2], input, position: (positions[side] || '').trim(), category: (params['Equipment Category'] || '').trim(),
+      out.push({ id: '', kind: n[1].toUpperCase(), number: +n[2], input, position: (positions[side] || '').trim(), category: (params['Equipment Category'] || '').trim(),
         member: 'audio' + (cid - 1), side, rate: +rate[1], cid });
     });
   }
   if (!out.length) bad('furuno.noAudio');
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return named(out);
 }
 
 // 資料流清單用：設定中其他「有效且啟用」的輸入。船舶識別、系統、網路等類別不讀也不顯示。
@@ -914,7 +925,7 @@ function checkMd5(bytes, expected) {
 function parseSplitConfig(section, path) {
   const bad = (key = 'furuno.config', params = {}) => { throw coreError(key, { path, ...params }); };
   if (!section) bad();
-  const out = [], used = new Set();
+  const out = [];
   for (const { attrs, params } of channelsOf(section)) {
     const cid = +attrs.id;
     if (!Number.isInteger(cid) || cid < 1 || cid > 16) bad();
@@ -926,18 +937,16 @@ function parseSplitConfig(section, path) {
     const delay = (params['Delay Offset(ms)'] ?? '0').trim();
     if (delay !== '' && delay !== '0') bad('furuno.delay', { channel: cid, delay });
     const input = (params['Input Type'] || '').trim(), v = /^V\s*0*(\d{1,2})$/i.exec(input), m = /^M\s*0*(\d{1,2})\s*\/\s*M\s*0*(\d{1,2})$/i.exec(input);
-    let id, kind, inputs;
-    if (v && +v[1] >= 1) { id = 'V' + +v[1]; kind = 'VHF'; inputs = [+v[1]]; }
-    else if (m && +m[1] >= 1 && +m[2] === +m[1] + 1) { id = 'M' + +m[1]; kind = 'MIC'; inputs = [+m[1], +m[2]]; }
+    let kind, inputs;
+    if (v && +v[1] >= 1) { kind = 'VHF'; inputs = [+v[1]]; }
+    else if (m && +m[1] >= 1 && +m[2] === +m[1] + 1) { kind = 'MIC'; inputs = [+m[1], +m[2]]; }
     else bad('furuno.channelName', { input });
-    if (used.has(id)) bad('furuno.channelName', { input });
-    used.add(id);
     const positions = Object.keys(params).filter(k => /^MIC\b.*Position$/i.test(k)).sort().map(k => clean(params[k])).filter(Boolean);
-    out.push({ id, kind, number: inputs[0], inputs, input, position: kind === 'MIC' ? positions.join(' / ') : '', category: clean(params['Equipment Category']),
+    out.push({ id: '', kind, number: inputs[0], inputs, input, position: kind === 'MIC' ? positions.join(' / ') : '', category: clean(params['Equipment Category']),
       member: 'audio' + (cid - 1), side: null, rate: +rate[1], cid, mixed: inputs.length > 1 });
   }
   if (!out.length) bad('furuno.noAudio');
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return named(out);
 }
 function pngSize(b) {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

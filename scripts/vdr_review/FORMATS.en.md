@@ -10,7 +10,7 @@ Most formats are inferred from real exports, not from vendor format documentatio
 | --- | --- | --- |
 | JCY-1800/1850 (G.726) | A1 = MIC 1–3, A2 = MIC 4–6, A3 = MIC 7–9, C1 = VHF 1–3 (each channel mixes three inputs) | JRC installation guide |
 | JCY-1900 (AAC) | A1 = MIC 1–2, A2 = MIC 3–4, A3 = MIC 5–6, A4 = MIC 7–8, A5 = MIC 9–10, A6 = MIC 11–12, C1 = VHF 1–2, C2 = VHF 3–4 (each channel mixes two inputs) | Conversion notes in the manual of the JRC playback software (CYC-826) |
-| FURUNO | M = MIC, V = VHF; positions are the text entered in the settings | Settings in the recording |
+| FURUNO | M = MIC, V = VHF; positions are the text entered in the settings. If the settings give two inputs the same name, the later one takes the next unused number, and the brackets still show the name in the settings | Settings in the recording |
 | Other formats | The number in the files or the name in the settings file | See each section |
 
 Channel names and microphone positions describe the settings at installation or export, which may differ from those in force when the recording was made. Confirm the actual position by listening.
