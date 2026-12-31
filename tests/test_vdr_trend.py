@@ -181,6 +181,14 @@ def test_the_curves_are_saved_as_a_picture_as_they_are_on_the_page():
     assert r["painted"] == 2 and r["clicked"] == 300
 
 
+def test_the_distance_is_dashed_where_it_rests_on_a_course_over_the_ground():
+    r = case("distance")
+    assert r["headings"] == [["solid", [[0, 600]]]] and r["course"] == [["dashed", [[0, 600]]]]
+    # The pieces meet; from 400 to 450 s nothing is known.
+    assert r["both"] == [["solid", [[0, 199], [299, 399], [450, 499]]], ["dashed", [[199, 299], [499, 600]]]]
+    assert r["keys"] == [["plot.key.dist"], ["plot.key.dist", "plot.key.distCog"], ["plot.key.distCog"]]
+
+
 def test_going_astern_is_a_bar_at_the_foot_of_the_curve():
     r = case("astern")
     # The speed over ground has no sign. From 200 to 260 s and from 500 s on, on an axis of 800 pixels for ten minutes; a few seconds without a report part nothing.

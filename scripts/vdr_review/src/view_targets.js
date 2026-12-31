@@ -92,11 +92,11 @@
   const SHIPS = ['name', 'mmsi', 'sog', 'cog', 'age', 'type', 'callsign', 'imo'];
   /**
    * The "AIS targets" tab; tick(t) follows the playhead once a second while the tab is open, and to the moment where it stops.
-   * @param {VDRViewContext & { au: any, ais: any, ownValue: (key: string, ms: number) => number | null, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void, fleet?: VDRFleet }} deps
-   *   ownValue: speed ('sog') or course ('cog') of the own ship; fleet: only without a recording, then chooseOther makes a ship the own one while there is none
+   * @param {VDRViewContext & { au: any, ais: any, ownValue: (key: string, ms: number) => number | null, own: number[][], ownReports: any[], ownAge: number, ownHdgAt: (sec: number) => number | null, ownByCog?: (sec: number) => boolean, dims: (who: 'o' | 't') => Size | null, names: Record<string, string>, aisSources: any, osel: any, chooseOther: (mmsi: string) => void, fleet?: VDRFleet }} deps
+   *   ownValue: speed ('sog') or course ('cog') of the own ship; ownByCog: whether her heading is taken from her course; fleet: only without a recording, then chooseOther makes a ship the own one while there is none
    */
   function create(deps) {
-    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, ownValue, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther, fleet } = deps;
+    const { $, tr, esc, fmtClock, fmtDT, S, tz, queryMs, tNow, reviewStart, reviewEnd, seekReport, au, ais, ownValue, ownAge, ownHdgAt, ownByCog = () => false, dims, names, aisSources, osel, chooseOther, fleet } = deps;
     let { own, ownReports } = deps;
     const { standing, wholeSecond } = root.VDRViewUtil;
     const panel = $('targetDetails'), box = $('targetList'), limits = { ...LIMITS };
@@ -137,14 +137,15 @@
       return sound;
     }
     const sizeOf = (/** @type {string} */ mmsi) => ais.statics[mmsi] ? V.hullSize(ais.statics[mmsi]) : null;
-    /** Metres between the hulls at a time, read between two whole seconds as the curves are. @param {number} ms @returns {(mmsi: string, track: any[][], row: any[]) => number | null} */
+    /** Metres between the hulls at a time, read between two whole seconds as the curves are, and whether a course stands for a heading in it. @param {number} ms @returns {(mmsi: string, track: any[][], row: any[]) => { hull: number | null, byCog: boolean }} */
     function hullsNow(ms) {
       const mine = dims('o'), second = Math.floor(ms / 1000), part = ms / 1000 - second;
-      const sides = !mine ? [] : (part > 1e-5 ? [second, second + 1] : [second]).map(s => ({ at: s * 1000, place: V.placeAt(V.plausible(own), s * 1000), heading: ownHdgAt(s) }));
+      const sides = !mine ? [] : (part > 1e-5 ? [second, second + 1] : [second]).map(s => ({ at: s * 1000, place: V.placeAt(V.plausible(own), s * 1000), heading: ownHdgAt(s), byCog: ownByCog(s) }));
       return (mmsi, track, row) => {
         const size = sizeOf(mmsi), ways = V.ways(track), way = ways.length > 1 ? ways.find((/** @type {any[][]} */ w) => w.includes(row)) : ways[0];
         const gaps = size && way ? sides.map(s => V.hullsAt(s.place, s.heading, mine, way, size, s.at)) : [];
-        return gaps.length && gaps.every(g => g != null) ? gaps[0] + part * (gaps[gaps.length - 1] - gaps[0]) : null;
+        const [a, b] = [gaps[0], gaps[gaps.length - 1]];
+        return a && b ? { hull: a[0] + part * (b[0] - a[0]), byCog: a[1] || b[1] || sides.some(s => s.byCog) } : { hull: null, byCog: false };
       };
     }
     /** @param {number} t @param {string} [source] the AIS record to use; the one chosen on the page @returns {any[]} */
@@ -161,7 +162,7 @@
         const at = track && (fleet ? fleet.shipAt(track, ms) : V.targetAt(V.onWays(track), ms));
         if (!at && !every) continue;
         const [, lat, lon, sog = null, cog = null] = at?.row || [], more = ais.details?.[mmsi] || {}, type = shipType(more.type);
-        const place = here && at ? { hull: hull(mmsi, track, at.row), ...approach(here, fleet ? { lat: at.lat, lon: at.lon, sog, cog } : ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, range: null, bearing: null, cpa: null, tcpa: null };
+        const place = here && at ? { ...hull(mmsi, track, at.row), ...approach(here, fleet ? { lat: at.lat, lon: at.lon, sog, cog } : ahead({ lat, lon, sog, cog }, at.age)) } : { hull: null, byCog: false, range: null, bearing: null, cpa: null, tcpa: null };
         out.push({ mmsi, name: names[mmsi] || '', sog, cog, ...place, side: sideOf(place.bearing, heading), type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '',
           destination: destinationAt(more.destinations, ms), imo: more.imo ? String(more.imo) : '', age: at ? at.age / 1000 : null, faded: !at || at.faded });
       }
@@ -173,7 +174,7 @@
     function periodRows() {
       const key = period(), source = $('aisSource').value, size = dims('o');
       if (passes.key !== key || passes.tracks !== S.csv?.tracks) {
-        const nearest = V.closest(V.plausible(own), ms => ownValue('sog', ms), reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000) });
+        const nearest = V.closest(V.plausible(own), ms => ownValue('sog', ms), reviewStart(), reviewEnd(), size && { size, heading: ms => ownHdgAt(ms / 1000), byCog: ms => ownByCog(ms / 1000) });
         // What was heard in this period: a correction of the clock puts other tracks in the place of these, and the work goes on even when nobody looks at the table.
         const heard = { ...aisSources }, todo = all, now = passes = { key, tracks: S.csv?.tracks, rows: /** @type {any[]} */ ([]), done: 0, all: todo.length };
         const go = () => {
@@ -186,12 +187,12 @@
         };
         go();
       }
-      return passes.rows.filter(({ mmsi }) => !fleet || fleet.wanted(mmsi)).map(({ mmsi, t, range, bearing, row, hull, gap, edge, broken }) => {
+      return passes.rows.filter(({ mmsi }) => !fleet || fleet.wanted(mmsi)).map(({ mmsi, t, range, bearing, row, hull, byCog, gap, edge, broken }) => {
         const type = shipType(ais.details?.[mmsi]?.type);
-        return { mmsi, name: names[mmsi] || '', range, hull, at: t, gap, edge, broken, bearing, side: sideOf(bearing, ownHdgAt(t / 1000)), sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
+        return { mmsi, name: names[mmsi] || '', range, hull, byCog, at: t, gap, edge, broken, bearing, side: sideOf(bearing, ownHdgAt(t / 1000)), sog: row[3], cog: row[4], type: type ? tr('targets.ship.' + type) : '', callsign: ais.statics[mmsi]?.callsign || '' };
       });
     }
-    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : r.edge ? ' · ' + tr(r.edge > 0 ? 'targets.closing' : 'targets.opening') : ''),
+    const cell = /** @type {Record<string, (r: any) => string>} */ ({ hull: r => r.byCog ? tr('targets.byCog', { distance: num(r.hull, 0) }) : num(r.hull, 0), at: r => fmtClock(wholeSecond(r.at / 1000)).slice(0, 8) + (r.gap ? ' · ' + tr('targets.apart', { seconds: Math.round(r.gap / 1000) }) : r.edge ? ' · ' + tr(r.edge > 0 ? 'targets.closing' : 'targets.opening') : ''),
       name: r => (r.name || tr('unknownVessel')) + (r.broken ? ' · ' + tr('notContinuous') : ''), mmsi: r => r.mmsi, range: r => miles(r.range), side: r => r.side ? tr('targets.side.' + r.side.part, { angle: r.side.angle }) : '—', bearing: r => deg(r.bearing), cpa: r => miles(r.cpa), tcpa: r => clock(r.tcpa),
       sog: r => num(r.sog), cog: r => deg(r.cog), type: r => r.type || '—', callsign: r => r.callsign || '—', destination: r => r.destination || '—', imo: r => r.imo || '—', age: r => r.age == null ? '—' : Math.round(r.age) + ' s' });
     /** What the closest moment of a vessel rests on: positions that end or begin there, tracks that are not continuous, and the report left out that would have been nearer. @param {any} r */

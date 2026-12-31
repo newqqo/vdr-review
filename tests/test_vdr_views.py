@@ -88,8 +88,8 @@ def test_helpers_and_vessel_rules_are_page_globals_in_the_browser():
     code += "console.log(JSON.stringify([Object.keys(box.VDRViewUtil).sort(),Object.keys(box.VDRVesselsView).sort()]));"
     util, vessels = run_node(code)
     assert util == ["FRESH", "HOLD", "ONE_REPORT", "PAGE_ROWS", "UNDER_WAY", "ago", "apart", "bearing", "byInput", "byKey", "chartText", "clockTime", "dateTime", "difference", "download", "duration", "esc", "grouped", "helm", "instrument", "keepFocus", "lastAtOrBefore", "lastT", "lasting", "pad", "pageControls", "pageStart", "paired", "patch", "prcKey", "queryMs", "rpmKey", "saveTable", "signed", "sizeText", "sourceNames", "spacePlays", "standing", "steadyGap", "steadyHeight", "telegraphKey", "toClipboard", "toSide", "twoRudders", "upTo", "watchSpace", "wholeSecond", "written"]
-    assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "between", "closest",
-                       "create", "heardIn", "hullSize", "hullsAt", "middleHeading", "nearestPass", "onWays", "ownTrack", "placeAt", "plausible", "pointing", "pointingAt", "reachable", "targetAt", "ways", "whereAt", "windowTrack"]
+    assert vessels == ["AIS_MODES", "MILE", "STATION_FADE_MS", "STATION_HIDE_MS", "TARGET_FADE_MS", "TARGET_HIDE_MS", "aisTrack", "along", "between", "byCog", "closest",
+                       "create", "heardIn", "hullSize", "hullsAt", "middleHeading", "nearestPass", "onWays", "ownTrack", "placeAt", "plausible", "pointing", "pointingAt", "reachable", "sides", "targetAt", "ways", "whereAt", "windowTrack"]
 
 
 def test_every_view_module_is_built_before_app_and_checked_for_types():

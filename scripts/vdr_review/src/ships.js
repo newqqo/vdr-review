@@ -26,8 +26,8 @@
     if (!way) return null;
     const a = way[i], b = way[i + 1], age = ms - a[0], between = age > 0 && !!b && b[0] - a[0] <= JOIN_MS;
     if (!between && age > V.TARGET_HIDE_MS) return null;
-    const [, lat, lon] = between ? V.between(a, b, ms) : a;
-    return { row: a, age, faded: !between && age > V.TARGET_FADE_MS, lat, lon, heading: between ? V.pointingAt(a, b, ms) : V.pointing(a), between };
+    const [, lat, lon] = between ? V.between(a, b, ms) : a, next = between ? b : null;
+    return { row: a, age, faded: !between && age > V.TARGET_FADE_MS, lat, lon, heading: V.pointingAt(a, next, ms), hull: V.pointingAt(a, next, ms, V.along), byCog: V.byCog(a, next, ms), between };
   }
   /** A track in the pieces over which the place of the ship is known. @param {any[][]} way @returns {any[][][]} */
   function pieces(way) {
@@ -106,17 +106,17 @@
     const sizeOf = (/** @type {string} */ m) => ais.statics[m] ? V.hullSize(ais.statics[m]) : null;
     const ownPlace = (/** @type {number} */ ms) => own.length ? shipAt(own, ms) : null;
     const ownValue = (/** @type {string} */ key, /** @type {number} */ ms) => ownPlace(ms)?.row[key === 'sog' ? 3 : 4] ?? null;
-    const ownHdgAt = (/** @type {number} */ sec) => ownPlace(sec * 1000)?.heading ?? null;
+    const ownHdgAt = (/** @type {number} */ sec) => ownPlace(sec * 1000)?.hull ?? null, ownByCog = (/** @type {number} */ sec) => !!ownPlace(sec * 1000)?.byCog;
     const otherTrack = () => heard[osel.value] || null;
     /** Both ships at a moment, as the map asks for them: time, place and heading of the own one, and the other one. */
     const hAt = (/** @type {number} */ t) => {
       const ms = U.queryMs(t), mine = ownPlace(ms), track = otherTrack(), other = track && shipAt(track, ms);
-      return mine || other ? [t, mine?.lat ?? null, mine?.lon ?? null, mine?.heading ?? null, null, other && [other.lat, other.lon, other.heading, other.faded]] : null;
+      return mine || other ? [t, mine?.lat ?? null, mine?.lon ?? null, mine?.hull ?? null, null, other && [other.lat, other.lon, other.hull, other.faded, other.byCog, other.heading]] : null;
     };
     /** Where the own ship was in the last quarter of an hour, second by second, where that is known. */
     const samples = () => {
       const out = [], end = Math.floor(tNow());
-      for (let t = Math.max(Math.ceil(W0 / 1000), end - 900); t <= end; t++) { const at = ownPlace(t * 1000); if (at && (at.between || !at.age)) out.push([t, at.lat, at.lon, at.heading]); }
+      for (let t = Math.max(Math.ceil(W0 / 1000), end - 900); t <= end; t++) { const at = ownPlace(t * 1000); if (at && (at.between || !at.age)) out.push([t, at.lat, at.lon, at.hull, null, null, at.byCog]); }
       return out;
     };
     let asked = '';
@@ -141,10 +141,10 @@
       if (osel.value === m) return;
       osel.value = m; mapView.drawOtherStatic(); show();
     }
-    const mapView = VDRMapView.create({ ...view, ownM: null, own, ownAt: (/** @type {number} */ ms) => { const at = ownPlace(ms); return at && [at.lat, at.lon, at.row, at.faded]; }, ownMid: mid, ownHdgAt,
+    const mapView = VDRMapView.create({ ...view, ownM: null, own, ownAt: (/** @type {number} */ ms) => { const at = ownPlace(ms); return at && [at.lat, at.lon, at.row, at.faded, at.heading, at.byCog]; }, ownMid: mid, ownHdgAt,
       ownMotion: (/** @type {number} */ sec) => { const ms = U.queryMs(sec); return { sog: ownValue('sog', ms), cog: ownValue('cog', ms) }; },
       osel, names, aisSources, stations, otherTrack, dims: (/** @type {string} */ who) => (who === 'o' ? ownM && sizeOf(ownM) : osel.value && sizeOf(osel.value)) || null, samples, hAt, chooseOther: choose, fleet });
-    const targets = VDRTargets.create({ ...view, au, ais, ownValue, own, ownReports: [], ownAge: JOIN_MS, ownHdgAt, dims: (/** @type {'o' | 't'} */ who) => sizeOf(who === 'o' ? ownM : osel.value), names, aisSources, osel, chooseOther: choose, fleet });
+    const targets = VDRTargets.create({ ...view, au, ais, ownValue, own, ownReports: [], ownAge: JOIN_MS, ownHdgAt, ownByCog, dims: (/** @type {'o' | 't'} */ who) => sizeOf(who === 'o' ? ownM : osel.value), names, aisSources, osel, chooseOther: choose, fleet });
     /** @param {string} m '' for none */
     function setOwn(m) {
       if (m) $('findShip').value = asked = '';   // what was typed was for her: none of the others would be listed

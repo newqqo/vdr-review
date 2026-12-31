@@ -58,6 +58,13 @@ const CASES = {
     P.ground(g, { x: 300, y: 200 }, [{ x: -10, y: 0, w: 256, h: 256, image: 'one' }, { x: 246, y: 0, w: 256, h: 256, image: null }]);
     return { painted: g.log.map(e => [e.kind, e.over, e.image || e.ink, e.line]), after: g.globalCompositeOperation };
   },
+  // Whether the picture holds a hull estimated from the course, which it then says: any dashed one in view, also of the last ten minutes.
+  estimated() {
+    const code = read('view_map.js').match(/^ *const dashed = .*;$/m)[0] + 'return dashed;', hull = (dashArray, seen = true) => ({ options: { dashArray }, seen }), D = '5 4';
+    const run = ({ own = hull(null), other = hull(null), before = [], ships = [], on = true }) => Function('ownPoly', 'othPoly', 'ghosts', 'map', 'targets', 'targetMarks', 'inView', code)(own, other, { getLayers: () => before }, { hasLayer: () => on }, {}, new Map(ships.map((e, i) => [i, e])), p => p.seen);
+    return { yes: [{ own: hull(D) }, { other: hull(D) }, { before: [hull(), hull(D)] }, { ships: [{ shown: true }, { shown: true, hull: hull(D) }] }].map(run),
+      no: [{ before: [hull()], ships: [{ shown: true, hull: hull(null) }] }, { own: hull(D, false), before: [hull(D, false)] }, { ships: [{ shown: false, hull: hull(D) }] }, { ships: [{ shown: true, hull: hull(D) }], on: false }].map(run) };
+  },
   // The legend: a line or a sign, wrapped at the width of the picture, twice as large on a picture twice as sharp.
   legend() {
     const g = surface(), sign = (x, y) => g.fillText('SIGN', x, y), out = [];

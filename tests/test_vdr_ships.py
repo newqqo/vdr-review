@@ -47,6 +47,36 @@ def test_files_are_put_together_and_follow_the_zone_of_the_page():
     assert r["moved"] == [2, -3600, -3590, [-3600, -3590], [-3599, -3598]] and r["own"] is True
 
 
+def test_the_order_of_files_and_rows_does_not_matter_and_contradictions_are_counted():
+    r = case("anyOrder")
+    first = r["first"]
+    # What one copy of a report lacks comes from the other. Two that contradict each other are always settled the same way.
+    assert first["track"] == [[0, 1, 2, 8, 90, 91], [20, 1.002, 2, 8.04, 90, 91], [40, 1.004, 2, 12, 270, 91], [60, 1.006, 2, 8, 90, 92]]
+    # What she said last counts; a size of which one side is missing is none.
+    assert first["names"] == {"200000101": "SYN A"} and first["rows"] == 4
+    assert first["ships"] == {"200000101": {"A": 60, "B": 20, "C": 8, "D": 8}, "200000102": {"A": 0, "B": 50, "C": 0, "D": 10}}
+    # Another speed and course at 40 s, another heading at 60 s. The two names of 70 s are past: she gave one name later.
+    assert first["conflicts"] == 2 and r["alone"] == [0, 0]
+    assert r["same"] == [True] * 5 and r["kept"], "in any order, in one file or two, and each file twice"
+
+
+def test_the_copies_of_an_aircraft_fill_each_other_in_and_a_long_range_message_is_no_copy():
+    r = case("otherKinds")
+    # One result in any order. At 10 s the speeds differ, which counts.
+    assert r["air"] == [[{"111200101": [[0, 1, 2, None, 120, 45], [10, 1.001, 2, None, 121, 46]]}, 1]]
+    # Whole knots and degrees are no contradiction, and beside another report the long-range one is left out.
+    assert r["long"] == [[[[0, 1, 2, 10.4, 90.4, 91], [60, 1, 2.003, 10.4, 90.4, 91]], 0]]
+
+
+def test_a_hull_lies_along_the_course_only_from_five_knots_on():
+    # The way the symbol points, the way the hull lies, and whether that is a course over the ground.
+    r = case("hull")
+    assert r["said"] == [80, 80, False] and r["fast"] == r["last"] == [90, 90, True]
+    assert r["slow"] == r["unknown"] == [90, None, False]
+    assert r["one"] == [85, 85, True], "halfway from a heading to a course"
+    assert r["slowing"] == [[90, 90, True], [90, None, False]]
+
+
 def test_the_ships_of_a_period_keep_the_report_on_either_side_of_it():
     seen, others = case("heard")
     assert seen == {"200000101": [1190, 1810], "200000104": [1500, 1520]} and others == ["200000104"]

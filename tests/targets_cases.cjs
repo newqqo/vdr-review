@@ -243,7 +243,7 @@ const cases = {
     const own = each(1, 600, s => spot(s, s * 2 - 600, 0)), other = each(10, 600, s => spot(s, 0, 300, 0, null, 0)), run = heading => page(own, other, { heading }).table;
     return { known: run(() => 0), swing: run(s => s > 310 && s < 350 ? 90 : 0), missing: run(s => s > 310 && s < 350 ? null : 0), before: run(s => s < 60 ? null : 0) };
   },
-  /** Five minutes without a report at one place: she lay there, unless she reported a speed. A course without a speed points the ship in the table as in the model. */
+  /** Five minutes without a report at one place: she lay there, unless she reported a speed. A course without a speed does not say how her hull lies, in the table as in the model. */
   silent() {
     const place = sog => W.placeAt([spot(0, 0, 0, sog, 0, 0), spot(300, 0, 0, sog, 0, 0)], 150000) !== null, own = each(1, 600, s => spot(s, s * 5 - 1500, 0));
     return { place: [0, 0.4, null, 0.5, 8].map(place), course: page(own, each(10, 600, s => spot(s, 0, 300, null, 90, null))) };
@@ -316,12 +316,36 @@ const cases = {
     const lat = 24, east = nm => nm / 60 / Math.cos(lat * Math.PI / 180), north = nm => nm / 60, own = [], mine = { A: 180, B: 20, C: 15, D: 15 }, size = { A: 100, B: 50, C: 10, D: 10 };
     for (let s = 0; s <= 1200; s++) own.push([s * 1000, lat + north(12 * s / 3600), 121]);
     const berth = (heading, x = 0.1) => [0, 180, 360, 540].map(s => [s * 1000, lat + north(1), 121 + east(x), 0, null, heading]);
-    const run = (track, theirs = size, hull = { size: mine, heading: () => 0 }) => { const r = W.closest(own, () => 12, 0, 1200000, hull)(track, theirs); return { t: r.t, hull: r.hull == null ? null : +r.hull.toFixed(1), metres: Math.round(r.range * 1852) }; };
+    const run = (track, theirs = size, hull = { size: mine, heading: () => 0 }) => { const r = W.closest(own, () => 12, 0, 1200000, hull)(track, theirs); return { t: r.t, hull: r.hull == null ? null : +r.hull.toFixed(1), byCog: r.byCog, metres: Math.round(r.range * 1852) }; };
     return { bow: run(berth(270)), away: run(berth(90)), noHeading: run(berth(null)), noSize: run(berth(270), null), noOwn: run(berth(270), size, null), silent: run(berth(270), size, { size: mine, heading: () => null }),
       far: run(berth(270, 1.2)), through: run(berth(270, 0.05)),
-      // Without a heading the course serves, but only for a ship that is moving.
-      course: run([[290000, lat + north(1), 121 + east(0.1), 0.6, 270, null], [310000, lat + north(1), 121 + east(0.1), 0.6, 270, null]]),
+      // Without a heading the course serves from 5 knots on.
+      course: [5, 4.9, null].map(sog => run([290000, 310000].map(t => [t, lat + north(1), 121 + east(0.1), sog, 270, null]))),
       order: T.sorted([['1', 30, 0.2], ['2', null, 0.01], ['3', null, 0.5], ['4', 0, 0.3]].map(([mmsi, hull, range]) => ({ mmsi, hull, range })), 'hull', false).map(r => r.mmsi).join('') };
+  },
+  /** A ship that sends no heading passes: every place that names the distance between the hulls says where it rests on her course over the ground. */
+  noHeading() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), passing = (sog, hdg = null) => each(10, 600, s => spot(s, (300 - s) * 3, 300, typeof sog === 'function' ? sog(s) : sog, 180, hdg));
+    const say = (...how) => {
+      const track = passing(...how), p = page(own, track), t = tab(own, { 2: track }, { statics: { 2: SMALL }, size: LARGE }), cell = () => t.lines.at(-1).cells[1], said = () => cell().firstChild.textContent + cell().textContent;
+      t.tick(300); const now = said(), [row] = t.rows(300); t.period.onclick();
+      const known = p.samples().filter(r => r[4] != null), at = p.hAt(300.5);
+      return { model: p.model, now, period: said(), row: [row.hull && Math.round(row.hull), row.byCog], at: [at[4] && Math.round(at[4]), at[6]], known: known.length, byCog: known.filter(r => r[5][4]).length, marker: at[5]?.[5] ?? null };
+    };
+    return { heading: say(6, 180), course: say(6), slow: say(4), unknown: say(null), slowing: say(s => s <= 300 ? 6 : 3), lying: page(own, each(10, 600, s => spot(s, 0, 300, 0.3, 90, null))).model };
+  },
+  /** The size of a ship whose antenna is at the very stern: the zero is written and counts. A field that is empty is not a zero. */
+  zeroSide() {
+    const own = each(1, 600, s => spot(s, s * 5 - 1500, 0)), other = each(10, 600, s => spot(s, 0, 300, 6, 0, 0)), nodes = {}, $ = id => nodes[id] ||= { value: '', checked: false, options: [], set innerHTML(v) { this.options = [...v.matchAll(/<option value="(\d*)"/g)].map(m => ({ value: m[1] })); } };
+    let said = ''; const read = who => ['A', 'B', 'C', 'D'].map(k => $(who + k).value).join(), statics = { 2: { A: 60, B: 0, C: 8, D: 8 }, 3: { A: 0, B: 0, C: 0, D: 0 }, 4: { A: 0, B: 80, C: 0, D: 16 }, 5: { A: 60, B: 20, C: 0, D: 16 } };
+    $('aisSource').value = 'vdr-first';
+    const v = W.create({ $, tr: (key, p) => key + ' ' + (p?.distance ?? ''), esc: x => x, rawText: (_, t) => { said = t; }, fmtClock: String, S: {}, T0: 0, DUR: 600, ais: { positions: { 2: other, 3: other, 4: other, 5: other }, statics }, ownM: '1', ownSt: LARGE, own, ownHdgAt: () => 0, reviewStart: () => 0, reviewEnd: () => 600000, timeAt: place => place, afterModel() {} });
+    const model = () => { v.recalc(); return said.match(/modelClosest (\S*)/)?.[1] ?? null; }, choose = m => { v.choose(m); v.otherChanged(); return [read('t'), model()]; }, sizes = ['2', '3', '4'].map(choose);
+    choose('2'); $('tB').value = ''; const emptied = model(); $('tB').value = '0'; const typed = model();
+    // Sizes that a case of an older version has put back, and the AIS file with the ship's own report comes afterwards.
+    const later = kept => { v.choose('5'); kept.forEach((x, i) => { $('t' + 'ABCD'[i]).value = x; }); v.otherChanged(true); return [read('t'), model()]; }, put = [[60, 20, '', 16], [60, '', 0, 16], ['', '', '', '']].map(later);
+    $('oD').value = '';
+    return { sizes, emptied, typed, put, ownEmptied: model() };
   },
   /** A heading that stops shortly before the closest moment: the hulls are compared only where no nearer moment lacks one. */
   headings() {
@@ -363,7 +387,8 @@ const cases = {
     // Part B of the static data of a craft that belongs to a ship (98...) names the ship where others send their size.
     const part = mmsi => bits(24, 6) + '00' + bits(mmsi, 30) + '01' + bits(37, 8) + bits(0, 42) + text('SYN04', 7) + bits(200000103, 30) + bits(0, 6);
     const { statics } = V.decodeAis([...sentences(part(982000001), 0), ...sentences(part(200000104), 1)]);
-    return { sizes: [size(100, 20, 10, 10), size(0, 120, 10, 10), size(0, 120, 0, 20), size(0, 0, 10, 10), size(NaN, 20, 10, 10), size(-1, 20, 10, 10)],
+    return { sizes: [size(100, 20, 10, 10), size(0, 120, 10, 10), size(0, 120, 0, 20), size(0, 0, 10, 10), size(NaN, 20, 10, 10), size(-1, 20, 10, 10), size(100, null, 10, 10), size(100, '', 10, 10), size(100, undefined, 10, 10), size(100, 0, 10, 10)],
+      along: [[5, 90, 80], [5, 90, null], [4.9, 90, 80], [4.9, 90, null], [null, 90, null], [5, null, null]].map(([sog, cog, hdg]) => W.along([0, 0, 0, sog, cog, hdg])),
       pointing: [row(5, 90, 80), row(5, 90, null), row(0.4, 90, 80), row(0.4, 90, null), row(null, 90, null), row(5, null, null)],
       craft: statics[982000001], other: Object.keys(statics[200000104]).sort(),
       lon: [[179.9, -179.95], [-179.95, 179.9], [10, 20], [-90, 90], [120.5, 120.25]].map(([lon, ref]) => +D.lonNear(lon, ref).toFixed(6)) };

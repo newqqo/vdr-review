@@ -337,7 +337,7 @@ function aisReport() {
   const csv = S.csv, failed = S.csvFailed, files = S.csvNames.length;
   const span = (a, b) => tr('csvSpan', { start: a.slice(0, 16), end: b.slice(a.slice(0, 10) === b.slice(0, 10) ? 11 : 0, 16) });
   S.csvReport = () => [csv ? esc('✓ ' + tr('csvSummary', { files, rows: csv.rows, ships: Object.keys(csv.tracks).length }) + span(fmtDT(csv.first), fmtDT(csv.last))
-    + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
+    + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.conflicts ? tr('csvConflicts', { count: csv.conflicts }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
   html('csvsum', S.csvReport);
   start.ships(csv ? [csv.first, csv.last] : null);
 }
@@ -742,7 +742,9 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   // 事件標記與設定（存瀏覽器；也隨編輯檔匯出）
   const radarClock = $('radarClock');
   // A size that cannot be one is left out: it must never stand in the way of saving the transcript.
-  const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = +$(who + k).value; return v > 0 && v <= 10000 ? v : null; });
+  const sizes = who => ['A', 'B', 'C', 'D'].map(k => { const v = $(who + k).value; return v !== '' && +v >= 0 && +v <= 10000 ? +v : null; });
+  // Up to 1.77 a side of 0 was saved as nothing: where AIS says 0 it is that.
+  const putSizes = (who, saved, said) => VDRVesselsView.sides(saved, said).forEach((v, i) => { $(who + 'ABCD'[i]).value = v ?? ''; });
   const extra = {
     notes: notes.from,
     get: () => ({ radar_clock: radarClock.value, events: notes.text(), note_duration_ms: W1 - W0, other: osel.value, ais_source: $('aisSource').value, fixed: $('fixed').checked, time_offset_s: clock.offset(), time_offset_basis: clock.basis(),
@@ -757,8 +759,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
       refreshCandidates(x.other);
       otherChanged();
       if (x.fixed != null) $('fixed').checked = x.fixed;
-      if (x.own_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('o' + k).value = x.own_dims[i] ?? ''; });
-      if (x.other_dims) ['A', 'B', 'C', 'D'].forEach((k, i) => { $('t' + k).value = x.other_dims[i] ?? ''; });
+      if (x.own_dims) putSizes('o', x.own_dims, ownSt);
+      if (x.other_dims) putSizes('t', x.other_dims, ais.statics[osel.value]);
       notes.read(); recalc(); renderDataStatus(); renderSeq();
     },
   };
@@ -876,7 +878,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
     const f = (k, n) => { const r = near(t, k); return n + ' ' + (r ? r[0].toFixed(1) + (r[1] ? tr('navOffset', { seconds: (r[1] > 0 ? '+' : '') + r[1] }) : '') : '—'); };
     $('vsog').textContent = VDR.goesAstern(nav, queryMs(t)) ? tr('now.astern', { value: f('sog', 'SOG') }) : f('sog', 'SOG'); $('vstw').textContent = f('stw', 'STW'); $('vhdg').textContent = f('hdg', 'HDG');
     $('dist').classList.toggle('none', s?.[4] == null);
-    rawText('dist', tr('hullDistance', { distance: s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—' }));
+    const distance = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : '—';
+    rawText('dist', tr('hullDistance', { distance: s?.[4] != null && s[6] ? tr('hullByCog', { distance }) : distance }));
   }
   // ---- 雷達與 ECDIS 畫面（view_radar.js）----
   const radar = VDRRadarView.create({ ...view, au, htmlBindings, framesByMember: VDRSources.framesByMember, warmDisplay, hlvDecode, sha256 });

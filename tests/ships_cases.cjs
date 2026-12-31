@@ -50,6 +50,29 @@ const cases = {
     const say = c => [c.rows, (c.first - hour - T) / 1000, (c.last - hour - T) / 1000, seconds(c.tracks[ONE]).map(r => r[0] + 8 * 3600), seconds(c.stations.base[2000001]?.track || []).map(r => r[0] + 8 * 3600)];
     return { both: say(both), about: { ...both.ships[ONE] }, moved: say(G.moved(both, -1)), kept: say(both), own: G.moved(named, 5) === named };
   },
+  /** Files that have the same reports, not all of them alike: whichever comes first, one row or one file, the tracks and the particulars are the same, and what contradicts is counted once. */
+  anyOrder() {
+    const own = (s, more) => row(s, ONE, 1, { lat: 1 + s / 1e4, lon: 2, sog: 8, cog: 90, hdg: 91, ...more }), about = (s, name, ...size) => row(s, ONE, 5, { name, size });
+    // Each has what the other lacks; written differently; another speed and course; a third and a fourth copy; another name in one second; and a size sent later.
+    const a = [own(0, { hdg: '' }), own(20, { sog: 8.04 }), own(40, { sog: 12, cog: 270 }), own(60, { sog: '', cog: '' }), about(70, 'SYN A', 100, 20, 10, 10), about(100, 'SYN A', 60, 20, 8, 8), row(30, TWO, 5, { size: [50, '', 5, 5] })],
+      b = [own(0, { sog: '', cog: '' }), own(20), own(40), own(60, { hdg: '' }), own(60, { hdg: 92 }), about(70, 'SYN B', 100, 20, 10, 10), about(80, '', 90, 20, 10, 10), row(31, TWO, 5, { size: [0, 50, 0, 10] })];
+    const say = c => ({ track: seconds(c.tracks[ONE]), names: { ...c.names }, ships: { ...c.ships }, rows: c.rows, conflicts: c.conflicts }), merge = (...files) => say(G.merge(files.map(rows => read(...rows))));
+    const first = merge(a, b), back = list => [...list].reverse(), before = read(...a), kept = JSON.stringify(before.tracks); G.merge([before, read(...b)]);
+    return { first, same: [merge(b, a), merge(back(b), back(a)), merge([...a, ...b]), merge(back([...a, ...b])), merge(a, b, a, b)].map(c => JSON.stringify(c) === JSON.stringify(first)), alone: [merge(a).conflicts, merge(b).conflicts], kept: JSON.stringify(before.tracks) === kept };
+  },
+  /** An aircraft of which one file lacks speed and course, and contradicts the other once; a long-range message at the second and place of another report. */
+  otherKinds() {
+    const air = (s, more) => row(s, 111200101, 9, { lat: 1 + s / 1e4, lon: 2, ...more }), orders = list => list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [x, ...rest]));
+    const a = [air(0, { sog: 120, cog: 45 }), air(10, { sog: 121, cog: 46 })], b = [air(0), air(10, { sog: 90, cog: 46 })], say = (...files) => { const c = G.merge(files.map(rows => read(...rows))); return JSON.stringify([all(c.stations.sar, s => seconds(s.track)), c.conflicts]); };
+    const near = [row(0, ONE, 1, { lat: 1, lon: 2, sog: 10.4, cog: 90.4, hdg: 91 }), row(0, ONE, 27, { lat: 1, lon: 2, sog: 10, cog: 90 }), row(60, ONE, 1, { lat: 1, lon: 2.003, sog: 10.4, cog: 90.4, hdg: 91 })];
+    const ways = list => [...new Set(list)].map(x => JSON.parse(x));
+    return { air: ways([say(a, b), say(b, a), say([...a, ...b]), say([...b, ...a])]), long: ways(orders(near).map(rows => { const r = read(...rows); return JSON.stringify([seconds(r.tracks[ONE]), r.conflicts.size]); })) };
+  },
+  /** The way a hull lies where a ship sends no heading: along her course from 5 knots on, else not known. Her symbol goes by the course at a lower speed too. */
+  hull() {
+    const at = (s, [sog, hdg]) => [T + s * 1000, 1, 2 + s / 1e5, sog, 90, hdg], say = (a, b = a, s = 5) => { const p = S.shipAt([at(0, a), at(10, b)], T + s * 1000); return [p.heading, p.hull, p.byCog]; };
+    return { said: say([3, 80]), fast: say([5, null]), slow: say([4.9, null]), unknown: say([null, null]), one: say([8, 80], [8, null]), slowing: [2, 8].map(s => say([6, null], [3, null], s)), last: say([6, null], [6, null], 60) };
+  },
   /** Which ships there are in a period, and which of their reports; the own one is not among them. */
   heard() {
     const every = (from, to, step) => { const out = []; for (let s = from; s <= to; s += step) out.push([T + s * 1000, 1, 2 + s / 1e5, 5, 90, 90]); return out; };
