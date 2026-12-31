@@ -106,6 +106,19 @@ def test_recognized_paths_cover_furuno_blocks_and_metadata_only():
     assert node("console.log(JSON.stringify(P.map(V.recognizedPath)));", P=paths) == [True] * 7 + [False] * 4
 
 
+def test_an_input_name_given_twice_does_not_stop_reading():
+    # Whoever fitted the VDR can leave the name a pair of microphones came with. Names that stand once are kept, the later pair takes numbers nobody has.
+    text = FX.configure(((1, "VHF1/VHF2", True, 0, 0), (2, "MIC1/MIC2", True, 0, 0), (3, "MIC1/MIC2", True, 0, 0), (4, "MIC3/MIC4", True, 0, 0))).decode()
+    start = text.index('<category id="Audio">')
+    r = node("console.log(JSON.stringify(F.parseConfig(S,'test').map(x=>[x.id,x.input,x.number,x.position,x.member,x.side])));",
+             S=text[start:text.index("</category>", start)])
+    place = "Synthetic position "
+    assert r == [["M1", "MIC1", 1, place + "3", "audio1", 0], ["M2", "MIC2", 2, place + "4", "audio1", 1],
+                 ["M3", "MIC3", 3, place + "7", "audio3", 0], ["M4", "MIC4", 4, place + "8", "audio3", 1],
+                 ["M5", "MIC1", 1, place + "5", "audio2", 0], ["M6", "MIC2", 2, place + "6", "audio2", 1],
+                 ["V1", "VHF1", 1, place + "1", "audio0", 0], ["V2", "VHF2", 2, place + "2", "audio0", 1]]
+
+
 def test_index_lays_channels_end_to_end_and_checks_the_extraction_md5(made):
     r = node("""run(async()=>{
   const r=await V.indexEntries(entries(DIR),null,{hash});

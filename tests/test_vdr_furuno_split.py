@@ -186,7 +186,6 @@ def rewrite_configs(folder: Path, config: bytes):
     (lambda f, ids: rewrite_configs(f, FX.split_configure(bits="8bit")), "core.furuno.pcmCodec"),
     (lambda f, ids: rewrite_configs(f, FX.split_configure(((1, "X1", True, 0, 0),))), "core.furuno.channelName"),
     (lambda f, ids: rewrite_configs(f, FX.split_configure(((1, "M1/M3", True, 0, 0),))), "core.furuno.channelName"),
-    (lambda f, ids: rewrite_configs(f, FX.split_configure(((1, "V1", True, 0, 0), (2, "V1", True, 0, 0)))), "core.furuno.channelName"),
     (lambda f, ids: rewrite_configs(f, FX.split_configure(((1, "V1", False, 0, 0),))), "core.furuno.noAudio"),
     (lambda f, ids: ((f / name("audio0", ids[1])).write_bytes((f / name("audio0", ids[1])).read_bytes() + b"\0"), refresh_checks(f)),
      "core.furuno.pcmSize"),
@@ -199,6 +198,17 @@ def rewrite_configs(folder: Path, config: bytes):
 def test_format_surprises_stop_reading(export, made, change, error):
     change(export, made["block_ids"])
     assert index_error(export) == error
+
+
+def test_an_input_name_given_twice_does_not_stop_reading(export):
+    # Whoever fitted the VDR can leave the name an input came with. The later one takes the next number, not one inside a pair of microphones.
+    rewrite_configs(export, FX.split_configure(((1, "M1/M2", True, 0, 0), (2, "V1", True, 0, 0), (3, "M1/M2", True, 0, 0))))
+    r = node("run(async()=>{const r=await index(DIR);return {info:r.channelInfo,files:Object.fromEntries(Object.entries(r.audio).map(([k,a])=>[k,a.length]))};});",
+             DIR=str(export))
+    assert {k: (v["member"], v["input"], v["inputs"], v["position"]) for k, v in r["info"].items()} == {
+        "M1": ("audio0", "M1/M2", [1, 2], "Synthetic position 1 / Synthetic position 2"), "V1": ("audio1", "V1", [1], ""),
+        "M3": ("audio2", "M1/M2", [1, 2], "Synthetic position 5 / Synthetic position 6")}
+    assert r["files"] == {"M1": 5, "V1": 5, "M3": 5}
 
 
 def test_a_kept_index_skips_reading_and_a_changed_file_is_read_again(export):
