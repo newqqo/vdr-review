@@ -324,6 +324,8 @@ function create(deps) {
   mapResize?.observe($('map'));
   window.addEventListener('pagehide', () => mapResize?.disconnect());
   const hullLL = (lat, lon, hdg, st) => { const [y, x] = near(lat, lon), scale = DSP.lonScale(lat); return DSP.hullXY(0, 0, hdg, st).map(p => [y + p[1] / DSP.MLAT, x + p[0] / scale]); };
+  /** The outline of a hull that lies along her course, as she sent no heading, is dashed. @param {any} poly @param {boolean} byCog */
+  function outline(poly, byCog) { if (!!poly.byCog !== byCog) { poly.byCog = byCog; poly.setStyle({ dashArray: byCog ? '5 4' : null }); } }
   const ownPoly = L.polygon([], { color: '#007c80', weight: 3, fillOpacity: 0.45 }).addTo(map);
   const othPoly = L.polygon([], { color: '#e07b00', weight: 2, fillOpacity: 0.35 }).addTo(map);
   // Both sources of the selected vessel stay visible (VDR solid, GateHouse dashed); the one in use is drawn bolder.
@@ -449,14 +451,15 @@ function create(deps) {
       let entry = targetMarks.get(m);
       if (!ll || !view.contains(ll)) { if (entry?.shown) takeOff(entry); continue; }
       if (!entry) targetMarks.set(m, entry = { marker: makeTarget(m), vector: vectorLine('#33434c', 1), hull: makeHull(m), row: null, faded: false, shown: false });
-      const { row, faded, heading: h } = at, spot = map.latLngToLayerPoint(ll), key = [spot.x, spot.y, zoom, Math.round(h ?? -1), faded].join();
+      const { row, faded, heading: h } = at, spot = map.latLngToLayerPoint(ll), key = [spot.x, spot.y, zoom, Math.round(h ?? -1), Math.round(at.hull ?? -1), at.byCog, faded].join();
       entry.row = row;
       if (entry.shown && entry.key === key) continue;
       Object.assign(entry, { faded, h, ll, key });
       entry.marker.setLatLng(ll);
       aimTarget(entry);
-      const size = h == null ? null : fleet.sizeOf(m);
-      entry.hull.setLatLngs(size && h != null && (size.A + size.B) * scale >= HULL_PX ? hullLL(at.lat, at.lon, h, size) : []);
+      const size = at.hull == null ? null : fleet.sizeOf(m);
+      outline(entry.hull, at.byCog);
+      entry.hull.setLatLngs(size && at.hull != null && (size.A + size.B) * scale >= HULL_PX ? hullLL(at.lat, at.lon, at.hull, size) : []);
       if (!entry.shown) { entry.shown = true; for (const l of [entry.hull, entry.vector, entry.marker]) l.addTo(targets); } else pin(entry.marker.getElement(), h, faded);
     }
   }
@@ -557,7 +560,7 @@ function create(deps) {
   let otherSpot = /** @type {any} */ (null);   // the pixel the marker was last put on; its label is measured whenever it is put somewhere
   function drawOther(ms, s, own) {
     const fixedOrModel = s?.[5], at = !fixedOrModel && otherTrack() ? VDRVesselsView.targetAt(otherTrack(), ms) : null;
-    const next = fixedOrModel ? { ll: near(fixedOrModel[0], fixedOrModel[1]), h: fixedOrModel[2] ?? null, faded: !!fixedOrModel[3], own }
+    const next = fixedOrModel ? { ll: near(fixedOrModel[0], fixedOrModel[1]), h: fixedOrModel[5] ?? null, faded: !!fixedOrModel[3], own }
       : at ? { ll: here(at.row), h: headingOf(at.row), faded: at.faded, own } : null;
     otherShown = osel.value ? next : null;
     // The vector takes the speed and course last reported, also where the position is interpolated between reports.
@@ -645,8 +648,9 @@ function create(deps) {
   }
   function drawMap(t) {
     const ms = queryMs(t), s = hAt(t), p = ownAt(ms), od = dims('o'), td = dims('t'), box = $('map'), status = $('mapstatus');
-    // Without a recording a ship at rest may have said nothing of the way she points: then there is no hull to draw.
-    const mine = s && od && (!fleet || s[3] != null) ? od : null, theirs = s?.[5] && td && (!fleet || s[5][2] != null) ? td : null;
+    // Of a ship that sends no heading the way her hull lies is not known while she is slow: then there is none to draw.
+    const mine = s && od && s[3] != null ? od : null, theirs = s?.[5] && td && s[5][2] != null ? td : null;
+    outline(ownPoly, !!(fleet && p?.[5])); outline(othPoly, !!(theirs && s[5][4]));
     if (fleet && p && $('follow').checked) { moving = true; follow(near(p[0], p[1])); moving = false; }   // first, as only the ships in view are drawn
     drawTargets(ms);
     drawStations(ms);
@@ -670,7 +674,7 @@ function create(deps) {
     }
     const place = near(p[0], p[1]);
     ownMarker.setLatLng(place); if (!map.hasLayer(ownMarker)) ownMarker.addTo(map);
-    const h = s ? s[3] : ownHdgAt(t), symbol = ownMarker.getElement()?.firstElementChild;
+    const h = ownPoints(t, s), symbol = ownMarker.getElement()?.firstElementChild;
     if (symbol) aim(symbol, h);
     if (fleet) ownMarker.getElement()?.classList.toggle('stale', p[3]);
     const motion = vectorMin ? ownMotion(t) : null;
@@ -687,7 +691,7 @@ function create(deps) {
         const r = H[i];
         if (r[1] == null) continue;
         if (!fleet) tr.push(here(r));   // else her whole track is drawn, in the pieces that are known
-        if (od && r[3] != null && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8 }).addTo(ghosts);
+        if (od && r[3] != null && gi && r[0] >= t - 600 && r[0] % gi === 0) L.polygon(hullLL(r[1], r[2], r[3], od), { color: '#7fd6d6', weight: 1, fill: false, opacity: 0.8, dashArray: r[6] ? '5 4' : undefined }).addTo(ghosts);
       }
       trail.setLatLngs(DSP.trackLines(tr)); trailEnd = t;
     }
@@ -695,6 +699,8 @@ function create(deps) {
     drawOther(ms, s, place);
     return s;
   }
+  /** The way the symbol of the own ship points. @param {number} t @param {any[] | null} s */
+  function ownPoints(t, s) { return fleet ? ownAt(queryMs(t))?.[4] ?? null : s ? s[3] : ownHdgAt(t); }
   // After a language change: a missing position keeps its message in the new language.
   function refreshStatus() {
     const mapStatus = $('mapstatus');
@@ -731,7 +737,7 @@ function create(deps) {
     const ships = !map.hasLayer(targets) ? [] : [...targetMarks.values()].filter(e => e.shown && e.row)
       .map(e => ({ ...at(e.marker.getLatLng()), size: 13, color: '#334155', heading: entryHeading(e), faded: e.faded })).filter(seen).sort((a, b) => a.y - b.y);
     const otherPin = otherShown && map.hasLayer(otherMarker) ? [{ ...at(otherShown.ll), size: 21, color: '#c25e00', heading: otherShown.h, faded: otherShown.faded }].filter(seen) : [];
-    const ownPin = map.hasLayer(ownMarker) ? [{ ...at(ownMarker.getLatLng()), size: 24, color: '#007c80', heading: s ? s[3] : ownHdgAt(t), faded: false }].filter(seen) : [];
+    const ownPin = map.hasLayer(ownMarker) ? [{ ...at(ownMarker.getLatLng()), size: 24, color: '#007c80', heading: ownPoints(t, s), faded: false }].filter(seen) : [];
     const words = [], label = otherName(), ruler = measure.label();
     if (label) words.push(wordsOf(label, '#8a4300', '#e07b00'));
     if (ruler) words.push(wordsOf(ruler, '#a3126b', '#a3126b'));
@@ -748,6 +754,7 @@ function create(deps) {
     if (beacons.length) shown.push({ name: tr('map.aisStations'), color: '#86198f', sign: sign(() => VDRMapPicture.station(g, { x: 0, y: 0, path: STATION_SHAPES.aid, color: '#86198f' })) });
     for (const { layer, day, color } of history) if (inView(layer)) shown.push({ name: VDRI18n.t('ui.ownVessel') + ' ' + day + ' · ' + tr('aisGatehouse'), color });
     for (const { layer, chart } of chartGroups.values()) if (inView(layer)) shown.push({ name: tr('chart.layer', { kind: chartName(chart) }) + (chart.date ? ' ' + chart.date : ''), color: CHART_COLOR[chart.kind] || CHART_COLOR.other });
+    const dashed = [ownPoly, othPoly, ...ghosts.getLayers(), ...(map.hasLayer(targets) ? [...targetMarks.values()].filter(e => e.shown && e.hull).map(e => e.hull) : [])].some(p => p.options.dashArray && inView(p));
     const legend = VDRRadarView.legend(g, wide, ratio, shown), head = shown.length ? legend.height : 0, onMap = () => g.setTransform(ratio, 0, 0, ratio, 0, head);
     picture.width = wide; picture.height = Math.round(head + size.y * ratio);
     onMap();
@@ -758,7 +765,7 @@ function create(deps) {
     const { navState, interpolated } = $('map').dataset, title = VDRI18n.t('layout.map'), time = fmtDT(queryMs(t)), about = fleet ? fleet.name() : NAME;
     // The picture is looked at without the page: it says itself when it shows no other ships because there are none in the recording or because they are switched off.
     const none = !Object.keys(aisSources.vdr).length && !Object.keys(aisSources.gatehouse).length;
-    const state = [fleet ? tr('map.savedBetween') : navState !== 'position' ? tr('map.missingNow') : interpolated === 'true' ? tr('map.savedBetween') : '', none ? tr('map.noAis') : map.hasLayer(targets) ? '' : tr('map.savedHidden')].filter(Boolean).join(' · ');
+    const state = [fleet ? tr('map.savedBetween') : navState !== 'position' ? tr('map.missingNow') : interpolated === 'true' ? tr('map.savedBetween') : '', none ? tr('map.noAis') : map.hasLayer(targets) ? '' : tr('map.savedHidden'), dashed ? tr('map.savedByCog') : ''].filter(Boolean).join(' · ');
     const images = await Promise.all(tiles.map(async tile => ({ ...tile, image: tile.failed ? null : await tileAgain(tile.src) }))), lost = images.filter(tile => !tile.image).length;
     onMap(); VDRMapPicture.ground(g, size, images); g.resetTransform();
     g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, picture.width, picture.height);

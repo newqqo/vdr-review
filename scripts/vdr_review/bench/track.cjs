@@ -29,13 +29,14 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
   const vessels=VDRVesselsView.create({...view,afterModel(){}});
   const drawing=Function('deps',
     'const {$,tr,esc,own,ownMid,MLAT,queryMs,ownHdgAt,dims,samples,hAt}=deps;let hulls=[],lastGhostKey="",trailEnd=0;'+
-    'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},getElement(){},addTo(){}});'+
+    'const shape=()=>({at:null,setLatLngs(ll){this.at=ll},setLatLng(ll){this.at=ll},setStyle(){},getElement(){},addTo(){}});'+
     'const map={hasLayer:()=>true},fleet=null,ownAt=ms=>DSP.interp(own,ms,10000),vectorMin=0,picked=()=>20,ownVector=shape(),ownMarker=shape(),ownPoly=shape(),othPoly=shape(),trail=shape(),ghosts={clearLayers(){hulls=[]}};'+
     'const L={polygon:ll=>({addTo(){hulls.push(ll)}})},drawTargets=()=>{},drawStations=()=>{},drawOther=()=>{},showBackToShip=()=>{};'+
     section('  const near = (lat, lon)','  const map = L.map(')+
     section('  const hullLL = (lat','  const ownPoly =')+
     section('  function drawMap(t) {','  // After a language change:')+
-    'return t=>[drawMap(t),ownMarker.at,ownPoly.at,othPoly.at,trail.at,hulls];')({...view,...vessels});
+    // Of a moment the figures are compared: time, place, heading and distance, and place and heading of the other vessel.
+    'return t=>{const s=drawMap(t);return [s&&[...s.slice(0,5),s[5]&&s[5].slice(0,3)],ownMarker.at,ownPoly.at,othPoly.at,trail.at,hulls]};')({...view,...vessels});
   const m={refreshCandidates:vessels.refreshCandidates,recalc:vessels.recalc,drawMap:drawing,nodes,
     choose(k){vessels.osel.value=k;vessels.otherChanged()},get track(){return vessels.samples()}};
   await measure('candidates',()=>m.refreshCandidates());
@@ -48,7 +49,7 @@ module.exports=async function(hours,{times,counts,outputs,epoch,measure,digest,s
   const packed=new Float64Array(m.track.length*8);
   for(let i=0;i<m.track.length;i++){
     const r=m.track[i];packed.set(r.slice(0,5),i*8);
-    if(r[5])packed.set(r[5],i*8+5);
+    if(r[5])packed.set(r[5].slice(0,3),i*8+5);
   }
   outputs.track=digest(packed);
   const trail=[];

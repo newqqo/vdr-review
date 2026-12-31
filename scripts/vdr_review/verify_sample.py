@@ -1280,7 +1280,7 @@ MANY_TARGETS = r"""async () => {
   for (let i = 0; i < COUNT; i += 1) {
     const mmsi = String(100000001 + i), away = 0.004 + i * 0.0005, drift = (i % 7 - 3) * 0.00001;
     names[mmsi] = 'TARGET ' + i; statics[mmsi] = { A: 40, B: 10, C: 5, D: 5 };
-    vdr[mmsi] = Array.from({ length: 40 }, (_, k) => [k * 5000 + i, 23 + away + drift * k * 5, 120, 5 + i % 9, i % 2 ? 180 : 0]);
+    vdr[mmsi] = Array.from({ length: 40 }, (_, k) => [k * 5000 + i, 23 + away + drift * k * 5, 120, 5 + i % 9, i % 2 ? 180 : 0, i % 2 ? 180 : 0]);
   }
   let now = 100;
   const view = VDRTargets.create({

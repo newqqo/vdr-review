@@ -124,6 +124,48 @@
     for (;;) { const row = steps.next(); if (row.done) return row.value; }
   }
   const byTime = (a, b) => a[0] - b[0];
+  /** Reports in order of time, those of one second by what they say, so that the order of the files does not matter. What is missing comes first. */
+  function inOrder(a, b) {
+    for (let i = 0; i < a.length; i++) { const d = (a[i] ?? -1) - (b[i] ?? -1); if (d) return d; }
+    return 0;
+  }
+  const samePlace = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2], sameMotion = (a, b) => a[3] === b[3] && a[4] === b[4] && a[5] === b[5];
+  /** AIS gives speed and course in tenths: nearer than half of one, two values are the same, written differently. */
+  const HALF = 0.05;
+  /** Reports of a ship for one second and place that do not say the same become one: the fullest of them, with what it lacks from the others. True when two of them contradict each other. @param {any[]} row the one that is kept @param {any[][]} others */
+  function together(row, others) {
+    const lacks = (r) => MOTION.reduce((n, _, i) => n + (r[3 + i] == null ? 1 : 0), 0), all = [row.slice(), ...others].sort((a, b) => lacks(a) - lacks(b) || inOrder(b, a));
+    let differ = false;
+    for (let i = 3; i < 6; i++) {
+      const values = all.map((r) => r[i]).filter((v) => v != null);
+      row[i] = values[0] ?? null;
+      if (values.some((v) => Math.abs(v - values[0]) >= HALF)) differ = true;
+    }
+    return differ;
+  }
+  /**
+   * Notes what a ship said of one thing. What she said last counts, wherever it stands; of two answers for one second it is always the same one, and `differ` tells of it.
+   * @param {Record<string, Record<string, { t: number, value: any, differ: boolean }>>} said @param {string} mmsi @param {string} key @param {number} t @param {any} value @param {boolean} [differ]
+   */
+  function tell(said, mmsi, key, t, value, differ = false) {
+    const all = said[mmsi] ||= Object.create(null), old = all[key];
+    if (!old) { all[key] = { t, value, differ }; return; }
+    if (t < old.t) return;
+    if (t > old.t) { old.t = t; old.value = value; old.differ = differ; return; }
+    const more = Array.isArray(value) ? inOrder(value, old.value) : value === old.value ? 0 : value > old.value ? 1 : -1;
+    if (more > 0) old.value = value;
+    if (more || differ) old.differ = true;
+  }
+  /** The names of the ships, and what else they said about themselves. */
+  function particulars(said) {
+    const names = Object.create(null), ships = Object.create(null);
+    for (const [mmsi, all] of Object.entries(said)) for (const [key, { value }] of Object.entries(all)) {
+      if (key === 'name') { names[mmsi] = value; continue; }
+      const ship = ships[mmsi] ||= {};
+      if (key === 'size') [ship.A, ship.B, ship.C, ship.D] = value; else ship[key] = value;
+    }
+    return { names, ships };
+  }
   /** The long-range reports of a ship that have no other report near them. Both lists in order of time. */
   function alone(rough, track) {
     let i = 0;
@@ -142,10 +184,21 @@
     }
     return out;
   }
-  /** The reports of stations in order of time, one for a second. */
-  function settle(stations) {
-    for (const all of Object.values(stations)) for (const one of Object.values(all)) one.track = one.track.sort(byTime).filter((r, i, a) => !i || a[i - 1][0] !== r[0]);
-    return stations;
+  /** Reports in order of time, without the copies of one: each fills in what the others lack. `differ` hears of a report whose copies contradict each other. @param {any[][]} all @param {(row: any[]) => void} differ */
+  function single(all, differ) {
+    const track = [];
+    all.sort(inOrder);
+    for (let i = 0, end = 0; i < all.length; i = end) {
+      let same = true, row = all[i];
+      for (end = i + 1; end < all.length && samePlace(row, all[end]); end++) same &&= sameMotion(row, all[end]);
+      if (!same) { row = row.slice(); if (together(row, all.slice(i + 1, end))) differ(row); }
+      track.push(row);
+    }
+    return track;
+  }
+  /** The reports of stations in order of time, one for a second. @param {Record<string, Record<string, { track: any[][] }>>} stations @param {Set<string>} conflicts */
+  function settle(stations, conflicts) {
+    for (const all of Object.values(stations)) for (const [m, one] of Object.entries(all)) one.track = single(one.track, (row) => conflicts.add(m + '|' + row[0])).filter((r, i, a) => !i || a[i - 1][0] !== r[0]);
   }
   const noStations = () => ({ base: Object.create(null), sar: Object.create(null), aid: Object.create(null) });
   const MOTION = ['sog', 'cog', 'hdg'];
@@ -160,7 +213,7 @@
       if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
     // These two headings name the zone of times that carry none themselves.
     const zone = { timestamp_utc: 0, timestamp_cst: 8 }[head[idx.time]] ?? defaultTzHours;
-    const tracks = Object.create(null), rough = Object.create(null), names = Object.create(null), ships = Object.create(null), stations = noStations(), reports = new Map(), others = new Set();
+    const tracks = Object.create(null), rough = Object.create(null), said = Object.create(null), stations = noStations(), reports = new Map(), others = new Map(), copies = new Map();
     let skipped = 0;
     const num = (r, k) => {
       if (idx[k] < 0 || r[idx[k]] == null) return null;
@@ -168,16 +221,17 @@
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) return null;
       const n = Number(v); return Number.isFinite(n) ? n : null;
     };
-    /** What a ship says about herself in this row; the last word counts. */
-    const say = (mmsi, r) => {
+    /** What a ship says about herself in this row. */
+    const say = (mmsi, r, t) => {
       const name = r[idx.name]?.trim(), callsign = r[idx.callsign]?.trim();
-      if (name) names[mmsi] = name;
-      if (callsign) (ships[mmsi] ||= {}).callsign = callsign;
-      if (r[idx.imo] && num(r, 'imo') > 0) (ships[mmsi] ||= {}).imo = num(r, 'imo');
-      if (r[idx.type] && num(r, 'type') > 0) (ships[mmsi] ||= {}).type = num(r, 'type');
+      if (name) tell(said, mmsi, 'name', t, name);
+      if (callsign) tell(said, mmsi, 'callsign', t, callsign);
+      if (r[idx.imo] && num(r, 'imo') > 0) tell(said, mmsi, 'imo', t, num(r, 'imo'));
+      if (r[idx.type] && num(r, 'type') > 0) tell(said, mmsi, 'type', t, num(r, 'type'));
       if (r[idx.A]) {
-        const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((k) => num(r, k));
-        if (A + B + C + D > 0) Object.assign(ships[mmsi] ||= {}, { A, B, C, D });
+        // A size of which one of the four is missing is none.
+        const size = ['A', 'B', 'C', 'D'].map((k) => num(r, k));
+        if (size.every((v) => v != null) && size.some((v) => v > 0)) tell(said, mmsi, 'size', t, size);
       }
     };
     const title = first[idx.time];
@@ -192,7 +246,7 @@
       const lat = num(r, 'lat'), lon = num(r, 'lon');
       if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
         // Name, size and callsign come in messages of their own, without a position.
-        if (r[idx.lat]?.trim() === '' && r[idx.lon]?.trim() === '') say(mmsi, r); else skipped++;
+        if (r[idx.lat]?.trim() === '' && r[idx.lon]?.trim() === '') say(mmsi, r, t); else skipped++;
         continue;
       }
       const kind = r[idx.kind]?.trim();
@@ -204,29 +258,38 @@
       // Without the kind of message a station on the coast is known by its number, 00 and seven digits, whose zeros an export can drop.
       const station = idx.kind < 0 ? /^(00)?\d{7}$/.test(mmsi) && 'base' : STATIONS[kind];
       if (station) { (stations[station][mmsi] ||= { track: [] }).track.push(station === 'sar' ? [t, lat, lon, null, sog, cog] : [t, lat, lon]); continue; }
-      // GateHouse 同一則訊息常由多個基地臺重複收錄：同船、同時刻、同位置只收第一筆。
-      const row = [t, lat, lon, sog, cog, hdg];
-      let ship = reports.get(mmsi);
-      if (!ship) reports.set(mmsi, ship = new Map());
-      const first = ship.get(t);
+      say(mmsi, r, t);
+      // GateHouse 同一則訊息常由多個基地臺重複收錄：同船、同時刻、同位置只留一筆。
+      // A long-range message is a report of its own, in whole knots and degrees.
+      const row = [t, lat, lon, sog, cog, hdg], who = kind === LONG_RANGE ? mmsi + '|' + kind : mmsi;
+      let ship = reports.get(who);
+      if (!ship) reports.set(who, ship = new Map());
+      let first = ship.get(t);
       if (!first) ship.set(t, row);
       else {
-        if (first[1] === lat && first[2] === lon) continue;
-        // Another place in the same second is rare: only these are kept as text.
-        const key = mmsi + '|' + t + '|' + lat + '|' + lon;
-        if (others.has(key)) continue;
-        others.add(key);
+        if (!samePlace(first, row)) {
+          // Another place in the same second is rare: only these are kept as text.
+          const key = who + '|' + t + '|' + lat + '|' + lon;
+          first = others.get(key);
+          if (!first) others.set(key, row);
+        }
+        if (first) {
+          if (!sameMotion(first, row)) { const all = copies.get(first); if (all) all.rows.push(row); else copies.set(first, { mmsi, rows: [row] }); }
+          continue;
+        }
       }
       ((kind === LONG_RANGE ? rough : tracks)[mmsi] ||= []).push(row);
-      say(mmsi, r);
     }
     let n = 0;
+    const conflicts = new Set();   // the ship and second of reports that contradict each other
+    for (const [row, { mmsi, rows }] of copies) if (together(row, rows)) conflicts.add(mmsi + '|' + row[0]);
     for (const k of Object.keys(tracks)) tracks[k].sort(byTime);
     for (const k of Object.keys(rough)) { const some = alone(rough[k].sort(byTime), tracks[k] || []); if (some.length) tracks[k] = (tracks[k] || []).concat(some).sort(byTime); }
     for (const k of Object.keys(tracks)) n += (tracks[k] = once(tracks[k])).length;
     // A piece of a text keeps the whole text in memory, here tens of megabytes: the names are put together anew.
-    for (const k of Object.keys(names)) names[k] = [...names[k]].join('');
-    return { tracks, names, ships, stations: settle(stations), rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
+    for (const { name } of Object.values(said)) if (name) name.value = [...name.value].join('');
+    settle(stations, conflicts);
+    return { tracks, ...particulars(said), said, stations, rows: n, skipped, conflicts, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
   }
 
   /** Whether bytes are UTF-8 rather than Big5: a few odd bytes do not change the reading of the rest, so the one with fewer errors is taken. */
@@ -323,13 +386,14 @@
     return files.map((e) => ({ name: e.name, text: decodeText(e.bytes) }));
   }
 
+  /** The files as one, whichever comes first. `conflicts`: how many reports are there more than once and do not agree. */
   function merge(results) {
-    const tracks = Object.create(null), names = Object.create(null), ships = Object.create(null), stations = noStations();
+    const tracks = Object.create(null), said = Object.create(null), stations = noStations(), conflicts = new Set();
     let rows = 0, skipped = 0;
     for (const r of results) {
       skipped += r.skipped;
-      Object.assign(names, r.names);
-      for (const [m, about] of Object.entries(r.ships || {})) Object.assign(ships[m] ||= {}, about);
+      for (const key of r.conflicts || []) conflicts.add(key);
+      for (const [m, all] of Object.entries(r.said || {})) for (const [key, { t, value, differ }] of Object.entries(all)) tell(said, m, key, t, value, differ);
       for (const [kind, all] of Object.entries(r.stations || {})) for (const [m, one] of Object.entries(all)) { const track = (stations[kind][m] ||= { track: [] }).track; for (const p of one.track) track.push(p); }
       // Append one at a time: spreading a long export into push() exceeds the engine's argument limit.
       for (const [m, arr] of Object.entries(r.tracks)) { const track = (tracks[m] ||= []); for (const p of arr) track.push(p); }
@@ -337,13 +401,13 @@
     // Every report stays: two ships can send one MMSI and a fast craft can do more than 60 knots, so what a track holds is judged where it is used.
     let first = Infinity, last = -Infinity;
     for (const k of Object.keys(tracks)) {
-      tracks[k].sort((a, b) => a[0] - b[0]);
-      // The same report in two files counts once.
-      const track = tracks[k] = tracks[k].filter((x, i, a) => { for (let j = i - 1; j >= 0 && a[j][0] === x[0]; j--) if (a[j][1] === x[1] && a[j][2] === x[2]) return false; return true; });
+      const track = tracks[k] = single(tracks[k], (row) => conflicts.add(k + '|' + row[0]));   // the same report in two files counts once
       rows += track.length;
       first = Math.min(first, track[0][0]); last = Math.max(last, track.at(-1)[0]);
     }
-    return { tracks, names, ships, stations: settle(stations), rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))), zones: results.every((r) => r.zones === results[0].zones) ? results[0]?.zones : 'both' };
+    for (const [m, all] of Object.entries(said)) for (const { t, differ } of Object.values(all)) if (differ) conflicts.add(m + '|' + t);
+    settle(stations, conflicts);
+    return { tracks, ...particulars(said), stations, rows, skipped, conflicts: conflicts.size, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))), zones: results.every((r) => r.zones === results[0].zones) ? results[0]?.zones : 'both' };
   }
   /** The same files when the zone of the page is `hours` further west than the one they were read in: as if they were read again, for `zones` 'own' or 'page'. */
   function moved(csv, hours) {

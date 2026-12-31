@@ -31,19 +31,21 @@ def row(second: float, mmsi: str, kind: int, *, north=None, east=None, cog="", s
 
 
 def write_files(folder: Path) -> list[str]:
-    """ALPHA goes north at 8 kn. BRAVO crosses 0.1 NM ahead of her from west to east at 6 kn, ten minutes after the start. CHARLIE lies still."""
+    """ALPHA goes north at 8 kn. BRAVO crosses 0.1 NM ahead of her from west to east at 6 kn, ten minutes after the start, and sends no heading from then on. CHARLIE lies still.
+    Two reports of ALPHA are there once more: one without her speed, one with another speed."""
     folder.mkdir(parents=True, exist_ok=True)
     ahead = 8 * MEET / 3600 + 0.1
     alpha = [row(5, ALPHA, 5, name="SYNTHETIC ALPHA", imo=9000001, callsign="SYNA", size=(60, 20, 8, 8))]
     others = [row(6, BRAVO, 24, name="SYNTHETIC BRAVO"), row(7, BRAVO, 24, callsign="SYNB", size=(20, 10, 3, 3)), row(8, CHARLIE, 24, name="SYNTHETIC CHARLIE")]
     for s in range(0, SECONDS + 1, 10):
         alpha.append(row(s, ALPHA, 1, north=8 * s / 3600, east=0, cog=0, sog=8, heading=0))
-        others.append(row(s, BRAVO, 1, north=ahead, east=6 * (s - MEET) / 3600, cog=90, sog=6, heading=90))
+        others.append(row(s, BRAVO, 1, north=ahead, east=6 * (s - MEET) / 3600, cog=90, sog=6, heading=90 if s <= MEET else ""))
     for s in range(0, SECONDS + 1, 180):
         others.append(row(s, CHARLIE, 18, north=1, east=1.5, cog=360, sog=0, heading=511))
         others.append(row(s + 3, "2000001", 4, north=3, east=3))
         others.append(row(s + 4, "992000001", 21, north=2, east=-1))
     others.insert(200, HEAD)
+    others += [row(20, ALPHA, 1, north=8 * 20 / 3600, east=0, cog=0, heading=0), row(40, ALPHA, 1, north=8 * 40 / 3600, east=0, cog=0, sog=9, heading=0)]
     one, two = folder / "SYNTHETIC-alpha.csv", folder / "SYNTHETIC-others.zip"
     one.write_text("\n".join([HEAD, *alpha]), encoding="utf-8")
     with zipfile.ZipFile(two, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -73,7 +75,7 @@ def open_ships(page, files: list[str]) -> dict:
     whole = page.locator("#winsum").inner_text()
     assert "2030-01-01 08:00:00" in whole and "2030-01-01 08:20:00" in whole, whole
     summary = page.locator("#dirsum").inner_text()
-    assert "3 艘船" in summary and "略過" not in summary, summary
+    assert "3 艘船" in summary and "略過" not in summary and "1 筆重複的報位內容不同" in summary, summary
     page.locator("#evt").fill("08:10")
     page.locator("#evt").press("Tab")
     page.locator("#span").select_option("10")
@@ -115,7 +117,7 @@ def check_screen(page) -> dict:
     page.locator('[data-mode="period"]').click()
     page.wait_for_function("document.querySelector('#targetList tbody tr')?.cells.length > 5")
     nearest = {r["id"]: r for r in table(page)}[BRAVO]
-    assert nearest["at"].startswith("08:10:") and float(nearest["range"]) < 0.07, nearest
+    assert nearest["at"].startswith("08:10:") and float(nearest["range"]) < 0.07 and nearest["hull"].startswith("依 COG 推估 "), nearest
     page.locator('[data-mode="now"]').click()
     return {"own": own, "bravo": bravo, "nearest": nearest}
 

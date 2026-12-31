@@ -105,7 +105,8 @@ interface VDRFolderState {
 type VDRLoadedFolder = VDRFolderState & VDRRecordingIds & { keptAs: string };
 
 /** Where a ship is at a moment. `row`: her last report by then, `age` ms ago; `between`: worked out between two reports, not reported. */
-interface VDRShipPlace { row: any[], age: number, faded: boolean, lat: number, lon: number, heading: number | null, between: boolean }
+/** `heading`: the way her symbol points; `hull`: the way her hull lies, where it is known, and `byCog`: whether that is her course over the ground. */
+interface VDRShipPlace { row: any[], age: number, faded: boolean, lat: number, lon: number, heading: number | null, hull: number | null, byCog: boolean, between: boolean }
 /** What the map and the table of the ships are given when AIS files are played without a recording (ships.js): the ships move on between their reports, and the own ship is one of them. */
 interface VDRFleet {
   shipAt: (track: any[][], ms: number) => VDRShipPlace | null;

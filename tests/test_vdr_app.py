@@ -698,7 +698,7 @@ recalc();assert.equal(calls,6);assert.equal(closestModel.t,0);assert.equal(H[0][
 assert.ok(closestModel.metres>200 && closestModel.metres<230);
 otherFixed={lat:1,lon:179.999,hdg:90};fixed.checked=true;OFS=0.9;
 // The second before a period that starts at 0.9 s is drawn, and is not the closest moment.
-recalc();assert.equal(calls,6);assert.equal(H[0][4],0);assert.deepEqual(closestModel,{t:1,metres:0,hulls:true});
+recalc();assert.equal(calls,6);assert.equal(H[0][4],0);assert.deepEqual(closestModel,{t:1,metres:0,hulls:true,byCog:false});
 OFS=1;recalc();assert.equal(calls,12);assert.deepEqual([H[0][0],H.at(-1)[0]],[1,83]);
 // A degree of longitude is half as long at 60 degrees north.
 for(const p of own)p[1]=60;OFS=0;fixed.checked=false;otherWay=[0,42000,84000].map(t=>[t,60,-179.999+t*4e-8,3,90,90]);
@@ -898,9 +898,18 @@ console.log(JSON.stringify({left:[...storage.keys()].sort(),prompts,shown,stoppe
 def test_a_ship_size_that_cannot_be_one_is_left_out_of_the_case():
     source = source_of("app.js")
     part = source[source.index("  const sizes = who"):source.index("  const extra = {")]
-    code = "const page={oA:'100',oB:'-1',oC:'0',oD:'',tA:'10000.5',tB:'1e9',tC:'x',tD:'12.5'},$=id=>({value:page[id]});" + part
-    proc = subprocess.run([NODE, "-e", code + "console.log(JSON.stringify([sizes('o'),sizes('t')]))"], check=True, capture_output=True, text=True)
-    assert json.loads(proc.stdout) == [[100, None, None, None], [None, None, None, 12.5]]
+    code = ("const VDRVesselsView=require(" + json.dumps(VESSELS) + ");"
+            "const page={oA:'100',oB:'-1',oC:'0',oD:'',tA:'10000.5',tB:'1e9',tC:'x',tD:'12.5'},"
+            "$=id=>({get value(){return page[id];},set value(v){page[id]=String(v);}});" + part)
+    # A side of 0 is a size and stays 0; an empty field is a side that nobody knows. Older cases wrote both as null:
+    # there the ship's own report says which of them it was, as long as anything of the size was kept.
+    after = """const saved=[sizes('o'),sizes('t')],back=(kept,said)=>{putSizes('o',kept,said);return sizes('o');};
+console.log(JSON.stringify([saved,back([100,0,8,8]),back([100,null,8,8],{A:100,B:0,C:8,D:8}),back([100,null,8,8],{A:100,B:40,C:8,D:8}),
+ back([100,null,8,8]),back([null,null,null,null],{A:100,B:0,C:8,D:8})]))"""
+    proc = subprocess.run([NODE, "-e", code + after], check=True, capture_output=True, text=True)
+    assert json.loads(proc.stdout) == [
+        [[100, None, 0, None], [None, None, None, 12.5]], [100, 0, 8, 8], [100, 0, 8, 8], [100, None, 8, 8],
+        [100, None, 8, 8], [None, None, None, None]]
     inputs = re.findall(r'<input type="number"([^>]*) id="[ot][ABCD]"', source_of("app.html"))
     assert len(inputs) == 8 and all('min="0"' in i and 'max="10000"' in i for i in inputs)
 

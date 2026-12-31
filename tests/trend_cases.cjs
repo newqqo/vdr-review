@@ -222,6 +222,16 @@ const cases = {
       words: words(strip), saved, note: p.nodes.valuesNote.textContent, clicked: au.currentTime, painted: p.painted.length - painted };
   },
 
+  // The distance between the hulls: solid where both headings are known, dashed where a course over the ground stands for that of the other ship, and nothing where neither is.
+  distance() {
+    const row = (t, metres, byCog) => [t, 1, 2, 0, metres, [1, 2, 0, false, byCog, 0]], keys = [], run = of => {
+      const p = plot(400), html = (id, make) => { keys.push(make().match(/plot\.key\.\w+/g).filter(k => k.includes('dist'))); };
+      const log = p.draw(() => ({}), { html, samples: () => Array.from({ length: 601 }, (_, t) => of(t)) });
+      return log.filter(e => e.ink === '#d0021b' && e.path?.length).map(e => [e.kind, e.path.reduce((all, [c, x]) => { const t = Math.round((x - 50) / 756 * 600); if (c === 'M') all.push([t, t]); else all.at(-1)[1] = t; return all; }, [])]);
+    };
+    return { headings: run(t => row(t, 100 + t, false)), both: run(t => row(t, t >= 400 && t < 450 ? null : 100 + t, t >= 200 && t < 300 || t >= 500)), course: run(t => row(t, 100, true)), keys };
+  },
+
   // Going astern has no sign in the speed over ground: a bar at the foot of the curve, and its name in the legend of the saved
   // picture, which has the keys of the page. Once with two stretches astern, a gap of ten seconds between two reports in the first; once with a course a little off, and never astern.
   async astern() {

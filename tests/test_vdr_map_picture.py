@@ -53,6 +53,10 @@ def test_the_basemap_goes_under_the_rest_and_a_missing_tile_is_left_out():
     assert r["after"] == "source-over"
 
 
+def test_a_picture_says_when_one_of_its_hulls_is_estimated():
+    assert case("estimated") == {"yes": [True] * 4, "no": [False] * 4}
+
+
 def test_the_legend_has_lines_and_signs_and_wraps():
     keys, none = case("legend")
     assert keys == [84, [["a", [], [[16, 28], [52, 28]]], ["OWN", None, [[62, 37]]], ["b", [8, 6], [[122, 28], [158, 28]]], ["NOTE", None, [[168, 37]]],

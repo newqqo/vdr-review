@@ -32,7 +32,7 @@ function bearings(list) {
   return shift ? out.map(v => v == null ? null : v - shift) : out;
 }
 /** What the chart can show, in the ink it is drawn with. */
-const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', astern: '#343a40', dist: '#d0021b', note: '#b03a2e', incident: '#1864ab' };
+const INK = { sog: '#277a7b', stw: '#9a6b3e', hdg: '#6b4fa0', astern: '#343a40', dist: '#d0021b', distCog: '#d0021b', note: '#b03a2e', incident: '#1864ab' }, DASHED = new Set(['note', 'distCog']);
 /** The first of these steps whose figures have room on a scale of this height: they are 12 px high. @param {number[]} steps @param {number} range @param {number} height */
 const stepFor = (steps, range, height) => steps.find(v => height / range * v >= 15) ?? steps[steps.length - 1];
 const distLabel = d => d >= 1000 ? (d % 1000 ? (d / 1000).toFixed(1) : String(d / 1000)) + 'km' : d + 'm';
@@ -82,7 +82,7 @@ function create(deps) {
   function legend(/** @type {string[]} */ keys) {
     if (drawn === keys.join()) return;
     drawn = keys.join();
-    html('plotLegend', () => keys.map(k => '<span><i' + (k === 'note' ? ' class="dash"' : '') + ' style="--c:' + INK[/** @type {keyof typeof INK} */ (k)] + '"></i>' + esc(tr('plot.key.' + k)) + '</span>').join(''));
+    html('plotLegend', () => keys.map(k => '<span><i' + (DASHED.has(k) ? ' class="dash"' : '') + ' style="--c:' + INK[/** @type {keyof typeof INK} */ (k)] + '"></i>' + esc(tr('plot.key.' + k)) + '</span>').join(''));
   }
   // The part shown, in seconds of the window: all of it, or some minutes around the position. It stays while the position is in
   // the middle half, so that something of what came before and after is always seen, and nothing moves on its own meanwhile.
@@ -121,7 +121,9 @@ function create(deps) {
     const hmin = hs.length ? Math.floor(hs.reduce((m, v) => Math.min(m, v)) / 20) * 20 : 0;
     const hmax = Math.max(hmin + 40, hs.length ? Math.ceil(hs.reduce((m, v) => Math.max(m, v)) / 20) * 20 : 360);
     // Two ships that meet: the last miles would lie flat on a scale made for the first.
-    const apart = dist && distanceScale(H.filter(r => r[0] >= xmin && r[0] <= xmax));
+    const gaps = H.filter(r => r[4] != null && r[0] >= xmin && r[0] <= xmax), apart = dist && distanceScale(gaps);
+    // Where a course stands for the heading of the other ship the distance is dashed.
+    const byCog = (/** @type {any[]} */ r) => !!r[5]?.[4], ways = [false, true].filter(way => gaps.some(r => byCog(r) === way));
     const Ys = v => B - (v - smin) / (smax - smin) * (B - TOP), Yh = v => B - (v - hmin) / (hmax - hmin) * (B - TOP), Yd = d => B - (apart ? d / apart.max : 0) * (B - TOP);
     ctx.clearRect(0, 0, cv.width, cv.height); ctx.font = 12 * px + 'px sans-serif'; ctx.lineWidth = px; ctx.strokeStyle = '#d9e0de'; ctx.fillStyle = '#5b6b6f';
     const tall = (B - TOP) / px, kstep = stepFor([2, 4, 10, 20], smax - smin, tall), hstep = stepFor(hmax - hmin > 120 ? [40, 90, 180] : [20, 40], hmax - hmin, tall);
@@ -137,8 +139,20 @@ function create(deps) {
     const back = astern().filter(([a, b]) => b > xmin && a < xmax);
     ctx.fillStyle = INK.astern;
     for (const [a, b] of back) { const x = X(Math.max(a, xmin)); ctx.fillRect(x, B - 4 * px, Math.max(px, X(Math.min(b, xmax)) - x), 4 * px); }
-    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(back.length ? ['astern'] : []), ...(apart ? ['dist'] : []), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
-    ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px; ctx.beginPath(); let st = false; for (const r of H) { if (r[4] == null || r[0] < xmin || r[0] > xmax) { st = false; continue; } const x = X(r[0]), y = Yd(r[4]); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); } ctx.stroke();
+    legend([...['sog', 'stw', 'hdg'].filter(k => inWin.some(o => o[k] != null)), ...(back.length ? ['astern'] : []), ...ways.map(way => way ? 'distCog' : 'dist'), ...(markers.some(([t]) => t >= xmin && t <= xmax) ? ['note'] : [])]);
+    ctx.strokeStyle = INK.dist; ctx.lineWidth = 1.5 * px;
+    for (const way of ways) {
+      let last = /** @type {any} */ (null), on = false;
+      ctx.setLineDash(way ? [5 * px, 4 * px] : []); ctx.beginPath();
+      for (const r of gaps) {
+        const joined = last && r[0] - last[0] === 1;
+        if (byCog(r) !== way) on = false;
+        else { if (!on || !joined) { const from = joined ? last : r; ctx.moveTo(X(from[0]), Yd(from[4])); } if (joined) ctx.lineTo(X(r[0]), Yd(r[4])); on = true; }
+        last = r;
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
     ctx.fillStyle = '#6b4fa0'; for (let v = hmin; v <= hmax; v += hstep) ctx.fillText((v < 0 ? v + 360 : v > 360 ? v - 360 : v) + '°', Rp + 4 * px, Yh(v) + 4 * px);
     if (apart) {
       const every = (B - TOP) / (apart.max / apart.step) >= 15 * px ? 1 : 2;
@@ -206,7 +220,7 @@ function create(deps) {
     const sog = v('sog', ' kn');
     const s = hAt(t), d = s && s[4] != null ? (s[4] <= 0.05 ? tr('hullOverlap') : tr('hullApprox', { distance: s[4].toFixed(0) })) : null;
     const near = span / (Rp - Lp) * 1000, gap = VDRI18n.getLocale() === 'en' ? '  ' : '　';
-    read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: VDR.goesAstern(nav, t * 1000) ? tr('now.astern', { value: sog }) : sog, stw: v('stw', ' kn'), hdg: v('hdg'), distance: d }),
+    read.textContent = [tr(d ? 'plot.readoutDistance' : 'plot.readout', { time: fmtClock(t), sog: VDR.goesAstern(nav, t * 1000) ? tr('now.astern', { value: sog }) : sog, stw: v('stw', ' kn'), hdg: v('hdg'), distance: d && s[6] ? tr('hullByCog', { distance: d }) : d }),
       ...VDRTrend.readout(lanes, t * 1000, tr, gap),
       ...cues.filter(c => c.from <= t * 1000 + near && c.to >= t * 1000 - near).slice(0, 3).map(c => c.who + gap + (c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text))].join('\n');
     const left = cv.offsetLeft + (e.clientX - b.left);
@@ -227,7 +241,7 @@ function create(deps) {
     if (!w || !h) return;
     const picture = document.createElement('canvas'), g = picture.getContext('2d');
     const keys = VDRRadarView.legend(g, w, ratio, (drawn || '').split(',').filter(Boolean).map((/** @type {string} */ k) => (
-      { name: tr('plot.key.' + k), color: INK[/** @type {keyof typeof INK} */ (k)], dash: k === 'note' ? [4, 3] : [] }))), head = keys.height;
+      { name: tr('plot.key.' + k), color: INK[/** @type {keyof typeof INK} */ (k)], dash: DASHED.has(k) ? [4, 3] : [] }))), head = keys.height;
     picture.width = w; picture.height = head + h;
     place(w, h, ratio); g.translate(0, head); paintPlot(g); g.translate(0, -head); fitChart();
     keys.draw();

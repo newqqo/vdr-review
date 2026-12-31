@@ -75,9 +75,34 @@ def test_the_hulls_decide_where_sizes_are_known():
         assert r[name]["hull"] is None and abs(r[name]["t"] - 300000) < 2 and r[name]["metres"] == 185, name
     assert r["far"]["hull"] is None, "only vessels that came within a mile"
     assert r["through"]["hull"] == 0 and r["through"]["t"] < 290000
-    assert abs(r["course"]["hull"] - 70.5) < 0.1
+    assert [(c["hull"], c["byCog"]) for c in r["course"]] == [(70.5, True), (None, False), (None, False)] and not r["bow"]["byCog"]
     # A vessel without a hull distance is placed by the distance between the antennas.
     assert r["order"] == "4213"
+
+
+def test_a_hull_distance_that_rests_on_a_course_over_the_ground_is_marked_everywhere():
+    r = case("noHeading")
+    heading, course = r["heading"], r["course"]
+    assert (heading["model"], heading["now"], heading["period"], heading["byCog"]) == ("280 m at 305", "280", "280", 0) and heading["known"] == 601
+    # The same figures where the course is the heading, and each of them says what it rests on.
+    assert course == {**heading, "model": "hullByCog 280 m at 305", "now": "targets.byCog 280", "period": "targets.byCog 280", "row": [280, True], "at": [280, True], "byCog": 601}
+    # Below 5 knots, or without a speed, there is none: the antennas count, and the symbol on the map keeps its direction.
+    for name in ("slow", "unknown"):
+        assert r[name] == {"model": "modelAntennas 300 at 300", "now": "—", "period": "—", "row": [None, False], "at": [None, False], "known": 0, "byCog": 0, "marker": 180}, name
+    # She slows down at 300 s: halfway to the next report the way she lies is not known any more, and she could have been nearer then.
+    slowing = r["slowing"]
+    assert 300 < slowing["known"] == slowing["byCog"] < 310 and slowing["now"] == "targets.byCog 280"
+    assert (slowing["model"], slowing["period"]) == ("modelAntennas 300 at 300", "—")
+    assert r["lying"] == "modelAntennas 300 at 300", "the courses of a ship that lies still are those of the errors of her positions"
+
+
+def test_an_empty_side_of_a_ship_is_not_a_zero():
+    r = case("zeroSide")
+    # Four zeros say that the size is not known, and A = C = 0 that the place of the antenna is not (ITU-R M.1371).
+    assert r["sizes"] == [["60,0,8,8", "280"], [",,,", None], ["0,80,0,16", None]]
+    assert (r["emptied"], r["typed"], r["ownEmptied"]) == (None, "280", None)
+    # Up to 1.77.0 a case held nothing for a side of 0. Where the ship says 0 it is that, also when her report comes later; where she says 20 it stays unknown.
+    assert [size for size, _ in r["put"]] == ["60,20,0,16", "60,,0,16", "60,20,0,16"] and [model is None for _, model in r["put"]] == [False, True, False]
 
 
 def test_without_a_heading_at_the_closest_moment_the_hull_distance_is_not_known():
@@ -188,7 +213,7 @@ def test_the_hull_distance_is_not_given_where_it_could_have_been_less():
 def test_a_silent_ship_lay_still_only_when_she_reported_no_speed():
     r = case("silent")
     assert r["place"] == [True, True, True, False, False]
-    assert abs(r["course"]["table"][2] - int(r["course"]["model"].split()[0])) <= 1
+    assert r["course"]["table"] == [300, 299, None] and r["course"]["model"] == "modelAntennas 300 at 300"
 
 
 def test_a_ship_that_leaves_her_berth_or_comes_to_it_is_not_put_at_the_berth_all_the_time():
@@ -280,7 +305,10 @@ def test_many_ships_under_a_number_that_none_can_have_are_not_sorted_for_long():
 def test_a_hull_needs_the_place_of_the_antenna_and_a_direction():
     r = case("sizes")
     # AIS: a length and a width with A = C = 0 mean that the antenna's place is not known (ITU-R M.1371).
-    assert r["sizes"] == [True, True, False, False, False, False]
+    # A side that is missing is no zero, and a side of zero is one.
+    assert r["sizes"] == [True, True, False, False, False, False, False, False, False, True]
+    # What is measured from the hull asks for more than the symbol on the map does.
+    assert r["along"] == [80, 90, 80, None, None, None]
     # A course below half a knot is that of the position errors.
     assert r["pointing"] == [80, 90, 80, None, 90, None]
     assert r["craft"] == {"own": False, "callsign": "SYN04"} and r["other"] == ["A", "B", "C", "D", "callsign", "own"]
