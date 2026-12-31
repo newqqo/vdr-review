@@ -46,6 +46,7 @@ Each kit includes the video, the tool (v1.68.1) and the recording. Extract the Z
 - Any folder above it also works. If it holds several recordings, the tool lists them and you pick one.
 - Extract archives first, and copy discs and USB sticks to the computer's drive.
 - You can add AIS tracks from GateHouse (CSV or ZIP) and chart layers (SHP in a ZIP, WGS84 latitude/longitude); see [Adding other data](scripts/vdr_review/GUIDE.en.md#adding-other-data).
+- Without a VDR recording, GateHouse files alone can be opened to play the tracks of the ships; see [AIS files without a recording](scripts/vdr_review/GUIDE.en.md#ais-files-without-a-recording).
 - How each format is read is in the [format notes](scripts/vdr_review/FORMATS.en.md). How far each one has been checked is under [Limitations](#limitations).
 - If your recorder is not listed, describe its export in an issue; see [Feedback](#feedback).
 

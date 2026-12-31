@@ -1,5 +1,6 @@
 // 讀取 AIS 航跡 CSV（GateHouse aisWeb「CSV Raw Data Export」或本系統分析CSV），亦可直接讀其下載的 ZIP。
-// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, rows, skipped, missing, zones}
+// 依欄名辨識，回傳 {tracks:{mmsi:[[tMs,lat,lon,sog,cog,hdg|null]]}, names:{mmsi:name}, ships:{mmsi:{imo,callsign,type,A,B,C,D}}, stations, rows, skipped, missing, zones}
+// ships：船自己報的資料，常在沒有船位的列（訊息 5、24）。stations：不是船的發送者，{base|sar|aid:{mmsi:{track}}}。
 // zones：時間依哪個時區。own＝檔裡寫明，page＝都沒寫、依頁面的時區，both＝有的寫有的沒寫。
 (function (root) {
   'use strict';
@@ -15,7 +16,18 @@
     sog: ['speed over ground', 'sog_knots', 'sog', 'speed'],
     cog: ['course over ground', 'cog_deg', 'cog', 'course'],
     hdg: ['heading', 'heading_deg', 'hdg', 'true heading'],
+    kind: ['ais message id', 'message id'],
+    imo: ['imo', 'imo number'],
+    callsign: ['callsign', 'call sign'],
+    type: ['type of ship and cargo'],
+    A: ['size a'], B: ['size b'], C: ['size c'], D: ['size d'],
   };
+  // Messages that no ship sends (ITU-R M.1371): base stations, search and rescue aircraft, aids to navigation.
+  const STATIONS = { 4: 'base', 9: 'sar', 21: 'aid' };
+  // A long-range report (message 27) gives the place to a tenth of a minute, so it lies up to 200 m off. It counts where a ship sent nothing better for the three minutes between two of them.
+  const LONG_RANGE = '27', LONG_RANGE_MS = 180000;
+  // The same message can stand in a file again with the time of another base station, some seconds later.
+  const LATE_MS = 30000, UNDER_WAY = 0.5;
   // The unit in brackets after a name. Knots and degrees are what is read; other speeds are turned into knots, and a column in any other unit is not known.
   const KNOTS = { kn: 1, kt: 1, kts: 1, knot: 1, knots: 1, '節': 1, '节': 1, 'ノット': 1, 'm/s': 3.6 / 1.852, mps: 3.6 / 1.852, 'km/h': 1 / 1.852, kmh: 1 / 1.852, kph: 1 / 1.852 };
   const DEGREES = { deg: 1, degree: 1, degrees: 1, '°': 1, '度': 1 };
@@ -111,6 +123,31 @@
     const steps = csvSteps(text, defaultTzHours);
     for (;;) { const row = steps.next(); if (row.done) return row.value; }
   }
+  const byTime = (a, b) => a[0] - b[0];
+  /** The long-range reports of a ship that have no other report near them. Both lists in order of time. */
+  function alone(rough, track) {
+    let i = 0;
+    return rough.filter((r) => {
+      while (i < track.length && track[i][0] <= r[0]) i++;
+      return !(i && r[0] - track[i - 1][0] < LONG_RANGE_MS) && !(i < track.length && track[i][0] - r[0] < LONG_RANGE_MS);
+    });
+  }
+  /** Without the messages that came a second time: a ship under way is never at one place again with the same speed, course and heading. One at rest is. */
+  function once(track) {
+    const out = [];
+    for (const r of track) {
+      let i = r[3] >= UNDER_WAY ? out.length - 1 : -1;
+      while (i >= 0 && r[0] - out[i][0] <= LATE_MS && (out[i][1] !== r[1] || out[i][2] !== r[2] || out[i][3] !== r[3] || out[i][4] !== r[4] || out[i][5] !== r[5])) i--;
+      if (i < 0 || r[0] - out[i][0] > LATE_MS) out.push(r);
+    }
+    return out;
+  }
+  /** The reports of stations in order of time, one for a second. */
+  function settle(stations) {
+    for (const all of Object.values(stations)) for (const one of Object.values(all)) one.track = one.track.sort(byTime).filter((r, i, a) => !i || a[i - 1][0] !== r[0]);
+    return stations;
+  }
+  const noStations = () => ({ base: Object.create(null), sar: Object.create(null), aid: Object.create(null) });
   const MOTION = ['sog', 'cog', 'hdg'];
   function* csvSteps(text, hours) {
     const defaultTzHours = { hours, named: false, unnamed: false };   // says afterwards which kinds of times there were
@@ -123,27 +160,50 @@
       if (idx[k] < 0) throw coreError('gatehouse.column', { field: COLS[k][0], headers: first.join(', ') });
     // These two headings name the zone of times that carry none themselves.
     const zone = { timestamp_utc: 0, timestamp_cst: 8 }[head[idx.time]] ?? defaultTzHours;
-    const tracks = Object.create(null), names = Object.create(null), reports = new Map(), others = new Set();
-    let skipped = 0, n = 0;
+    const tracks = Object.create(null), rough = Object.create(null), names = Object.create(null), ships = Object.create(null), stations = noStations(), reports = new Map(), others = new Set();
+    let skipped = 0;
     const num = (r, k) => {
       if (idx[k] < 0 || r[idx[k]] == null) return null;
       const v = r[idx[k]].trim();
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) return null;
       const n = Number(v); return Number.isFinite(n) ? n : null;
     };
+    /** What a ship says about herself in this row; the last word counts. */
+    const say = (mmsi, r) => {
+      const name = r[idx.name]?.trim(), callsign = r[idx.callsign]?.trim();
+      if (name) names[mmsi] = name;
+      if (callsign) (ships[mmsi] ||= {}).callsign = callsign;
+      if (r[idx.imo] && num(r, 'imo') > 0) (ships[mmsi] ||= {}).imo = num(r, 'imo');
+      if (r[idx.type] && num(r, 'type') > 0) (ships[mmsi] ||= {}).type = num(r, 'type');
+      if (r[idx.A]) {
+        const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((k) => num(r, k));
+        if (A + B + C + D > 0) Object.assign(ships[mmsi] ||= {}, { A, B, C, D });
+      }
+    };
+    const title = first[idx.time];
     let count = 0, stamp = null, t = null;
     for (const r of rows) {
       if (++count % 2048 === 0) yield;
       // Many rows in a row carry the same second: its text is read once.
       if (r[idx.time] !== stamp) t = parseTime(stamp = r[idx.time], zone);
       const mmsi = String(r[idx.mmsi] || '').trim();
+      // Files put together have the headings again in between; the number 0 is nobody's.
+      if (!Number.isFinite(t) || !mmsi || /^0+$/.test(mmsi)) { if (stamp !== title) skipped++; continue; }
       const lat = num(r, 'lat'), lon = num(r, 'lon');
-      if (!Number.isFinite(t) || !mmsi || lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { skipped++; continue; }
+      if (lat == null || lon == null || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        // Name, size and callsign come in messages of their own, without a position.
+        if (r[idx.lat]?.trim() === '' && r[idx.lon]?.trim() === '') say(mmsi, r); else skipped++;
+        continue;
+      }
+      const kind = r[idx.kind]?.trim();
       let hdg = num(r, 'hdg'), sog = num(r, 'sog'), cog = num(r, 'cog');
       if (sog != null && unit.sog !== 1) sog = Math.round(sog * unit.sog * 100) / 100;
       if (hdg != null && (hdg < 0 || hdg >= 360)) hdg = null;
-      if (sog != null && (sog < 0 || sog >= 102.3)) sog = null; // AIS 102.3 = speed unavailable.
+      if (sog != null && (sog < 0 || sog >= (kind === '9' ? 1023 : 102.3))) sog = null; // AIS 102.3 = speed unavailable; an aircraft gives whole knots, up to 1022.
       if (cog != null && (cog < 0 || cog >= 360)) cog = null;
+      // Without the kind of message a station on the coast is known by its number, 00 and seven digits, whose zeros an export can drop.
+      const station = idx.kind < 0 ? /^(00)?\d{7}$/.test(mmsi) && 'base' : STATIONS[kind];
+      if (station) { (stations[station][mmsi] ||= { track: [] }).track.push(station === 'sar' ? [t, lat, lon, null, sog, cog] : [t, lat, lon]); continue; }
       // GateHouse 同一則訊息常由多個基地臺重複收錄：同船、同時刻、同位置只收第一筆。
       const row = [t, lat, lon, sog, cog, hdg];
       let ship = reports.get(mmsi);
@@ -157,15 +217,16 @@
         if (others.has(key)) continue;
         others.add(key);
       }
-      (tracks[mmsi] ||= []).push(row);
-      const name = r[idx.name]?.trim();
-      if (name) names[mmsi] = name;
-      n++;
+      ((kind === LONG_RANGE ? rough : tracks)[mmsi] ||= []).push(row);
+      say(mmsi, r);
     }
-    for (const k of Object.keys(tracks)) tracks[k].sort((a, b) => a[0] - b[0]);
+    let n = 0;
+    for (const k of Object.keys(tracks)) tracks[k].sort(byTime);
+    for (const k of Object.keys(rough)) { const some = alone(rough[k].sort(byTime), tracks[k] || []); if (some.length) tracks[k] = (tracks[k] || []).concat(some).sort(byTime); }
+    for (const k of Object.keys(tracks)) n += (tracks[k] = once(tracks[k])).length;
     // A piece of a text keeps the whole text in memory, here tens of megabytes: the names are put together anew.
     for (const k of Object.keys(names)) names[k] = [...names[k]].join('');
-    return { tracks, names, rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
+    return { tracks, names, ships, stations: settle(stations), rows: n, skipped, missing: MOTION.filter((k) => idx[k] < 0), zones: !defaultTzHours.unnamed ? 'own' : defaultTzHours.named ? 'both' : 'page' };
   }
 
   /** Whether bytes are UTF-8 rather than Big5: a few odd bytes do not change the reading of the rest, so the one with fewer errors is taken. */
@@ -253,6 +314,8 @@
     }
     return { files, others: others.map((name) => ({ name, err: coreError('gatehouse.notRead', { name }) })) };
   }
+  /** Whether a ZIP names a table in its directory. That stands at the end of the file, and only such a file is read whole. @param {Blob} file */
+  const namesTable = async (file) => /\.csv/i.test(new TextDecoder('latin1').decode(await file.slice(-66000).arrayBuffer()));
   async function unzipCsvs(buf, failed = null) {
     const before = failed?.length, { files, others } = await unzipNested(buf, (name) => /\.csv$/i.test(name), failed), none = !files.length && failed?.length === before;
     failed?.push(...others);
@@ -261,11 +324,13 @@
   }
 
   function merge(results) {
-    const tracks = Object.create(null), names = Object.create(null);
+    const tracks = Object.create(null), names = Object.create(null), ships = Object.create(null), stations = noStations();
     let rows = 0, skipped = 0;
     for (const r of results) {
       skipped += r.skipped;
       Object.assign(names, r.names);
+      for (const [m, about] of Object.entries(r.ships || {})) Object.assign(ships[m] ||= {}, about);
+      for (const [kind, all] of Object.entries(r.stations || {})) for (const [m, one] of Object.entries(all)) { const track = (stations[kind][m] ||= { track: [] }).track; for (const p of one.track) track.push(p); }
       // Append one at a time: spreading a long export into push() exceeds the engine's argument limit.
       for (const [m, arr] of Object.entries(r.tracks)) { const track = (tracks[m] ||= []); for (const p of arr) track.push(p); }
     }
@@ -278,17 +343,18 @@
       rows += track.length;
       first = Math.min(first, track[0][0]); last = Math.max(last, track.at(-1)[0]);
     }
-    return { tracks, names, rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))), zones: results.every((r) => r.zones === results[0].zones) ? results[0]?.zones : 'both' };
+    return { tracks, names, ships, stations: settle(stations), rows, skipped, first, last, missing: MOTION.filter((k) => results.some((r) => r.missing?.includes(k))), zones: results.every((r) => r.zones === results[0].zones) ? results[0]?.zones : 'both' };
   }
   /** The same files when the zone of the page is `hours` further west than the one they were read in: as if they were read again, for `zones` 'own' or 'page'. */
   function moved(csv, hours) {
     if (csv.zones === 'own') return csv;
-    const ms = hours * 3600000, tracks = Object.create(null);
-    for (const [m, track] of Object.entries(csv.tracks)) tracks[m] = track.map((row) => { row = row.slice(); row[0] += ms; return row; });
-    return { ...csv, tracks, first: csv.first + ms, last: csv.last + ms };
+    const ms = hours * 3600000, tracks = Object.create(null), stations = noStations(), later = (track) => track.map((row) => { row = row.slice(); row[0] += ms; return row; });
+    for (const [m, track] of Object.entries(csv.tracks)) tracks[m] = later(track);
+    for (const [kind, all] of Object.entries(csv.stations)) for (const [m, one] of Object.entries(all)) stations[kind][m] = { track: later(one.track) };
+    return { ...csv, tracks, stations, first: csv.first + ms, last: csv.last + ms };
   }
 
-  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipNested, unzipCsvs, isUtf8, decodeText, merge, moved, splitCsv };
+  const api = { parseCsvText, csvSteps, parseTime, unzipEntries, unzipNested, unzipCsvs, namesTable, isUtf8, decodeText, merge, moved, splitCsv };
   if (node) module.exports = api;
   else root.AISCSV = api;
 })(typeof self !== 'undefined' ? self : this);

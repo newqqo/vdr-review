@@ -33,8 +33,8 @@ function mapLibrary(given) {
       },
     });
   };
-  const library = make(''), box = { getNorth: () => 2, getSouth: () => 0, getEast: () => 3, getWest: () => 1, pad: () => box };
-  library.map = () => { const map = Object.assign(make('map'), { getBounds: () => box, getSize: () => ({ x: 800, y: 600 }), latLngToContainerPoint: () => ({ x: 400, y: 300 }), setView: () => map }); return map; };
+  const library = make(''), box = { getNorth: () => 2, getSouth: () => 0, getEast: () => 3, getWest: () => 1, pad: () => box, contains: () => true };
+  library.map = () => { const map = Object.assign(make('map'), { getBounds: () => box, getSize: () => ({ x: 800, y: 600 }), latLngToContainerPoint: () => ({ x: 400, y: 300 }), latLngToLayerPoint: () => ({ x: 400, y: 300, equals: () => false }), getZoom: () => 12, getCenter: () => ({ lat: 1, lng: 2 }), setView: () => map }); return map; };
   return library;
 }
 const plain = html => String(html).replace(/<br>/g, '\n').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -96,8 +96,10 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
     ArrayBuffer, Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array, Uint8ClampedArray, BigInt64Array, BigUint64Array, DataView,
     URL: Object.assign(function (...a) { return new URL(...a); }, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }), Worker: AudioWorker, MutationObserver: observer, ResizeObserver: observer, IntersectionObserver: observer,
     HTMLElement: class {}, Element: class {}, Node: class {}, Image: class {}, Path2D: class {}, FileReader: class {}, Event: class { constructor(type) { this.type = type; } }, CustomEvent: class { constructor(type) { this.type = type; } },
+    EventTarget: class { on = {}; addEventListener(type, f) { (this.on[type] ||= []).push(f); } removeEventListener() {} dispatchEvent(e) { for (const f of this.on[e.type] || []) f(e); } },
     Option: function (text, value) { return Object.assign(node('option'), { textContent: text, value }); },
-    document: { title: '', activeElement: null, body: node('body'), head: node('head'), documentElement: node('html'), getElementById: $, createElement: node, createElementNS: (_, t) => node(t), createTextNode: t => ({ textContent: t }), createDocumentFragment: () => node('fragment'),
+    document: { title: '', activeElement: null, body: node('body'), head: node('head'), documentElement: node('html'), getElementById: $,
+      createElement: tag => tag === 'tr' ? Object.assign(node(tag), { cells: Array.from({ length: 20 }, () => Object.assign(node('td'), { firstChild: node('button') })) }) : node(tag), createElementNS: (_, t) => node(t), createTextNode: t => ({ textContent: t }), createDocumentFragment: () => node('fragment'),
       querySelector: q => $('?' + q), querySelectorAll: () => [], addEventListener(type, f) { if (type === 'drop') hook.drop = f; }, removeEventListener() {} },
     localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => { if (!hook.gone) saved.set(k, String(v)); }, removeItem: k => { if (!hook.gone) saved.delete(k); }, key: i => [...saved.keys()][i] ?? null, get length() { return saved.size; } },
     navigator: { languages: ['zh-TW'], language: 'zh-TW', hardwareConcurrency: 4 }, location: { reload() {}, href: 'file:///x', protocol: 'file:', search: '', hash: '' }, history: { replaceState() {} }, screen: {}, devicePixelRatio: 1, innerWidth: 1200, innerHeight: 900,
@@ -106,6 +108,7 @@ function open({ blocked = false, saved = new Map(), local = null, library = anyt
     MANUAL: { zh: '', en: '' }, BUILD_INFO: { version: '0.0.0', commit: 'test', built_at: '2030-01-01T00:00:00Z' }, UPDATE_MANIFEST: null, WORKER_SRC: '', HLV_WORKER_SRC: '', INTEGRITY_WORKER_SRC: '', hook,
   };
   page.window = page.self = page.globalThis = page.top = page.parent = page;
+  $('targetList').ownerDocument = page.document;
   if (local) Object.assign(page, { VDR_LOCAL_TEST_BACKEND: local, showDirectoryPicker: async () => null });
   if (blocked) Object.defineProperty(page, 'localStorage', { get() { throw Object.assign(new Error('Access is denied for this document.'), { name: 'SecurityError' }); } });
   $('tz').value = '8'; $('span').value = '30'; $('basemap').value = 'blank'; $('loadpane').hidden = false; $('mainpane').hidden = true; $('loadcancel').hidden = true;
@@ -423,11 +426,15 @@ const cases = {
       heard(bits(4, 6) + '00' + bits(2000001, 30) + bits(0, 40) + '1' + place(1, 2) + bits(0, 35))])]));
     const said = await p.load();
     p.$('other').value = '200000102'; p.$('other').onchange();
+    // The same file without a recording: the ships stand on the map in another way.
+    const q = open({ library: mapLibrary(given) });
+    await q.$('aisAlone').onchange({ target: { files: [chosen('a.csv', file)], value: 'x' } });
+    const alone = await q.load();
     for (const [types, f] of given.on.slice()) if (/moveend/.test(types)) f({});
     p.page.VDRI18n.setLocale('en');
     const texts = given.flatMap(g => [typeof g.text === 'function' ? g.text(anything()) : g.text].flat().map(text => ({ ...g, text: String(text ?? '') })));
     const places = source.flatMap((text, i) => [...text.matchAll(/\b(bindTooltip|setTooltipContent|bindPopup|setPopupContent|setContent|addOverlay|addBaseLayer|addAttribution|setPrefix|divIcon|tileLayer|layers)\(/g)].map(m => [i + 1, m[1]]));
-    return { said, places: places.length, missed: places.filter(([line, name]) => !given.some(g => g.line === line && g.name === name)).map(([line, name]) => name + ': ' + source[line - 1].trim().slice(0, 100)),
+    return { said, alone, places: places.length, missed: places.filter(([line, name]) => !given.some(g => g.line === line && g.name === name)).map(([line, name]) => name + ': ' + source[line - 1].trim().slice(0, 100)),
       raw: [...new Set(texts.filter(g => /<b>|& "/i.test(g.text)).map(g => g.name + ' ' + g.text))], named: [...new Set(texts.filter(g => /&lt;B&gt;SYN &amp;/.test(g.text)).map(g => g.name))].sort() };
   },
   // Two files whose dates lie years apart: a period of 180 days at most is laid out second by second.

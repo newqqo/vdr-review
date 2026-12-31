@@ -27,7 +27,7 @@ English version below.
 | | `jrc.js` | JRC 的檔案：G.726 分鐘檔與 AAC 紀錄、兩種 Log、螢幕畫面、VDR 的事件紀錄、資料檢查與設定檔。 |
 | | `furuno.js`、`hldb.js`、`dm100.js`、`vee.js`、`itu.js` | 各廠牌、各匯出格式的檔案結構、錄音紀錄、畫面與設定。格式不符就停止或計數略過，不猜測。 |
 | | `alignment.js` | 把一段連續錄音的各檔依樣本數接起來，再依檔名或檔頭時間整段平移的共用規則。 |
-| | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV；使用者自選的海圖 Shapefile ZIP。 |
+| | `gatehouse.js`、`charts.js` | 外部 AIS 航跡 CSV：另列的船名、呼號與長寬併入航跡，岸台與航標分開，重複的報位去掉；使用者自選的海圖 Shapefile ZIP。 |
 | 解碼器 | `g726.js`、`mp2.js`、`mp3.js`、`speex.js`、`g7221.js`、`h264.js` | 音訊與 HLD-B 畫面的解碼。運算核心是內嵌的 WebAssembly，原始碼在 `wasm/`。 |
 | 音訊與背景工作 | `stream.js` | 錄音索引（不把整段展開成 PCM）、依需要解碼與快取、缺段與重疊的品質統計。FURUNO 區塊與 `.vee` 錄音段含全部聲道，各聲道共用一次讀取與核對；每次匯出都重新讀。 |
 | | `player.js` | 播放器：把 `stream.js` 讀出的短段接成一條連續的時間軸，管跳轉、換聲道、預先讀下一段，並告訴其他部分位置為什麼變了。可在 Node 測試。 |
@@ -44,6 +44,7 @@ English version below.
 | | `local.js`、`update.js` | 瀏覽器記住的資料夾與索引（IndexedDB），以及由檔案內容算出的錄音識別碼（`recordingIdentity`）；檢查更新與離線下載。 |
 | 主畫面 | `start.js` | 開始頁，從打開工具到按「開始載入」：選或拖入資料夾、找到哪幾份錄音、資料夾裡有什麼、事故時間與起訖、時區、案件名稱、開過的資料夾，以及瀏覽器裡還留著的逐字稿。`begin()` 交出選好的時段，不能載入時說明原因；載入期間鎖住本頁，失敗時由 `failed()` 帶著原因回來。可在 Node 載入。 |
 | | `app.js` | 載入（AIS 與海圖檔、把選好的檔案變成工作階段），以及 `startMain`：建立各畫面、播放、把各部分接在一起。 |
+| | `ships.js` | 沒有錄音、只有 AIS 檔時的主畫面，代替 `startMain`：自己走的時鐘、本船與對方船、船舶表與地圖。沿用 `view_map.js`、`view_targets.js`、`view_clock.js`、`view_seek.js` 與 `layout.js`，版面另外記住。`shipAt`（船在兩次報位之間的位置）、`pieces` 與 `silent` 可在 Node 測試。 |
 | | `sources.js` | 依來源順序讀取及核對航行紀錄、.vee 診斷與畫面設定，建立雷達與 ECDIS 畫面清單。回傳可重用的索引項目，由 `app.js` 決定何時存進瀏覽器。 |
 | | `areas.js`、`layout.js` | 版面的分區樹：分割、互換、移除、比例與版面檔（可在 Node 測試）；依樹放置各面板，管分隔線、頁籤、放大與偏好。面板只改位置，不搬動節點。 |
 | | `second.js` | 第二個視窗：把逐字稿以外的面板節點搬過去，同步樣式、語言與夜間配色，轉送按鍵與地圖拖曳；關閉時搬回原位。 |
@@ -95,7 +96,7 @@ English version below.
 ## 資料流：資料夾 → 索引 → 解碼 → 畫面
 
 1. **選資料夾**（`start.js` 第 1 段）：`selectEntries` 交給 `VDR.indexEntries`，由 `vdr.js` 與各格式模組辨識格式、建立錄音、Log 與畫面的索引，並算每個檔的 SHA-256。同時讀幾個檔只有一種寫法：`vdr.js` 的 `mapLimit`（全部讀完一起交出）與 `orderedReads`（照順序一個一個交出，最多 16 MiB），由它交給各格式；有檔案讀不到時，都報清單上最前面的那一個。同一資料夾沒變時，`local.js` 從 IndexedDB 取回上次的索引，內容的 SHA-256 和寫入時相同才用；錄音識別碼（`recordingIdentity`）由檔案清單與內容雜湊算出。
-2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。
+2. **選時段**（`start.js` 第 2 段）與 **AIS CSV**（`app.js` 第 3 段，`gatehouse.js`）。只開 AIS 檔時，時段取自檔案；按下「開始載入」由 `ships.js` 接手，不走以下各步。
 3. **載入**（`app.js` 第 4 段）：錄音一可以載入，`readAhead` 就在背景讀表單上的時段（`readPeriod`，不碰頁面、不儲存），時段改了就停下重讀。按下按鈕時由 `start.begin()` 交出起訖、事故時間與案件名稱；`begun` 認出先讀的正是這個時段就接手，否則現在才讀。`sources.js` 依選好的錄音讀時段前後的 NMEA 與畫面清單。`app.js` 將紀錄交給 `navSeries`、`decodeAis`、`conningSeries` 和 `sourceIndex`，再以 `VDRStream.createStoreAsync` 建立音訊索引。需要聲音時，`jobs.js` 的 `decodeChannel` 把紀錄交給解碼器。
 4. **主畫面**（`startMain`）：建立各畫面模組。播放時 `tick()` 依序呼叫地圖、曲線、雷達、數位輸入、操船、事件、原始句子、船況的更新；音訊解碼有進度時 `S.refresh` 更新資料狀況與逐字稿波形。逐字稿編輯由 `editor.js` 負責，匯出由 `handin.js`、`export_wav.js` 與 `package.js` 負責。
 
@@ -175,7 +176,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `conning.js` | Conning values and alarms: rudder, telegraph, engine speed and the others, an event for every change of a telegraph or an alarm (`conningSeries`), the events of a period, and when each alarm was raised and cleared (`alarmTable`). |
 | | `jrc.js` | The files of JRC: minute files in G.726 and records in AAC, both kinds of log, screens, the recorder's own events, data checks and settings. |
 | | `furuno.js`, `hldb.js`, `dm100.js`, `vee.js`, `itu.js` | Each vendor's or export's file layout, audio records, screens and settings. A mismatch stops or is counted, never guessed. |
-| | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV; user-chosen chart Shapefile ZIPs. |
+| | `alignment.js`, `gatehouse.js`, `charts.js` | Shared run-alignment rule; external AIS CSV, where names, call signs and sizes from rows of their own join the tracks, stations are kept apart and repeated reports are dropped; user-chosen chart Shapefile ZIPs. |
 | Decoders | `g726.js`, `mp2.js`, `mp3.js`, `speex.js`, `g7221.js`, `h264.js` | Audio and HLD-B screen decoding, with WebAssembly cores built from `wasm/`. |
 | Audio and workers | `stream.js`, `workers.js`, `worker.js`, `hlv_worker.js`, `integrity_worker.js`, `dsp.js`, `media.js` | Recording index and on-demand decoding with caching, and coverage statistics (the channels in one FURUNO block or `.vee` section share its reading and check; every export reads again); worker pools; WAV headers, envelopes, the Fourier transform, hull geometry, clips and the enhanced sound of exports. |
 | | `jobs.js` | Dispatches work from the main thread. Audio and display decoders and the pool that unpacks FURUNO blocks while listening live with the page. Each scan closes its own verification pool after reading blocks or screens. `mix` wraps the transferred buffer in an `Int16Array` so the player can count samples for the duration and WAV header. |
@@ -189,6 +190,7 @@ the build and tests work, and where a new VDR format plugs in. See [GUIDE.en.md]
 | | `review_state.js`, `report.js`, `local.js`, `update.js` | Time and note rules, and which transcripts the browser still holds; the review sheet; folders and indexes kept in IndexedDB, and the ids of a recording made from its files; update check. |
 | Main screen | `start.js` | The first page, from opening the tool to "Load recording": a folder chosen or dropped, the recordings found in it, what they hold, the time of the accident or a period of one's own, the time zone, the name of the case, the folders opened before, and the lines still kept in this browser. `begin()` hands over the period chosen or says why it cannot be loaded; the page is locked while loading, and `failed()` opens it again with the reason. Loads in Node. |
 | | `app.js` | Loading (AIS and chart files, and turning the files chosen into a session), and `startMain`: creates the views, owns playback, and wires the parts together. |
+| | `ships.js` | The main screen when there is no recording but only AIS files, in place of `startMain`: a clock of its own, the own ship and the other one, the table of ships and the map. It uses `view_map.js`, `view_targets.js`, `view_clock.js`, `view_seek.js` and `layout.js`; its layout is kept apart. `shipAt` (where a ship is between two reports), `pieces` and `silent` are tested in Node. |
 | | `sources.js` | Verifies and reads logs in source order, .vee diagnostics and display settings. Builds radar and ECDIS inventories and returns reusable entries for `app.js` to save in the browser. |
 | | `areas.js`, `layout.js` | The tree of areas in a layout: split, swap, remove, proportions and the layout file (loads in Node); places the panels by that tree and handles dividers, tabs, enlarging and preferences. Panels change position only; their nodes are never moved. |
 | | `second.js` | The second window: moves the nodes of any panel but the transcript there, keeps styles, language and night colors the same, passes on keys and map drags, and puts the panels back when it closes. |
@@ -243,7 +245,7 @@ Views are created in the same order as before the split, so event listeners are 
 1. **Folder** (`start.js`, step 1): `selectEntries` hands the files to `VDR.indexEntries`; `vdr.js` and the format modules
    recognize the format, index audio, logs and screens, and hash every file. Several files are read at once in one way only: `mapLimit` (all results at the end) and `orderedReads` (one after another in order, at most 16 MiB), which `vdr.js` hands to each format; of files that cannot be read both name the first in the list. `local.js` returns the kept index for an
    unchanged folder, provided that its SHA-256 is still the one it was written with. The recording identity is computed from the inventory and content hashes.
-2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets.
+2. **Window** (`start.js`, step 2) and, folded away as optional, **AIS CSV** (`app.js`, step 3, `gatehouse.js`). `S.addAis` takes a CSV after loading, from the map note shown when the window has no AIS targets. AIS files opened by themselves give the period; when "Load recording" is pressed `ships.js` takes over, without the steps below.
 3. **Load** (`app.js`, step 4). As soon as a recording can be loaded, `readAhead` reads the period in the form in the background
    (`readPeriod`, which neither touches the page nor stores anything) and starts anew when it is changed. When the button is pressed,
    `start.begin()` hands over the start, end, time of the accident and case name; what was read ahead is taken over if `begun`

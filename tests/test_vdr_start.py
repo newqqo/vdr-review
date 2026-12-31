@@ -39,7 +39,7 @@ def test_what_cannot_be_loaded_is_refused_with_the_reason_and_the_page_stays_ope
     r = case("choice")
     assert r["nothing"] == ["請先選一份可讀取的 VDR 資料", False]
     assert [reason.split("。")[0].split("：")[0] for reason, _, _ in r["refused"]] == [
-        "請確認時區", "看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "事故時間不在這份錄音範圍內，請確認日期與時區"]
+        "請確認時區", "看不懂起訖時間", "結束時間必須晚於開始時間", "這段時間沒有錄音", "事故時間不在資料的時間範圍內，請確認日期與時區"]
     # Nothing is locked: the minutes around the accident are off only where none is given.
     assert [(loading, off) for _, loading, off in r["refused"]] == [(False, ["span"])] * 4 + [(False, [])]
 
@@ -63,6 +63,23 @@ def test_while_loading_only_cancel_can_be_pressed_and_a_failure_opens_the_page_a
 def test_the_button_waits_for_the_ais_files_and_for_a_recording():
     # AIS files being read, the folder ready meanwhile, both ready, other AIS files, ready again; AIS files alone are not enough.
     assert case("held") == [True, True, False, True, False, True]
+
+
+def test_ais_files_can_be_opened_without_a_recording():
+    r = case("ships")
+    page, choice = 0, 1
+    assert r["none"][page][1:] == ["", "", "", ""] and r["unread"][page] == [True, "READ", "", "", "ui.wholeTracks"]
+    assert r["whole"] == [[False, "READ\n沒有 VDR 也能看航跡：按「開始載入」。", "將載入全部 AIS 航跡：2030-01-01 08:00:05 ～ 2030-01-01 08:30:05 UTC+8，共 30 分鐘", "2030-01-01", "ui.wholeTracks"],
+                          [5, 1805, None, "", True]]
+    # The time of the accident typed after the files were chosen, and before.
+    assert r["accident"][choice] == [480, 720, 600, "", True] and r["typed"][choice] == [5, 1805, 600, "", True]
+    assert r["gap"][choice] == ["這段時間沒有 AIS 船位", False]
+    # Times that name their zone are the same moments in another one; the others are read anew, and the period follows them.
+    assert "09:00:05 ～ 2030-01-01 09:30:05 UTC+9" in r["named"][page][2] and r["named"][choice][:2] == [5, 1805]
+    assert "08:00:05 ～ 2030-01-01 08:30:05 UTC+9" in r["page"][page][2] and r["page"][choice][:2] == [5 - 3600, 1805 - 3600]
+    # A folder chosen afterwards is what is opened; AIS files alone take the place of a recording and of what was typed for it.
+    assert r["folder"][choice] == r["beside"][choice] == [0, 720, None, "", True] and r["folder"][page][4] == "ui.wholeRecording"
+    assert r["instead"] == r["whole"]
 
 
 def test_a_folder_of_an_earlier_visit_brings_back_its_period_and_zone():

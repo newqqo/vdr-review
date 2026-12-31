@@ -168,7 +168,7 @@ const page = { $, tr, esc, html, text, rawText, errorText, fileError, firstFiles
 const workerLimit = VDRJobs.capacity();
 const { warmAudio, decodeChannel, mix } = VDRJobs.audio({ source: WORKER_SRC, limit: workerLimit, uiError, target: window });
 const blockJobs = () => VDRJobs.blocks(INTEGRITY_WORKER_SRC, workerLimit, sha256);
-const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet: () => readAhead() });
+const start = VDRStart.create({ ...page, S, parseDT, setTz: seconds => { TZ = seconds; }, zoneChanged: aisFollowsZone, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet: () => readAhead(), readShips });
 languageRefresh.add(start.lock);
 
 // 海圖圖層：使用者自選的 SHP 版 ZIP，只在本機解析；僅供參考，不是航行用海圖。
@@ -339,12 +339,17 @@ function aisReport() {
   S.csvReport = () => [csv ? esc('✓ ' + tr('csvSummary', { files, rows: csv.rows, ships: Object.keys(csv.tracks).length }) + span(fmtDT(csv.first), fmtDT(csv.last))
     + (csv.skipped ? tr('csvSkipped', { count: csv.skipped }) : '') + (csv.missing.length ? tr('csvNoColumn', { fields: csv.missing.join(tr('sep.list')).toUpperCase() }) : '')) : errHTML(tr('csvUnreadable')), ...failed.map((x) => errHTML(fileError(x.name, x.err)))].join('<br>');
   html('csvsum', S.csvReport);
+  start.ships(csv ? [csv.first, csv.last] : null);
 }
+const filesOf = (e) => { const files = [...e.target.files]; e.target.value = ''; return files; };   // so that a file corrected in the meantime can be chosen again
 $('fcsvBtn').onclick = () => $('fcsv').click();
-$('fcsvAdd').onchange = (e) => $('fcsv').onchange(e);   // the map has its own: a browser opens the file window only for a click in the same window
-$('fcsv').onchange = async (e) => {
-  const files = [...e.target.files]; e.target.value = '';   // so that a file corrected in the meantime can be chosen again
+$('aisAloneBtn').onclick = () => $('aisAlone').click();
+$('fcsv').onchange = $('fcsvAdd').onchange = (e) => readShips(filesOf(e), false);   // the map has its own: a browser opens the file window only for a click in the same window
+$('aisAlone').onchange = (e) => readShips(filesOf(e), true);
+/** AIS files were chosen or dropped. @param {File[]} files @param {boolean} alone to be opened without a recording */
+async function readShips(files, alone) {
   if (!files.length) return;
+  if (alone) start.shipsAlone();
   const selection = S.csvSelection = (S.csvSelection || 0) + 1, wanted = () => selection === S.csvSelection;
   aisReading = true; start.hold(true);
   const box = $('csvsum'); box.hidden = false; text('csvsum', 'reading');
@@ -378,7 +383,7 @@ $('fcsv').onchange = async (e) => {
   } finally { if (wanted()) { aisReading = false; start.hold(false); } }
   // Chosen from the map of a loaded recording: put the new tracks on it.
   if ($('loadpane').hidden) { S.addAis?.(); S.csvTexts = null; }
-};
+}
 
 // ---------- 4. 載入 ----------
 async function sha256(buf) {
@@ -594,7 +599,7 @@ const begun = of => now && !now.failed && now.of.every((x, i) => x === of[i]) ? 
 /** The period in the form was filled in or changed, or there is none now: what it needs is read while the form is being looked at. */
 function readAhead() {
   if (S.loading) return;   // what is being loaded is not called off
-  const period = start.period(), of = period && [S.cls, ...period, VDRI18n.getLocale()];
+  const period = S.cls && start.period(), of = period && [S.cls, ...period, VDRI18n.getLocale()];
   if (of && begun(of)) return;
   clearTimeout(soon); now?.stop(); now = null;
   if (of && period[1] - period[0] <= AHEAD_MS) soon = setTimeout(() => reading(of), 300);
@@ -603,6 +608,11 @@ function readAhead() {
 $('loadbtn').onclick = async () => {
   const chosen = start.begin();
   if (!chosen) return;
+  if (!S.cls) {
+    try { VDRShips.open({ ...page, S, ...chosen, parseDT, BASEMAPS, rememberBasemap, chartName, chartFrames, languageRefresh }); start.loaded(); S.csvTexts = null; }
+    catch (err) { start.failed(err); console.error(err); }
+    return;
+  }
   const { W0, W1 } = chosen, bar = $('loadbar'), of = [S.cls, W0, W1, VDRI18n.getLocale()], ahead = begun(of), run = ahead || reading(of);
   clearTimeout(soon);
   try {
@@ -713,7 +723,8 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   // report up to 3 s either way (1.6.0 used ±2 whole seconds). The ship-state panel still uses past reports only.
   const ownHdgAt = (sec) => VDR.navNearestAt(nav, 'hdg', sec * 1000, 3000)?.value ?? null;
   // Speed and course over ground at the playhead, for the vector on the map.
-  const ownMotion = (sec) => { const at = k => VDR.navSampleAt(nav, k, queryMs(sec))?.value ?? null; return { sog: at('sog'), cog: at('cog') }; };
+  const ownValue = (key, ms) => VDR.navSampleAt(nav, key, ms)?.value ?? null;
+  const ownMotion = (sec) => { const ms = queryMs(sec); return { sog: ownValue('sog', ms), cog: ownValue('cog', ms) }; };
 
   // What every view module (view_*.js, export_wav.js) receives. Values that change while reviewing are functions.
   const view = { ...page, S, CHS, W0, W1, T0, DUR, NAME, incident, ofs: clock.offset, ofsBasis: clock.basis, timeAt: clock.at, placeOf: clock.place, reviewStart, reviewEnd, tNow, queryMs, seekReport,
@@ -889,7 +900,7 @@ async function startMain({ W0, W1, incident, name, nav, ais, CHS, store }, S) {
   const { refreshWindow: refreshEventWindow, renderSeq, queueSeq, tick: eventTick, investigationEventsCsv } = events;
 
   // ---- 當下船況（view_ship.js）----
-  const targets = VDRTargets.create({ ...view, au, ais, nav, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther });
+  const targets = VDRTargets.create({ ...view, au, ais, ownValue, own, ownReports, ownAge, ownHdgAt, dims, names, aisSources, osel, chooseOther });
   const ship = VDRShipView.create({ ...view, nav, ownReports, ownAge, conningRows: conning.rows, conningValue: conning.value, showTelegraph: moves.showTelegraph, showAlerts: events.showAlerts });
   const { tick: shipTick, shipState } = ship;
 

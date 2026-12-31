@@ -14,8 +14,8 @@ const minutes = (n, start = T) => Array.from({ length: n }, (_, k) => ({ path: '
 const INPUTS = ['fdirBtn', 'evtdate', 'evt', 'span', 'allRecording', 'wstart', 'wend', 'tz', 'cname', 'loadbtn', 'loadcancel'];
 /** The first page for one recording. `calls` lists what it told the rest of the page; `folder` was opened on an earlier visit. */
 function page(sound, folder = null) {
-  const nodes = {}, calls = [], S = { cls: null }; let zone = 0;
-  const $ = id => nodes[id] ||= { id, value: '', textContent: '', hidden: false, disabled: false, on: {}, attributes: {}, style: {}, classList: { toggle() {} },
+  const nodes = {}, calls = [], S = { cls: null }, more = { moved: null }; let zone = 0;
+  const $ = id => nodes[id] ||= { id, value: '', textContent: '', hidden: false, disabled: false, on: {}, attributes: {}, dataset: {}, style: {}, classList: { toggle() {} },
     addEventListener(type, f) { (this.on[type] ||= []).push(f); }, setAttribute(k, v) { this.attributes[k] = v; }, removeAttribute(k) { delete this.attributes[k]; }, hasAttribute(k) { return k in this.attributes; } };
   const fire = (id, type, target) => Promise.all(($(id).on[type] || []).map(f => f({ target })));
   $('loadpane').querySelectorAll = () => INPUTS.map($); $('span').value = '30'; $('loadcancel').hidden = $('mainpane').hidden = true;
@@ -25,9 +25,9 @@ function page(sound, folder = null) {
   const tr = (key, p) => I.t('appui.' + key, p), shown = ms => new Date(ms + zone * 1000).toISOString().replace('T', ' ').replace(/(\.000)?Z$/, '');
   const start = Start.create({ $, tr, esc: String, text: (id, key, p) => { $(id).textContent = tr(key, p); }, html: (id, render) => { $(id).textContent = render().replace(/<br>/g, '\n').replace(/<[^>]*>/g, ''); },
     errorText: e => I.errorText(e), fileError: (file, e) => (file ? file + ': ' : '') + I.errorText(e), firstFiles: files => files.map(f => f.path).join(), fmtDT: shown, chLabel: ch => ch, tz: () => zone, S,
-    parseDT: s => ReviewState.parseDateTime(s, zone), setTz: s => { zone = s; }, zoneChanged: hours => calls.push(['zone', hours]), redrawTexts: () => calls.push(['redraw']), codecName: String,
-    blockJobs: () => ({ run() {}, close() {} }), warmAudio: audio => calls.push(['warm', ...Object.keys(audio)]), knownAs: async () => ({ identity: 'i', recording: 'r' }), periodSet() {} });
-  return { $, S, start, calls, zone: () => zone / 3600, fire,
+    parseDT: s => ReviewState.parseDateTime(s, zone), setTz: s => { zone = s; }, zoneChanged: hours => { calls.push(['zone', hours]); more.moved?.(hours); }, redrawTexts: () => calls.push(['redraw']), codecName: String,
+    blockJobs: () => ({ run() {}, close() {} }), warmAudio: audio => calls.push(['warm', ...Object.keys(audio)]), knownAs: async () => ({ identity: 'i', recording: 'r' }), periodSet() {}, readShips: async () => {} });
+  return { $, S, more, start, calls, zone: () => zone / 3600, fire,
     pick: () => $('fdir').onchange({ target: { files: [{ name: 'a', webkitRelativePath: 'E/a', size: 1, lastModified: 1 }] } }),
     open: () => fire('recentFolders', 'click', { closest: q => q === '[data-recent]' ? { dataset: { recent: '0' } } : null }),
     async type(id, value) { $(id).value = value; await fire(id, 'input'); await fire(id, 'change'); },
@@ -71,6 +71,19 @@ const cases = {
     const p = page(minutes(3)), seen = [], look = () => seen.push(p.$('loadbtn').disabled); p.start.hold(true); look(); await p.pick(); look(); p.start.hold(false); look(); p.start.hold(true); look(); p.start.hold(false); look();
     const none = page(minutes(3)); none.start.hold(true); none.start.hold(false); seen.push(none.$('loadbtn').disabled);
     return seen;
+  },
+  /** AIS files without a recording: all of them, the time around an accident, a time without a ship, another zone; then a folder, which they go with, and AIS files alone in its place. */
+  async ships() {
+    const track = (from, to) => { const out = []; for (let s = from; s <= to; s += 10) out.push([T + s * 1000, 1, 2, 5, 90, 90]); return out; };
+    const read = (p, first, last, tracks = { 1: track(first, last) }) => { p.S.csv = { tracks }; p.start.ships([T + first * 1000, T + last * 1000]); };
+    const look = p => [p.$('loadbtn').disabled, p.$('dirsum').textContent, p.$('winsum').textContent, p.$('evtdate').value, p.$('allRecording').textContent];
+    const run = async work => { const p = page(minutes(12)); p.$('dirsum').hidden = true; p.S.csvReport = () => 'READ'; await work(p); return [look(p), p.begin()]; };
+    return { none: await run(p => p.start.ships(null)), unread: await run(p => { p.start.shipsAlone(); p.start.ships(null); }), whole: await run(p => read(p, 5, 1805)),
+      accident: await run(async p => { read(p, 5, 1805); await p.type('span', '2'); await p.type('evt', '08:10'); }),
+      typed: await run(async p => { await p.type('evt', '08:10'); read(p, 5, 1805); }),
+      gap: await run(async p => { read(p, 0, 1260, { 1: track(0, 60), 2: track(1200, 1260) }); await p.type('wstart', '08:05'); await p.type('wend', '08:10'); }),
+      named: await run(async p => { read(p, 5, 1805); await p.type('tz', '9'); }), page: await run(async p => { read(p, 5, 1805); p.more.moved = () => read(p, 5 - 3600, 1805 - 3600); await p.type('tz', '9'); }),
+      folder: await run(async p => { read(p, 5, 1805); await p.pick(); }), beside: await run(async p => { await p.pick(); read(p, 5, 1805); }), instead: await run(async p => { await p.pick(); await p.type('evt', '08:06'); p.start.shipsAlone(); read(p, 5, 1805); }) };
   },
   // A folder opened before brings back what was typed for it and its time zone; it is told the same when loading begins.
   async folder() {

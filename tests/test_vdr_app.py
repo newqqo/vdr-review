@@ -499,7 +499,7 @@ const sha256=async data=>crypto.createHash('sha256').update(Buffer.from(data)).d
 const nodes={},$=id=>nodes[id]||(nodes[id]={value:'',disabled:false,hidden:false,addEventListener(type,fn){this['on'+type]=fn;}});
 const S={csv:null,csvNames:[],csvSources:[]};
 let TZ=0;const html=(id,render)=>{$(id).html=render();},text=()=>{},esc=String,tr=k=>k,errHTML=String,errorText=e=>e.stack;
-const setTz=s=>{TZ=s;},zoneChanged=()=>aisFollowsZone(),start={hold(){}};
+const setTz=s=>{TZ=s;},zoneChanged=()=>aisFollowsZone(),start={hold(){},ships(){},shipsAlone(){}};
 const fieldTime=()=>null,fmtDT=String,setWindowFromEvent=()=>{},redrawTexts=()=>{};
 """ + zone + part + """
 (async()=>{
@@ -782,7 +782,7 @@ def test_source_pickers_are_real_keyboard_buttons():
     app, start = source_of("app.js"), source_of("start.js")
     # A label around a hidden file input cannot be reached with Tab, so each picker is a button.
     assert not re.search(r"<label[^>]*>(?:(?!</label>).)*type=\"file\"", html, re.S)
-    for button in ("fdirBtn", "fcsvBtn"):
+    for button in ("fdirBtn", "aisAloneBtn", "fcsvBtn"):
         assert f'<button type="button" id="{button}"' in html
     assert "$('fcsvBtn').onclick = () => $('fcsv').click();" in app
     # Chrome and Edge get the folder picker that can be remembered; other browsers keep the folder input.
@@ -831,9 +831,9 @@ console.log(JSON.stringify({first,stored:storage.get('vdrreview:basemap')}));
 def test_a_track_over_180_degrees_is_one_line_on_the_map():
     view = source_of("view_map.js")
     places = view[view.index("  const near = (lat, lon)"):view.index("  const map = L.map(")]
-    line = view[view.index("  function refreshOwnLine() {"):view.index("  refreshOwnLine();")]
+    line = view[view.index("  const linesOf = "):view.index("  refreshOwnLine();")]
     code = f"const DSP=require({json.dumps((SRC / 'dsp.js').as_posix())});" + """
-const run=(own,ownMid)=>{let drawn;const reviewStart=()=>0,reviewEnd=()=>9,ownLine={setLatLngs(x){drawn=x}};PLACES LINE refreshOwnLine();return drawn;};
+const run=(own,ownMid)=>{let drawn;const fleet=null,reviewStart=()=>0,reviewEnd=()=>9,ownLine={setLatLngs(x){drawn=x}};PLACES LINE refreshOwnLine();return drawn;};
 console.log(JSON.stringify([run([[0,20,179.75],[1,20,179.875],[2,20,-179.875],[3,20,-179.75]],[0,20,179.75]),
   run([[0,20,-179.75],[1,20,179.75]],[0,20,-179.75]),run([[0,24,120.5],[1,24.5,121,9.9]],[0,24,120.5]),run([],[0,24,120.5])]));
 """.replace("PLACES", places).replace("LINE", line)

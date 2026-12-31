@@ -20,19 +20,20 @@
    * @param {Pick<VDRViewContext, '$' | 'tr' | 'esc' | 'html' | 'text' | 'errorText' | 'fileError' | 'firstFiles' | 'fmtDT' | 'chLabel' | 'tz'> & {
    *   parseDT: (s: string) => number | null, setTz: (seconds: number) => void, zoneChanged: (hours: number) => void, redrawTexts: () => void,
    *   codecName: (codec: string) => string, blockJobs: () => { run: any, close: () => void }, warmAudio: (audio: any) => void,
-   *   S: VDRFolderState, knownAs: (cls: VDRRecordingFiles) => Promise<VDRKnownRecording>, periodSet: () => void }} deps
+   *   S: VDRFolderState, knownAs: (cls: VDRRecordingFiles) => Promise<VDRKnownRecording>, periodSet: () => void, readShips: (files: File[], alone: boolean) => Promise<any> }} deps
    *   S: what loading and the other parts read of the recording chosen is written here, and dropped with every new choice: `cls` (its files by kind),
    *   `cover` (from, to), `indexKey`, `indexReuse`, `indexScreens`, `identity` where no file has to be read for it, and `loading`;
    *   setTz: the time zone of the page, in seconds; zoneChanged: it was set, so the AIS files follow it; redrawTexts: every text shown is written
    *   anew; blockJobs: the workers that index the files of FURUNO and HLD-B; warmAudio: a recording was found, its decoders may start;
    *   knownAs: the id of a recording whose files are all hashed, and the one under which work on it is kept; periodSet: the period that would be loaded
-   *   (`period`) may be another one now. `lock`, which is given back, belongs after every
+   *   (`period`) may be another one now; readShips: AIS files were dropped, to go with the recording chosen or alone. `lock`, which is given back, belongs after every
    *   redrawing of the page: what is written anew while a recording is loading would be open again
    */
-  function create({ $, tr, esc, html, text, errorText, fileError, firstFiles, fmtDT, chLabel, tz, S, parseDT, setTz, zoneChanged, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet }) {
+  function create({ $, tr, esc, html, text, errorText, fileError, firstFiles, fmtDT, chLabel, tz, S, parseDT, setTz, zoneChanged, redrawTexts, codecName, blockJobs, warmAudio, knownAs, periodSet, readShips }) {
     const errHTML = (/** @type {string} */ m) => '<span class="err">' + esc(m) + '</span>';
     /** What only this page has to know. `selection` counts the choices of a folder, so that a slower earlier one never writes over the latest, and
-     *  `picker` does the same for the questions the browser asks; `all`: the whole recording was asked for. @type {any} */
+     *  `picker` does the same for the questions the browser asks; `all`: the whole recording was asked for; `alone`: there is no recording, and the
+     *  AIS files are what is opened. @type {any} */
     const P = { selection: 0 };
 
     // ---------- 1. 選資料夾 ----------
@@ -50,7 +51,7 @@
     const WINDOW_INPUTS = ['tz', 'evtdate', 'evt', 'span', 'wstart', 'wend', 'cname'];
     // What is typed while no recording is ready, before the folder is chosen as well as while it is read, stays as it is afterwards.
     const typedEarly = new Set();
-    for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (!P.canLoad) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
+    for (const id of WINDOW_INPUTS) $(id).addEventListener('input', () => { if (!P.canLoad || P.alone) for (const x of id === 'wstart' || id === 'wend' ? [id, 'evt'] : [id]) typedEarly.add(x); });
     /** The inputs and the recording they are for: which one of the folder, and its first and last moment. */
     const windowInputs = () => ({ ...Object.fromEntries(WINDOW_INPUTS.map((id) => [id, timeText(id)])), all: !!P.all, source: P.sources?.chosen ?? null, cover: S.cover });
     function restoreZone(saved) {
@@ -274,18 +275,43 @@
         + (S.indexReuse ? '<br><span class="note">' + esc(tr('indexReused', { count: S.indexReuse.files, date: fmtDT(S.indexReuse.computedAt) })) + '</span> <button type="button" id="indexFresh" class="ghost">' + esc(tr('indexFresh')) + '</button>' : '')
         + (restore ? '<br><span class="note">' + esc(tr('windowRestored')) + '</span>' : '')
         + '<details><summary class="note">' + esc(tr('details')) + '</summary>' + lines.map(line => line()).join('<br>') + '<br>' + coverage() + esc(timing()) + '</details>');
-      if (!typedEarly.has('evtdate')) $('evtdate').value = recordingDay();
-      for (const [id, t] of /** @type {[string, number][]} */ ([['wstart', first], ['wend', last]])) if (!typedEarly.has(id)) fillTime(id, fmtDT(t)); else if (document.activeElement !== $(id)) giveDate(id);
-      setWindowFromEvent();
+      fillPeriod(first, last);
       if (restore) restoreWindow(restore);
       P.canLoad = ok; $('loadbtn').disabled = !ok || P.held; box.removeAttribute('aria-busy'); periodSet();
       if (folderId) VDRLocal.updateFolder(folderId, { cover: S.cover }).catch(() => {}).then(renderRecent); else renderKept().catch(() => {});
     }
+    /** The day and the period of what was chosen, except where something was typed before. */
+    function fillPeriod(/** @type {number} */ first, /** @type {number} */ last) {
+      if (!typedEarly.has('evtdate')) $('evtdate').value = recordingDay();
+      for (const [id, t] of /** @type {[string, number][]} */ ([['wstart', first], ['wend', last]])) if (P.all || !typedEarly.has(id)) fillTime(id, fmtDT(t)); else if (document.activeElement !== $(id)) giveDate(id);
+      setWindowFromEvent();
+    }
     /** What was read of the recording chosen before no longer applies, nor what was typed for it. */
     function dropRecording() {
-      if (P.canLoad) { typedEarly.clear(); $('cname').value = $('evt').value = ''; }
+      if (P.alone) html('winsum', () => '');
+      else if (P.canLoad) { typedEarly.clear(); $('cname').value = $('evt').value = ''; }
       S.cls = S.cover = S.identity = S.contents = S.jrcConfig = null; P.keptHere = undefined; P.canLoad = P.all = false; $('loadbtn').disabled = true;
-      showKept(); periodSet();
+      nameWhole(false); showKept(); periodSet();
+    }
+    /** The button for all of it says what there is. */
+    function nameWhole(/** @type {boolean} */ alone) {
+      if (!!P.alone === alone) return;
+      P.alone = alone; $('allRecording').dataset.i18n = alone ? 'ui.wholeTracks' : 'ui.wholeRecording'; $('allRecording').textContent = VDRI18n.t($('allRecording').dataset.i18n);
+    }
+    // ---------- 1b. 沒有 VDR，只開 AIS 檔 ----------
+    /** AIS files were chosen to be opened without a recording: like any new choice they replace what was chosen before. */
+    function shipsAlone() { noFolder(() => esc(tr('reading'))); nameWhole(true); }
+    /**
+     * AIS files were read, or their times moved with the zone. With a recording they are added to it; without one they are what is opened, unless a folder is being read or something is still said about one.
+     * @param {[number, number] | null} span the first and the last position in UTC ms, null when none could be read
+     */
+    function ships(span) {
+      if (S.loading || S.cls || !P.alone && (!span || !$('dirsum').hidden)) return;
+      if (!P.alone) shipsAlone();
+      P.canLoad = !!span; $('loadbtn').disabled = !span || !!P.held;
+      S.cover = span && [Math.floor(span[0]), Math.max(Math.ceil(span[1]), Math.floor(span[0]) + 1000)];
+      html('dirsum', () => S.csvReport() + (S.cover ? '<br><span class="note">' + esc(tr('shipsAlone')) + '</span>' : ''));
+      if (S.cover) fillPeriod(...S.cover); else html('winsum', () => '');
     }
     // Read the same files again without the kept index, keeping the window the user has now.
     $('dirsum').addEventListener('click', (e) => {
@@ -430,6 +456,14 @@
       }
       if (!current() || !handles.length) return;
       const folders = handles.filter((h) => h.kind === 'directory'), files = handles.filter((h) => h.kind === 'file');
+      if (!folders.length && files.every((h) => /\.(?:csv|zip)$/i.test(h.name))) {
+        // Tables of AIS positions. A ZIP without a table is something else, and is not read whole to find that out.
+        const read = [];
+        let table = false;
+        try { for (const h of files) { const file = await h.getFile(); read.push(file); table ||= /\.csv$/i.test(file.name) || await AISCSV.namesTable(file); } } catch (e) { table = false; }
+        if (!current()) return;
+        if (table) { if (S.cls) $('extraData').open = true; await readShips(read, !S.cls); return; }
+      }
       if (!folders.length && !files.every((h) => /\.vee$/i.test(h.name))) {
         noFolder(() => errHTML(tr(files.some((h) => DROP_ARCHIVE_RE.test(h.name)) ? 'dropArchive' : 'dropFolder')));
         return;
@@ -528,7 +562,8 @@
       if (from == null || to == null) return 'invalidDate';
       if (to <= from) return 'endAfterStart';
       // Tested against the files themselves: a period inside a break has nothing to load, and says so before anything is read.
-      if (!Object.values(S.cls.audio).some(list => list.some(f => f.start < to && f.start + f.duration * 1000 > from))) return 'noAudio';
+      if (S.cls ? !Object.values(S.cls.audio).some(list => list.some(f => f.start < to && f.start + f.duration * 1000 > from))
+        : !Object.values(S.csv.tracks).some(track => (track[VDRViewUtil.upTo(track, to) - 1]?.[0] ?? -Infinity) >= from)) return S.cls ? 'noAudio' : 'noShips';
       // Files with a wrong date can lie years apart, and the seconds between them are more than a page can hold; half a year still fits.
       return to - from > 180 * 86400000 ? 'periodTooLong' : null;
     }
@@ -553,7 +588,7 @@
       const start = toSecond(fmtDT(a)), end = toSecond(fmtDT(b));
       if (around) { text('winsum', 'loadWindowMinutes', { start, end, zone, minutes: Math.round((b - a) / 60000) }); return; }
       const whole = Math.abs(a - S.cover[0]) < 1000 && Math.abs(b - S.cover[1]) < 1000;
-      html('winsum', () => esc(tr(whole ? 'loadWindowWhole' : 'loadWindowCustom', { start, end, zone, duration: windowLength(b - a) })));
+      html('winsum', () => esc(tr(!whole ? 'loadWindowCustom' : S.cls ? 'loadWindowWhole' : 'loadWindowShips', { start, end, zone, duration: windowLength(b - a) })));
     }
     /** A time left without its date gets it. */
     function giveDate(id) { const t = fieldTime(id); if (t != null && parseDT(timeText(id)) == null) fillTime(id, fmtDT(t)); }
@@ -582,9 +617,11 @@
       const z = typedZone(); if (z == null) { html('winsum', () => errHTML(tr('invalidZone'))); return; }
       // Start and end stay the same moments; the date does too while it is the one filled in here.
       const a = fieldTime('wstart'), b = fieldTime('wend'), filled = S.cover && $('evtdate').value === recordingDay();
+      const from = S.cover?.[0];
       setTz(Math.round(z * 3600)); zoneChanged(z);
-      if (a != null) fillTime('wstart', fmtDT(a));
-      if (b != null) fillTime('wend', fmtDT(b));
+      const by = from == null ? 0 : (S.cover?.[0] ?? from) - from;   // AIS files alone whose times name no zone move with the page's, and the period with them
+      if (a != null) fillTime('wstart', fmtDT(a + by));
+      if (b != null) fillTime('wend', fmtDT(b + by));
       if (filled) $('evtdate').value = recordingDay();
       setWindowFromEvent(); redrawTexts();
     });
@@ -620,7 +657,7 @@
       setTz(Math.round(zone * 3600));
       zoneChanged(zone);
       if (P.held) return null;   // AIS files are being read
-      if (!S.cls || !S.cover) { text('loadmsg', 'selectSource'); return null; }
+      if (!S.cover) { text('loadmsg', 'selectSource'); return null; }
       if ($('evt').value.trim()) { setWindowFromEvent(); if (P.eventError) { const error = P.eventError; html('loadmsg', () => errHTML(errorText(error))); return null; } }
       const [W0, W1] = typedPeriod(), no = refusal(W0, W1);
       if (no) { html('loadmsg', () => errHTML(tr(no))); return null; }
@@ -659,7 +696,7 @@
     $('loadcancel').onclick = () => location.reload();
     /** The recording is open, and this page is not shown again: its lists, which grow with the whole recording, are let go. */
     function loaded() { P.entries = P.sources = S.indexScreens = null; }
-    return { period, begin, remember, failed, loaded, hold, lock, renderRecent };
+    return { period, begin, remember, failed, loaded, hold, lock, renderRecent, ships, shipsAlone };
   }
 
   const api = { create, silentSpans };

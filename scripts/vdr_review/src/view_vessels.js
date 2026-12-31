@@ -432,6 +432,17 @@ function windowTrack(arr, start, end) {
   windows.set(track, { arr, start, end });
   return track;
 }
+/** The ships heard from `start` to `end`, each with her reports there; `own` is left out. @param {Record<string, any[][]>} tracks @param {string | null} own @param {number} start @param {number} end @returns {Record<string, any[][]>} */
+function heardIn(tracks, own, start, end) {
+  const visible = Object.create(null);
+  for (const [m, arr] of Object.entries(tracks)) {
+    if (m === own || !arr.length) continue;
+    if (!SHIPS.test(m)) nobodys.add(arr);
+    const points = windowTrack(arr, start, end);
+    if (points) visible[m] = points;
+  }
+  return visible;
+}
 /**
  * The vessel views of one loaded window. Own-ship positions come from app.js;
  * afterModel() redraws what shows the hull samples (map, plot) after recalc().
@@ -443,7 +454,11 @@ function create(deps) {
   // 候選對方船：VDR 收到的 AIS 與 CSV 航跡分開保存，依「AIS 來源」選用（見 aisTrack）
   const aisSources = { vdr: Object.create(null), gatehouse: Object.create(null) }, names = Object.create(null);
   for (const [m, st] of Object.entries(ais.statics)) if (st.name) names[m] = st.name;
-  const importNames = () => { for (const [m, name] of Object.entries(S.csv?.names || {})) if (!names[m]) names[m] = name; };
+  // What a file from ashore says of a ship fills in what the recording has not: her name, and her size, call sign and number.
+  const importNames = () => {
+    for (const [m, name] of Object.entries(S.csv?.names || {})) if (!names[m]) names[m] = name;
+    for (const [m, about] of Object.entries(S.csv?.ships || {})) for (const said of [ais.statics, ais.details]) said[m] = { ...about, ...said[m] };
+  };
   importNames();
   const sourceTag = (m) => tr(aisSources.vdr[m] && aisSources.gatehouse[m] ? 'aisBoth' : aisSources.vdr[m] ? 'aisVdr' : 'aisGatehouse');
   const usedSource = () => !otherTrack ? null : otherTrack === aisSources.vdr[osel.value] ? 'vdr' : 'gatehouse';
@@ -463,15 +478,7 @@ function create(deps) {
     };
     cands.length = 0;
     if (!basis.length || now.some((x, i) => x !== basis[i])) {
-      for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) {
-        const visible = aisSources[source] = Object.create(null);
-        for (const [m, arr] of Object.entries(tracks)) {
-          if (m === ownM || !arr.length) continue;
-          if (!SHIPS.test(m)) nobodys.add(arr);
-          const points = windowTrack(arr, start, end);
-          if (points) visible[m] = points;
-        }
-      }
+      for (const [source, tracks] of [['vdr', ais.positions], ['gatehouse', S.csv?.tracks || {}]]) aisSources[source] = heardIn(tracks, ownM, start, end);
       // As "closest in the period" of the AIS targets, but a ship on the next berth counts too.
       const nearest = closest(plausible(own), () => null, start, end, null, LISTED / MILE);
       for (const m of new Set([...Object.keys(aisSources.vdr), ...Object.keys(aisSources.gatehouse)])) {
@@ -507,7 +514,7 @@ function create(deps) {
   // ---- 船體模擬（逐秒）----
   let H = [], otherFixed = null, otherTrack = null, otherWay = null, otherSt = null;   // otherWay: the reports the distances use
   let modelStart, modelEnd, closestModel = null, still = false, byHand = false;   // still: the mark "moored" that the reports in use give; byHand: the reviewer set another
-  /** @param {boolean} [same] still the same vessel: the sizes typed for her stay, and the mark where it was set by hand */
+  /** @param {boolean} [same] still the same vessel: the sizes typed for her stay, and the mark where it was set by hand; sizes left empty are filled in once they are known */
   function otherChanged(same = false) {
     const m = osel.value;
     otherTrack = m ? aisTrack(aisSources, m, $('aisSource').value) : null;
@@ -515,7 +522,7 @@ function create(deps) {
     const near = otherTrack && ways(otherTrack).length > 1 ? nearestPass(closest(plausible(own), () => null, reviewStart(), reviewEnd()), otherTrack)?.way : null;
     otherWay = near && near.length > 1 ? near : otherTrack && ways(otherTrack)[0] || null;
     otherSt = m ? ais.statics[m] : null;
-    if (!same) setDims('t', otherSt);
+    if (!same || ['A', 'B', 'C', 'D'].every(k => !$('t' + k).value)) setDims('t', otherSt);
     byHand = same && (byHand || $('fixed').checked !== still);
     still = !!otherWay && !!lying(otherWay);
     otherFixed = otherWay && middle(otherWay);
@@ -585,7 +592,7 @@ function create(deps) {
     otherTrack: () => otherTrack };
 }
 
-const api = { create, AIS_MODES, aisTrack, ownTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, placeAt, whereAt, hullsAt, reachable, middleHeading, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
+const api = { create, AIS_MODES, aisTrack, ownTrack, hullSize, pointing, closest, plausible, ways, onWays, nearestPass, between, pointingAt, placeAt, whereAt, hullsAt, reachable, middleHeading, heardIn, MILE, TARGET_FADE_MS, TARGET_HIDE_MS, STATION_FADE_MS, STATION_HIDE_MS, targetAt, windowTrack };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.VDRVesselsView = api;
 })(typeof self !== 'undefined' ? self : this);
